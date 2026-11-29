@@ -549,7 +549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     : ucp;
 
                   // Keep local storage synchronized with fresh server data
-                  saveCustomPaper(mergedPaper);
+                  saveCustomPaper(mergedPaper, user.id);
                   return mergedPaper;
                 });
 
@@ -1036,14 +1036,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         variant: "danger",
         onConfirm: async () => {
           setModalConfig((prev) => ({ ...prev, isOpen: false }));
+          clearPapersCache();
+          removeLocalCustomPaper(paperId, currentUser?.id);
+          removeLocalCustomPaper(paperId, null);
+          setPapers((prev) => prev.filter((p) => p.id !== paperId));
           try {
             // Hard delete files from cloud storage, Supabase, and metadata store
             await deletePaperFromServer(paperId);
             if (currentUser?.id) {
               await deleteUserCustomPaperFromSupabase(paperId, currentUser.id);
             }
-            removeLocalCustomPaper(paperId);
-            setPapers((prev) => prev.filter((p) => p.id !== paperId));
+            removeLocalCustomPaper(paperId, currentUser?.id);
+            removeLocalCustomPaper(paperId, null);
+            clearPapersCache();
           } catch (err) {
             console.error("Failed to hard delete paper:", err);
           } finally {

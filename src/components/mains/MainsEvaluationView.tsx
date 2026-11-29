@@ -73,6 +73,7 @@ import { RevisionMarkdownRenderer } from "../revision/RevisionMarkdownRenderer";
 import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
 import { MainsDiagramRenderer } from "./MainsDiagramRenderer";
 import { MainsDissectionsPanel } from "./MainsDissectionsPanel";
+import { MainsPyqGenerator, GeneratedMainsPyq } from "./MainsPyqGenerator";
 
 const SAMPLE_QUESTIONS = [
   {
@@ -127,7 +128,9 @@ export function MainsEvaluationView() {
   const [questions, setQuestions] = useState<MainsQuestionItem[]>([]);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState<number>(0);
   const [isFormExpanded, setIsFormExpanded] = useState<boolean>(true);
-  const [viewMode, setViewMode] = useState<"booklet" | "dashboard">("booklet");
+  const [viewMode, setViewMode] = useState<"pyq" | "booklet" | "dashboard">(
+    "pyq",
+  );
   const [visibleCount, setVisibleCount] = useState<number>(10);
 
   // AbortController ref for Stop option
@@ -532,6 +535,7 @@ export function MainsEvaluationView() {
     setChatMessages([]);
     setErrorMsg(null);
     setInputMode("text");
+    setViewMode("booklet");
 
     setSessions((prev) => {
       const updated = [newSession, ...prev.filter((s) => s.id !== newId)];
@@ -1552,6 +1556,7 @@ EXAMINER RESPONSE REQUIREMENTS:
                     onClick={() => {
                       if (editingSessionId === sess.id) return;
                       loadSession(sess);
+                      setViewMode("booklet");
                       if (window.innerWidth < 768) setIsSidebarOpen(false);
                     }}
                     className={`group p-2.5 rounded-xl border text-left cursor-pointer transition-all flex items-start justify-between gap-2 ${
@@ -1875,8 +1880,21 @@ EXAMINER RESPONSE REQUIREMENTS:
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {/* View Mode Switcher: Booklet vs Analytics */}
+            {/* View Mode Switcher: PYQ Test vs Booklet vs Analytics */}
             <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700 text-xs font-semibold shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode("pyq")}
+                className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "pyq"
+                    ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                }`}
+                title="PYQ Test Generator"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">PYQ Test</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setViewMode("booklet")}
@@ -2047,7 +2065,39 @@ EXAMINER RESPONSE REQUIREMENTS:
         </header>
 
         {/* Content Body */}
-        {viewMode === "dashboard" ? (
+        {viewMode === "pyq" ? (
+          <MainsPyqGenerator
+            onStartPractice={(
+              pyqList: GeneratedMainsPyq[],
+              pType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional",
+              optSubj: string,
+            ) => {
+              const first = pyqList[0];
+              if (!first) return;
+              const formattedPrompt =
+                pyqList.length === 1
+                  ? first.questionText
+                  : pyqList
+                      .map(
+                        (q) =>
+                          `Q${q.index}. [${q.year || "PYQ"} · ${q.marks}M] ${q.questionText}`,
+                      )
+                      .join("\n\n");
+              setPaperType(pType);
+              setOptionalSubject(optSubj);
+              setMaxMarks(
+                first.marks === 15 ? 15 : first.marks === 20 ? 20 : 10,
+              );
+              setQuestion(formattedPrompt);
+              setAnswerText("");
+              setUploadedImages([]);
+              setEvaluation(null);
+              setIsFormExpanded(true);
+              setErrorMsg(null);
+              setViewMode("booklet");
+            }}
+          />
+        ) : viewMode === "dashboard" ? (
           <MainsAnalyticsDashboard
             sessions={sessions}
             onBackToBooklet={() => setViewMode("booklet")}
