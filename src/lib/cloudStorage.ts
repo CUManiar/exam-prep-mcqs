@@ -145,7 +145,13 @@ export async function uploadFile(
  * Delete a file by URL or path name.
  */
 export async function deleteFile(fileUrlOrName: string): Promise<void> {
-  if (!fileUrlOrName) return;
+  if (
+    !fileUrlOrName ||
+    fileUrlOrName.startsWith("local://") ||
+    fileUrlOrName.startsWith("markdown://")
+  ) {
+    return;
+  }
 
   const cleanTarget = fileUrlOrName.split("?")[0].split("#")[0];
 

@@ -58,6 +58,8 @@ interface ClozeAnswerInputProps {
   initialValue: string;
   onSave: (qNo: number, value: string) => void;
   onEscapeBlur?: () => void;
+  isSubjective?: boolean;
+  wordLimit?: number;
 }
 
 function ClozeAnswerInput({
@@ -65,6 +67,8 @@ function ClozeAnswerInput({
   initialValue,
   onSave,
   onEscapeBlur,
+  isSubjective = false,
+  wordLimit,
 }: ClozeAnswerInputProps) {
   const [draft, setDraft] = useState<string>(initialValue);
   const draftRef = useRef<string>(initialValue);
@@ -132,14 +136,27 @@ function ClozeAnswerInput({
           }
         }}
         onBlur={handleFlush}
-        rows={2}
-        placeholder="Type a one- or two-line answer..."
+        rows={isSubjective ? 10 : 2}
+        placeholder={
+          isSubjective
+            ? "Write your structured Mains answer here (Introduction → Body → Conclusion)..."
+            : "Type a one- or two-line answer..."
+        }
         className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-800 shadow-2xs outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
       />
-      <p className="px-1 text-[11px] text-slate-400">
-        This is a free-text cloze question. No options are provided. Answer is
-        saved when switching questions.
-      </p>
+      <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+        <span>
+          {isSubjective
+            ? "Subjective Mains answer. Saved automatically when switching questions."
+            : "This is a free-text cloze question. No options are provided. Answer is saved when switching questions."}
+        </span>
+        {isSubjective && (
+          <span className="font-mono font-semibold text-slate-500 shrink-0">
+            {draft.trim() ? draft.trim().split(/\s+/).length : 0}
+            {wordLimit ? ` / ${wordLimit}` : ""} words
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -342,12 +359,20 @@ export function InteractiveQuestionCard({
             <span className="text-xs font-semibold text-slate-500">
               of {paper.totalQuestions} Questions
             </span>
-            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-              +{paper.correctMarks}m
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
-              -{paper.incorrectMarks}m
-            </span>
+            {paper.examType === "subjective" ? (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
+                Subjective
+              </span>
+            ) : (
+              <>
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  +{paper.correctMarks}m
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
+                  -{paper.incorrectMarks}m
+                </span>
+              </>
+            )}
             {qData.previousYears && (
               <span
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 shadow-2xs"
@@ -538,7 +563,7 @@ export function InteractiveQuestionCard({
               })}
             </div>
           </div>
-        ) : (
+        ) : paper.examType === "subjective" ? null : (
           <ClozeAnswerInput
             key={currentQuestion}
             questionNo={currentQuestion}

@@ -776,6 +776,7 @@ export function ExamSessionView({
   const isClozeQuestion = useCallback(
     (questionNo: number | null) => {
       if (questionNo === null) return false;
+      if (isSubjective) return false;
       const question = effectivePaper.parsedQuestions?.find(
         (parsedQuestion) => parsedQuestion.questionNo === questionNo,
       );
@@ -792,7 +793,7 @@ export function ExamSessionView({
       }
       return false;
     },
-    [effectivePaper.parsedQuestions, answers],
+    [effectivePaper.parsedQuestions, answers, isSubjective],
   );
 
   // Answer selection handler (Objective)
