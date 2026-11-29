@@ -765,10 +765,10 @@ export function MarkdownPaperReviewViewer({
                       onClick={() =>
                         setExpandedEvalMap((prev) => ({
                           ...prev,
-                          [q.questionNo]: !prev[q.questionNo],
+                          [q.questionNo]: !(prev[q.questionNo] ?? true),
                         }))
                       }
-                      aria-expanded={Boolean(expandedEvalMap[q.questionNo])}
+                      aria-expanded={expandedEvalMap[q.questionNo] ?? true}
                       className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-sky-100/50 transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -784,16 +784,18 @@ export function MarkdownPaperReviewViewer({
                       </div>
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 shrink-0">
                         <span>
-                          {expandedEvalMap[q.questionNo] ? "Hide" : "Show"}
+                          {(expandedEvalMap[q.questionNo] ?? true)
+                            ? "Hide"
+                            : "Show"}
                         </span>
-                        {expandedEvalMap[q.questionNo] ? (
+                        {(expandedEvalMap[q.questionNo] ?? true) ? (
                           <ChevronUp className="h-3.5 w-3.5" />
                         ) : (
                           <ChevronDown className="h-3.5 w-3.5" />
                         )}
                       </span>
                     </button>
-                    {expandedEvalMap[q.questionNo] && (
+                    {(expandedEvalMap[q.questionNo] ?? true) && (
                       <div className="px-3 pb-3 pt-1 border-t border-sky-200/60 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
                         {ans.evaluationComment.trim()}
                       </div>
