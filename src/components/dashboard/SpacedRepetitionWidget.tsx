@@ -17,6 +17,7 @@ import {
 } from "../../lib/spacedRepetition";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
 import { useApp } from "../../context/AppContext";
+import { HtmlExplanation } from "../HtmlExplanation";
 
 interface SpacedRepetitionWidgetProps {
   attempts: Attempt[];
@@ -184,6 +185,18 @@ export function SpacedRepetitionWidget({
               },
             )}
           </div>
+
+          {isRevealed && currentItem.explanation && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Solution &amp; Explanation
+              </p>
+              <HtmlExplanation
+                text={currentItem.explanation}
+                className="text-xs text-slate-700 leading-relaxed"
+              />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
             {!isRevealed ? (
