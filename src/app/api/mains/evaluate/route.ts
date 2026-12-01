@@ -341,9 +341,9 @@ export async function POST(req: NextRequest) {
     }: {
       question?: string;
       answerText?: string;
-      paperType?: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional";
+      paperType?: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
       optionalSubject?: string;
-      maxMarks?: 10 | 15 | 20;
+      maxMarks?: 10 | 15 | 20 | 125;
       images?: Array<{ mimeType: string; data: string }>;
       providerConfig?: RevisionProviderConfig | null;
       fallbackProviders?: Array<{ provider: string; apiKey: string }>;
@@ -611,8 +611,22 @@ export async function POST(req: NextRequest) {
 
     // Honest scoring: do not inflate 0 marks or invent random numbers
     const finalMarks = safeMarks;
-    const targetWordCount = maxMarks === 10 ? 150 : maxMarks === 15 ? 250 : 300;
-    const timeLimitMinutes = maxMarks === 10 ? 7 : maxMarks === 15 ? 11 : 20;
+    const targetWordCount =
+      paperType === "Essay" || maxMarks === 125
+        ? 1100
+        : maxMarks === 10
+          ? 150
+          : maxMarks === 15
+            ? 250
+            : 300;
+    const timeLimitMinutes =
+      paperType === "Essay" || maxMarks === 125
+        ? 90
+        : maxMarks === 10
+          ? 7
+          : maxMarks === 15
+            ? 11
+            : 20;
 
     const rawTranscribed =
       typeof parsed.transcribedAnswer === "string"

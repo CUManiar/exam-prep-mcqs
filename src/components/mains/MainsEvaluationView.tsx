@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   FileText,
   Upload,
@@ -99,6 +100,7 @@ export function MainsEvaluationView() {
     optionalSubject: globalOptionalSubject,
     setOptionalSubject: setGlobalOptionalSubject,
   } = useApp();
+  const searchParams = useSearchParams();
 
   const [sessions, setSessions] = useState<MainsEvaluationSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
@@ -129,9 +131,28 @@ export function MainsEvaluationView() {
   const [activeQuestionIndex, setActiveQuestionIndex] = useState<number>(0);
   const [isFormExpanded, setIsFormExpanded] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"pyq" | "booklet" | "dashboard">(
-    "pyq",
+    () => (searchParams.get("q") ? "booklet" : "pyq"),
   );
   const [visibleCount, setVisibleCount] = useState<number>(10);
+
+  useEffect(() => {
+    const qParam = searchParams.get("q");
+    if (!qParam) return;
+    const pParam = searchParams.get("paper");
+    const mParam = Number(searchParams.get("marks") || 10);
+    setQuestion(qParam);
+    if (
+      pParam === "GS-1" ||
+      pParam === "GS-2" ||
+      pParam === "GS-3" ||
+      pParam === "GS-4" ||
+      pParam === "Optional"
+    ) {
+      setPaperType(pParam);
+    }
+    setMaxMarks(mParam === 15 ? 15 : mParam === 20 ? 20 : 10);
+    setViewMode("booklet");
+  }, [searchParams]);
 
   // AbortController ref for Stop option
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -141,10 +162,35 @@ export function MainsEvaluationView() {
   const [question, setQuestion] = useState("");
   const [answerText, setAnswerText] = useState("");
   const [paperType, setPaperType] = useState<
-    "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional"
+    "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay"
   >("GS-2");
   const [optionalSubject, setOptionalSubject] = useState("");
-  const [maxMarks, setMaxMarks] = useState<10 | 15 | 20>(10);
+  const [maxMarks, setMaxMarks] = useState<10 | 15 | 20 | 125>(10);
+  const [isWritingTimerRunning, setIsWritingTimerRunning] = useState(false);
+  const [writingRemainingSec, setWritingRemainingSec] = useState(7 * 60);
+
+  const recommendedSeconds =
+    paperType === "Essay" || maxMarks === 125
+      ? 90 * 60
+      : maxMarks === 10
+        ? 7 * 60
+        : maxMarks === 15
+          ? 11 * 60
+          : 20 * 60;
+
+  useEffect(() => {
+    if (!isWritingTimerRunning) {
+      setWritingRemainingSec(recommendedSeconds);
+    }
+  }, [recommendedSeconds, isWritingTimerRunning]);
+
+  useEffect(() => {
+    if (!isWritingTimerRunning) return;
+    const id = setInterval(() => {
+      setWritingRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isWritingTimerRunning]);
   const [uploadedImages, setUploadedImages] = useState<
     Array<{ mimeType: string; data: string; name: string }>
   >([]);
@@ -1369,7 +1415,13 @@ EXAMINER RESPONSE REQUIREMENTS:
 
   const targetWords =
     evaluation?.targetWordCount ||
-    (maxMarks === 10 ? 150 : maxMarks === 15 ? 250 : 300);
+    (paperType === "Essay" || maxMarks === 125
+      ? 1100
+      : maxMarks === 10
+        ? 150
+        : maxMarks === 15
+          ? 250
+          : 300);
 
   const wordCompliance =
     targetWords > 0 && actualWordCount > 0
@@ -2375,6 +2427,11 @@ EXAMINER RESPONSE REQUIREMENTS:
                             globalOptionalSubject || "Sociology",
                           );
                         }
+                        if (newType === "Essay") {
+                          setMaxMarks(125);
+                        } else if (maxMarks === 125) {
+                          setMaxMarks(10);
+                        }
                       }}
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold focus:border-indigo-500 outline-none"
                     >
@@ -2389,6 +2446,7 @@ EXAMINER RESPONSE REQUIREMENTS:
                         GS-4 (Ethics, Integrity, Aptitude)
                       </option>
                       <option value="Optional">Optional Subject</option>
+                      <option value="Essay">Essay (125 Marks · 90m)</option>
                     </select>
                   </div>
 
@@ -2416,30 +2474,36 @@ EXAMINER RESPONSE REQUIREMENTS:
                     <label className="block text-[11px] font-bold text-slate-500 mb-1">
                       MARKS WEIGHTAGE
                     </label>
-                    <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setMaxMarks(10)}
-                        className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                          maxMarks === 10
-                            ? "bg-indigo-600 text-white shadow-2xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        10 Marks
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMaxMarks(15)}
-                        className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                          maxMarks === 15
-                            ? "bg-indigo-600 text-white shadow-2xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        15 Marks
-                      </button>
-                    </div>
+                    {paperType === "Essay" ? (
+                      <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 text-center">
+                        125 Marks · 1000–1200 Words
+                      </div>
+                    ) : (
+                      <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => setMaxMarks(10)}
+                          className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                            maxMarks === 10
+                              ? "bg-indigo-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          10 Marks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMaxMarks(15)}
+                          className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                            maxMarks === 15
+                              ? "bg-indigo-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          15 Marks
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -2448,6 +2512,51 @@ EXAMINER RESPONSE REQUIREMENTS:
                     </label>
                     <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
                       {targetWords} Words
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      WRITING TIMER
+                    </label>
+                    <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                      <span
+                        className={`text-xs font-mono font-bold ${
+                          writingRemainingSec === 0
+                            ? "text-rose-600"
+                            : isWritingTimerRunning
+                              ? "text-indigo-600 dark:text-indigo-400"
+                              : "text-slate-700 dark:text-slate-300"
+                        }`}
+                      >
+                        {String(Math.floor(writingRemainingSec / 60)).padStart(
+                          2,
+                          "0",
+                        )}
+                        :{String(writingRemainingSec % 60).padStart(2, "0")}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIsWritingTimerRunning((prev) => !prev)
+                          }
+                          className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {isWritingTimerRunning ? "Pause" : "Start"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsWritingTimerRunning(false);
+                            setWritingRemainingSec(recommendedSeconds);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          title="Reset timer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

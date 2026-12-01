@@ -261,3 +261,54 @@ export function getSyllabusPace(
     completedTopics,
   };
 }
+
+export type UrgentSyllabusTopic = {
+  item: SyllabusItem;
+  dueDate: string;
+  daysDelta: number; // < 0 means overdue, 0 means due today, > 0 means due in N days
+  urgency: "overdue" | "approaching";
+};
+
+/**
+ * Returns incomplete dated leaf topics that are either overdue or approaching
+ * their deadline within `approachingDays` (default 7 days), sorted most urgent first.
+ */
+export function getUrgentSyllabusTopics(
+  items: SyllabusItem[],
+  now = new Date(),
+  approachingDays = 7,
+): UrgentSyllabusTopic[] {
+  const leaves = items.filter(
+    (item) => !items.some((candidate) => candidate.parentId === item.id),
+  );
+  const datedLeaves = leaves.filter((item) =>
+    getEffectiveSyllabusDueDate(item, items),
+  );
+  const uniqueDatedLeaves = Array.from(
+    new Map(
+      datedLeaves.map((item) => [getSyllabusTopicKey(item), item]),
+    ).values(),
+  );
+
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const urgent: UrgentSyllabusTopic[] = [];
+
+  for (const item of uniqueDatedLeaves) {
+    if (getSyllabusCompletion(item, items)) continue;
+    const dueStr = getEffectiveSyllabusDueDate(item, items);
+    const dueDate = dateAtStartOfDay(dueStr);
+    if (!dueStr || !dueDate) continue;
+
+    const daysDelta = Math.round(
+      (dueDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    if (daysDelta < 0) {
+      urgent.push({ item, dueDate: dueStr, daysDelta, urgency: "overdue" });
+    } else if (daysDelta <= approachingDays) {
+      urgent.push({ item, dueDate: dueStr, daysDelta, urgency: "approaching" });
+    }
+  }
+
+  urgent.sort((a, b) => a.daysDelta - b.daysDelta);
+  return urgent;
+}

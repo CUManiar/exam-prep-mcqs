@@ -31,9 +31,9 @@ export interface MainsEvaluationResult {
   id: string;
   question: string;
   studentAnswer: string;
-  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional";
+  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
-  maxMarks: 10 | 15 | 20;
+  maxMarks: 10 | 15 | 20 | 125;
   targetWordCount: number;
   actualWordCount: number;
   timeLimitMinutes: number;
@@ -83,9 +83,9 @@ export interface MainsQuestionItem {
   questionNumber: number;
   question: string;
   studentAnswer: string;
-  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional";
+  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
-  maxMarks: 10 | 15 | 20;
+  maxMarks: 10 | 15 | 20 | 125;
   attachedImages?: Array<{ mimeType: string; data: string; name: string }>;
   evaluation?: MainsEvaluationResult;
 }
@@ -95,10 +95,10 @@ export interface MainsEvaluationSession {
   title: string;
   isCustomTitle?: boolean;
   updatedAt: string;
-  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional";
+  paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
   question?: string;
-  maxMarks?: 10 | 15 | 20;
+  maxMarks?: 10 | 15 | 20 | 125;
   attempts?: MainsAttemptItem[];
   // Legacy / backward-compatibility fields:
   questions?: MainsQuestionItem[];

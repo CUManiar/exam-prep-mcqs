@@ -24,6 +24,10 @@ import { GoalsAndRemindersBoard } from "./dashboard/GoalsAndRemindersBoard";
 import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
 import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
+import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
+import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
+import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
+import { ReadinessScoreWidget } from "./dashboard/ReadinessScoreWidget";
 
 interface DashboardViewProps {
   papers: QuestionPaper[];
@@ -102,6 +106,9 @@ export function DashboardView({
   const [analyticsMode, setAnalyticsMode] = useState<
     "objective" | "subjective"
   >("objective");
+  const [dashboardSection, setDashboardSection] = useState<
+    "overview" | "daily-prep" | "diagnostics"
+  >("overview");
 
   const paperMap = useMemo(
     () => new Map(papers.map((p) => [p.id, p])),
@@ -433,52 +440,110 @@ export function DashboardView({
 
       {analyticsMode === "objective" ? (
         <>
-          {/* Secondary Strategic Diagnostics Row: 4 high-yield metrics placed directly below with hover details */}
-          <StrategicDiagnosticsWidget
-            attempts={officialMocks}
-            papers={papers}
-          />
-
-          {/* Row 1: Solved MCQ Count & Mock Trends (2/3) + Goals & Reminders Board (1/3) */}
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
-            <div className="lg:col-span-2 min-w-0 w-full">
-              <McqAndMockTrendsChart
-                attempts={officialMocks}
-                dailyTarget={50}
-              />
+          {/* Clean Workspace Tabs to prevent vertical congestion */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div
+              role="tablist"
+              aria-label="Dashboard sections"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-semibold"
+            >
+              {(
+                [
+                  { id: "overview", label: "Overview" },
+                  { id: "daily-prep", label: "Daily Prep & Recall" },
+                  { id: "diagnostics", label: "Analytics & Insights" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={dashboardSection === tab.id}
+                  onClick={() => setDashboardSection(tab.id)}
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 transition-all ${
+                    dashboardSection === tab.id
+                      ? "bg-white text-indigo-700 shadow-xs font-bold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <div className="lg:col-span-1 min-w-0 w-full">
-              <GoalsAndRemindersBoard
-                todayAnsweredCount={todayAnsweredCount}
-                weekMocksCount={weekMocksCount}
+          </div>
+
+          {dashboardSection === "overview" && (
+            <>
+              <ReadinessScoreWidget attempts={attempts} />
+
+              {/* Trends (2/3) + Goals & Reminders (1/3) */}
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
+                <div className="lg:col-span-2 min-w-0 w-full">
+                  <McqAndMockTrendsChart
+                    attempts={officialMocks}
+                    dailyTarget={50}
+                  />
+                </div>
+                <div className="lg:col-span-1 min-w-0 w-full">
+                  <GoalsAndRemindersBoard
+                    todayAnsweredCount={todayAnsweredCount}
+                    weekMocksCount={weekMocksCount}
+                    onNavigatePapers={onNavigatePapers}
+                  />
+                </div>
+              </section>
+
+              <LastThreePapersSummary
+                attempts={objectiveCompleted}
+                papers={papers}
+                onViewAttempt={onViewAttempt}
                 onNavigatePapers={onNavigatePapers}
+                onStartExam={onStartExam}
               />
-            </div>
-          </section>
+            </>
+          )}
 
-          {/* Row 2: Strike Calendar (2/3) + Recent Test Insights & Pacing (1/3) */}
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
-            <div className="lg:col-span-2 min-w-0 w-full">
-              <StrikeCalendar attempts={objectiveCompleted} mode="objective" />
-            </div>
-            <div className="lg:col-span-1 min-w-0 w-full">
-              <RecentTestInsights
+          {dashboardSection === "daily-prep" && (
+            <>
+              <StudyHoursWidget attempts={attempts} />
+              {onStartExam && (
+                <>
+                  <WeeklyCaQuizWidget onStartExam={onStartExam} />
+                  <SpacedRepetitionWidget
+                    attempts={attempts}
+                    papers={papers}
+                    onStartExam={onStartExam}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          {dashboardSection === "diagnostics" && (
+            <>
+              <StrategicDiagnosticsWidget
                 attempts={officialMocks}
                 papers={papers}
-                onNavigateHistory={onNavigateHistory}
-                onViewAttempt={onViewAttempt}
               />
-            </div>
-          </section>
 
-          {/* Row 3: Last 3 Papers Summary */}
-          <LastThreePapersSummary
-            attempts={objectiveCompleted}
-            papers={papers}
-            onViewAttempt={onViewAttempt}
-            onNavigatePapers={onNavigatePapers}
-            onStartExam={onStartExam}
-          />
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
+                <div className="lg:col-span-2 min-w-0 w-full">
+                  <StrikeCalendar
+                    attempts={objectiveCompleted}
+                    mode="objective"
+                  />
+                </div>
+                <div className="lg:col-span-1 min-w-0 w-full">
+                  <RecentTestInsights
+                    attempts={officialMocks}
+                    papers={papers}
+                    onNavigateHistory={onNavigateHistory}
+                    onViewAttempt={onViewAttempt}
+                  />
+                </div>
+              </section>
+            </>
+          )}
         </>
       ) : (
         <>
@@ -505,95 +570,97 @@ export function DashboardView({
         </>
       )}
 
-      {/* Row 4: Recent Activity List */}
-      <section className="space-y-3 pt-2">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="page-eyebrow">Recent Activity History</p>
-            <h2 className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
-              {analyticsMode === "objective"
-                ? "Completed Objective Assessments"
-                : "Completed Subjective (Mains) Assessments"}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onNavigateHistory}
-            className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1"
-          >
-            View full history ({activeCompleted.length}){" "}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="surface-card overflow-hidden rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
-          {activeCompleted.length === 0 ? (
-            <div className="px-4 py-8 sm:px-5 sm:py-10 text-center">
-              <p className="text-sm font-medium text-slate-800">
-                No completed {analyticsMode} assessments yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Your scores and review history will appear here.
-              </p>
+      {/* Row 4: Recent Activity List (shown in Overview or Subjective mode only) */}
+      {(analyticsMode === "subjective" || dashboardSection === "overview") && (
+        <section className="space-y-3 pt-2">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="page-eyebrow">Recent Activity History</p>
+              <h2 className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
+                {analyticsMode === "objective"
+                  ? "Completed Objective Assessments"
+                  : "Completed Subjective (Mains) Assessments"}
+              </h2>
             </div>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {activeCompleted.slice(0, 5).map((attempt) => (
-                <li key={attempt.id}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onViewAttempt(attempt)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        onViewAttempt(attempt);
-                      }
-                    }}
-                    className="flex w-full cursor-pointer flex-col gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-left transition hover:bg-slate-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <span className="min-w-0 flex-1 pr-2 sm:pr-4">
-                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                        <span
-                          className="truncate block"
-                          title={attempt.paperLabel}
-                        >
-                          {attempt.paperLabel}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block text-xs text-slate-500">
-                        {formatAttemptDate(
-                          attempt.finishedAt || attempt.startedAt,
-                        )}{" "}
-                        <span className="mx-1 text-slate-300">·</span>{" "}
-                        <span className="font-medium text-slate-600 capitalize">
-                          {attempt.mode === "mock" ? "Mock Exam" : "Practice"}
-                        </span>
-                      </span>
-                    </span>
+            <button
+              type="button"
+              onClick={onNavigateHistory}
+              className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1"
+            >
+              View full history ({activeCompleted.length}){" "}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-                    <span className="flex items-center gap-3 sm:gap-4 text-xs shrink-0 whitespace-nowrap sm:justify-end">
-                      <span className="text-slate-600 font-medium whitespace-nowrap">
-                        {attempt.answered}/{attempt.totalQuestions} answered
+          <div className="surface-card overflow-hidden rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
+            {activeCompleted.length === 0 ? (
+              <div className="px-4 py-8 sm:px-5 sm:py-10 text-center">
+                <p className="text-sm font-medium text-slate-800">
+                  No completed {analyticsMode} assessments yet
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Your scores and review history will appear here.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {activeCompleted.slice(0, 5).map((attempt) => (
+                  <li key={attempt.id}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onViewAttempt(attempt)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onViewAttempt(attempt);
+                        }
+                      }}
+                      className="flex w-full cursor-pointer flex-col gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-left transition hover:bg-slate-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <span className="min-w-0 flex-1 pr-2 sm:pr-4">
+                        <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                          <span
+                            className="truncate block"
+                            title={attempt.paperLabel}
+                          >
+                            {attempt.paperLabel}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block text-xs text-slate-500">
+                          {formatAttemptDate(
+                            attempt.finishedAt || attempt.startedAt,
+                          )}{" "}
+                          <span className="mx-1 text-slate-300">·</span>{" "}
+                          <span className="font-medium text-slate-600 capitalize">
+                            {attempt.mode === "mock" ? "Mock Exam" : "Practice"}
+                          </span>
+                        </span>
                       </span>
-                      <span className="font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                        {attempt.score}/{attempt.maxScore}
+
+                      <span className="flex items-center gap-3 sm:gap-4 text-xs shrink-0 whitespace-nowrap sm:justify-end">
+                        <span className="text-slate-600 font-medium whitespace-nowrap">
+                          {attempt.answered}/{attempt.totalQuestions} answered
+                        </span>
+                        <span className="font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                          {attempt.score}/{attempt.maxScore}
+                        </span>
+                        <span className="font-bold tabular-nums text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                          {getAttemptPercentage(attempt)}%
+                        </span>
+                        <span className="font-bold tabular-nums text-emerald-700 whitespace-nowrap">
+                          {Math.round(attempt.accuracyPct || 0)}% acc
+                        </span>
+                        <ArrowRight className="hidden h-4 w-4 text-slate-400 sm:block shrink-0" />
                       </span>
-                      <span className="font-bold tabular-nums text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                        {getAttemptPercentage(attempt)}%
-                      </span>
-                      <span className="font-bold tabular-nums text-emerald-700 whitespace-nowrap">
-                        {Math.round(attempt.accuracyPct || 0)}% acc
-                      </span>
-                      <ArrowRight className="hidden h-4 w-4 text-slate-400 sm:block shrink-0" />
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

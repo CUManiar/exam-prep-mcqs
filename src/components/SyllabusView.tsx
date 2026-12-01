@@ -35,6 +35,7 @@ import {
   getSyllabusItemDateStatus,
   getSyllabusPace,
   getSyllabusProgress,
+  getUrgentSyllabusTopics,
 } from "../lib/syllabusMarkdown";
 import {
   exportSyllabusAsPDF,
@@ -141,6 +142,14 @@ export function SyllabusView() {
   const [searchQuery, setSearchQuery] = useState("");
   const progress = getSyllabusProgress(activeItems);
   const pace = getSyllabusPace(activeItems);
+  const urgentTopics = useMemo(
+    () => getUrgentSyllabusTopics(activeItems),
+    [activeItems],
+  );
+  const overdueCount = urgentTopics.filter(
+    (t) => t.urgency === "overdue",
+  ).length;
+  const approachingCount = urgentTopics.length - overdueCount;
   const remainingTopics = Math.max(progress.total - progress.completed, 0);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -1004,6 +1013,79 @@ export function SyllabusView() {
               </div>
             </div>
           </section>
+
+          {urgentTopics.length > 0 && (
+            <section className="surface-card overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-amber-50/60 px-4 py-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 truncate">
+                    Deadlines &amp; overdue
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {overdueCount > 0 && (
+                    <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                      {overdueCount} overdue
+                    </span>
+                  )}
+                  {approachingCount > 0 && (
+                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                      {approachingCount} due soon
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                {urgentTopics.map(({ item, daysDelta, urgency }) => {
+                  const trail = itemBreadcrumbMap.get(item.id) || [];
+                  const badgeText =
+                    daysDelta < 0
+                      ? `${Math.abs(daysDelta)}d overdue`
+                      : daysDelta === 0
+                        ? "Due today"
+                        : `Due in ${daysDelta}d`;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-start gap-2.5 px-3.5 py-2.5 hover:bg-slate-50/80 transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => void handleToggleSyllabusItem(item.id)}
+                        aria-label={`Mark ${item.title} as complete`}
+                        className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => expandAndScrollToItem(item.id)}
+                        className="min-w-0 flex-1 text-left cursor-pointer group"
+                      >
+                        <p className="text-xs font-semibold text-slate-800 group-hover:text-blue-700 leading-snug">
+                          {item.title}
+                        </p>
+                        {trail.length > 0 && (
+                          <p className="mt-0.5 text-[10px] text-slate-400 truncate">
+                            {trail.map((p) => p.title).join(" › ")}
+                          </p>
+                        )}
+                      </button>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          urgency === "overdue"
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : "border-blue-200 bg-blue-50 text-blue-700"
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {isEditing || !hasSavedSyllabus ? (
             <section className="surface-card overflow-hidden">

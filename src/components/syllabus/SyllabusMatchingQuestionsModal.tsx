@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import Link from "next/link";
 import {
   X,
   BookOpen,
@@ -13,6 +14,8 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  PenLine,
+  Loader2,
 } from "lucide-react";
 import { SyllabusItem, QuestionPaper, ParsedQuestion } from "../../lib/types";
 import { findQuestionsForSyllabusTopic } from "../../lib/syllabusQuestionIndex";
@@ -94,9 +97,49 @@ export function SyllabusMatchingQuestionsModal({
   const [currentPage, setCurrentPage] = useState(1);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
+  const [activeTab, setActiveTab] = useState<"prelims" | "mains">("prelims");
+  const [mainsPyqs, setMainsPyqs] = useState<
+    Array<{
+      id: string;
+      paperCode: string;
+      optionalSubject: string | null;
+      year: number | null;
+      marks: number;
+      wordLimit: number;
+      syllabusTopic: string;
+      questionText: string;
+    }>
+  >([]);
+  const [isLoadingMains, setIsLoadingMains] = useState(false);
+
   useEffect(() => {
     setCurrentPage(1);
+    setActiveTab("prelims");
   }, [topic.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadMainsPyqs() {
+      setIsLoadingMains(true);
+      try {
+        const res = await fetch(
+          `/api/mains/pyqs/search?q=${encodeURIComponent(topic.title)}&limit=25`,
+        );
+        const data = await res.json();
+        if (!cancelled && data.ok) {
+          setMainsPyqs(data.questions || []);
+        }
+      } catch {
+        if (!cancelled) setMainsPyqs([]);
+      } finally {
+        if (!cancelled) setIsLoadingMains(false);
+      }
+    }
+    loadMainsPyqs();
+    return () => {
+      cancelled = true;
+    };
+  }, [topic.title]);
 
   // Close modal when Escape key is pressed
   useEffect(() => {
@@ -397,12 +440,97 @@ export function SyllabusMatchingQuestionsModal({
           </div>
         </div>
 
+        {/* Prelims / Mains PYQ Tab Switcher */}
+        <div className="flex items-center gap-2 px-3 sm:px-6 py-2 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab("prelims")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === "prelims"
+                ? "bg-indigo-600 text-white"
+                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Prelims Questions ({matchingQuestions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("mains")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === "mains"
+                ? "bg-indigo-600 text-white"
+                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            <PenLine className="h-3.5 w-3.5" />
+            <span>Mains PYQs ({isLoadingMains ? "…" : mainsPyqs.length})</span>
+          </button>
+        </div>
+
         {/* Content Body */}
         <div
           ref={scrollContainerRef}
           className="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 space-y-3 sm:space-y-4"
         >
-          {matchingQuestions.length === 0 ? (
+          {activeTab === "mains" ? (
+            isLoadingMains ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                <span>Searching Mains PYQs…</span>
+              </div>
+            ) : mainsPyqs.length === 0 ? (
+              <div className="py-12 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-900/30">
+                <Layers className="h-8 w-8 text-slate-400 mx-auto" />
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  No matching Mains PYQs found
+                </p>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  Try opening the Mains PYQ Generator to browse by official
+                  syllabus topic.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {mainsPyqs.map((mq, idx) => (
+                  <div
+                    key={mq.id}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                          Q{idx + 1}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300">
+                          {mq.paperCode}
+                          {mq.optionalSubject ? ` (${mq.optionalSubject})` : ""}
+                        </span>
+                        {mq.year && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-[11px] font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                            UPSC {mq.year}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                          {mq.marks}M · {mq.wordLimit}W
+                        </span>
+                      </div>
+                      <Link
+                        href={`/mains?q=${encodeURIComponent(mq.questionText)}&paper=${encodeURIComponent(mq.paperCode)}&marks=${mq.marks}`}
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors"
+                      >
+                        <PenLine className="h-3 w-3" />
+                        <span>Practice in Mains Desk</span>
+                      </Link>
+                    </div>
+                    <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+                      {mq.questionText}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : matchingQuestions.length === 0 ? (
             <div className="py-12 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-900/30">
               <Layers className="h-8 w-8 text-slate-400 mx-auto" />
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
