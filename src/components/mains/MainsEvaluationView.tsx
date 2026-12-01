@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   FileText,
   Upload,
@@ -99,6 +100,7 @@ export function MainsEvaluationView() {
     optionalSubject: globalOptionalSubject,
     setOptionalSubject: setGlobalOptionalSubject,
   } = useApp();
+  const searchParams = useSearchParams();
 
   const [sessions, setSessions] = useState<MainsEvaluationSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
@@ -129,9 +131,28 @@ export function MainsEvaluationView() {
   const [activeQuestionIndex, setActiveQuestionIndex] = useState<number>(0);
   const [isFormExpanded, setIsFormExpanded] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"pyq" | "booklet" | "dashboard">(
-    "pyq",
+    () => (searchParams.get("q") ? "booklet" : "pyq"),
   );
   const [visibleCount, setVisibleCount] = useState<number>(10);
+
+  useEffect(() => {
+    const qParam = searchParams.get("q");
+    if (!qParam) return;
+    const pParam = searchParams.get("paper");
+    const mParam = Number(searchParams.get("marks") || 10);
+    setQuestion(qParam);
+    if (
+      pParam === "GS-1" ||
+      pParam === "GS-2" ||
+      pParam === "GS-3" ||
+      pParam === "GS-4" ||
+      pParam === "Optional"
+    ) {
+      setPaperType(pParam);
+    }
+    setMaxMarks(mParam === 15 ? 15 : mParam === 20 ? 20 : 10);
+    setViewMode("booklet");
+  }, [searchParams]);
 
   // AbortController ref for Stop option
   const abortControllerRef = useRef<AbortController | null>(null);
