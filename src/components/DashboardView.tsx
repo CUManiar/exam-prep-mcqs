@@ -106,6 +106,9 @@ export function DashboardView({
   const [analyticsMode, setAnalyticsMode] = useState<
     "objective" | "subjective"
   >("objective");
+  const [dashboardSection, setDashboardSection] = useState<
+    "overview" | "daily-prep" | "diagnostics"
+  >("overview");
 
   const paperMap = useMemo(
     () => new Map(papers.map((p) => [p.id, p])),
@@ -437,64 +440,108 @@ export function DashboardView({
 
       {analyticsMode === "objective" ? (
         <>
-          {/* Secondary Strategic Diagnostics Row: 4 high-yield metrics placed directly below with hover details */}
-          <StrategicDiagnosticsWidget
-            attempts={officialMocks}
-            papers={papers}
-          />
-
-          {/* Row 1: Solved MCQ Count & Mock Trends (2/3) + Goals & Reminders Board (1/3) */}
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
-            <div className="lg:col-span-2 min-w-0 w-full">
-              <McqAndMockTrendsChart
-                attempts={officialMocks}
-                dailyTarget={50}
-              />
+          {/* Clean Workspace Tabs to prevent vertical congestion */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div
+              role="tablist"
+              aria-label="Dashboard sections"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-semibold"
+            >
+              {(
+                [
+                  { id: "overview", label: "Overview" },
+                  { id: "daily-prep", label: "Daily Prep & Recall" },
+                  { id: "diagnostics", label: "Analytics & Insights" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={dashboardSection === tab.id}
+                  onClick={() => setDashboardSection(tab.id)}
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 transition-all ${
+                    dashboardSection === tab.id
+                      ? "bg-white text-indigo-700 shadow-xs font-bold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <div className="lg:col-span-1 min-w-0 w-full">
-              <GoalsAndRemindersBoard
-                todayAnsweredCount={todayAnsweredCount}
-                weekMocksCount={weekMocksCount}
-                onNavigatePapers={onNavigatePapers}
-              />
-            </div>
-          </section>
+          </div>
 
-          {/* Row 2: Strike Calendar (2/3) + Recent Test Insights & Pacing (1/3) */}
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
-            <div className="lg:col-span-2 min-w-0 w-full">
-              <StrikeCalendar attempts={objectiveCompleted} mode="objective" />
-            </div>
-            <div className="lg:col-span-1 min-w-0 w-full">
-              <RecentTestInsights
-                attempts={officialMocks}
-                papers={papers}
-                onNavigateHistory={onNavigateHistory}
-                onViewAttempt={onViewAttempt}
-              />
-            </div>
-          </section>
-
-          {/* Row 3: Last 3 Papers Summary */}
-          <LastThreePapersSummary
-            attempts={objectiveCompleted}
-            papers={papers}
-            onViewAttempt={onViewAttempt}
-            onNavigatePapers={onNavigatePapers}
-            onStartExam={onStartExam}
-          />
-
-          {/* Row 4: Readiness Score, Study Hours, Weekly CA Quiz & SRS */}
-          <ReadinessScoreWidget attempts={attempts} />
-          <StudyHoursWidget attempts={attempts} />
-          {onStartExam && (
+          {dashboardSection === "overview" && (
             <>
-              <WeeklyCaQuizWidget onStartExam={onStartExam} />
-              <SpacedRepetitionWidget
-                attempts={attempts}
+              <ReadinessScoreWidget attempts={attempts} />
+
+              {/* Trends (2/3) + Goals & Reminders (1/3) */}
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
+                <div className="lg:col-span-2 min-w-0 w-full">
+                  <McqAndMockTrendsChart
+                    attempts={officialMocks}
+                    dailyTarget={50}
+                  />
+                </div>
+                <div className="lg:col-span-1 min-w-0 w-full">
+                  <GoalsAndRemindersBoard
+                    todayAnsweredCount={todayAnsweredCount}
+                    weekMocksCount={weekMocksCount}
+                    onNavigatePapers={onNavigatePapers}
+                  />
+                </div>
+              </section>
+
+              <LastThreePapersSummary
+                attempts={objectiveCompleted}
                 papers={papers}
+                onViewAttempt={onViewAttempt}
+                onNavigatePapers={onNavigatePapers}
                 onStartExam={onStartExam}
               />
+            </>
+          )}
+
+          {dashboardSection === "daily-prep" && (
+            <>
+              <StudyHoursWidget attempts={attempts} />
+              {onStartExam && (
+                <>
+                  <WeeklyCaQuizWidget onStartExam={onStartExam} />
+                  <SpacedRepetitionWidget
+                    attempts={attempts}
+                    papers={papers}
+                    onStartExam={onStartExam}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          {dashboardSection === "diagnostics" && (
+            <>
+              <StrategicDiagnosticsWidget
+                attempts={officialMocks}
+                papers={papers}
+              />
+
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
+                <div className="lg:col-span-2 min-w-0 w-full">
+                  <StrikeCalendar
+                    attempts={objectiveCompleted}
+                    mode="objective"
+                  />
+                </div>
+                <div className="lg:col-span-1 min-w-0 w-full">
+                  <RecentTestInsights
+                    attempts={officialMocks}
+                    papers={papers}
+                    onNavigateHistory={onNavigateHistory}
+                    onViewAttempt={onViewAttempt}
+                  />
+                </div>
+              </section>
             </>
           )}
         </>
