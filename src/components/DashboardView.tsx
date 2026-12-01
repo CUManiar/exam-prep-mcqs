@@ -25,6 +25,7 @@ import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
 import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
+import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
 
 interface DashboardViewProps {
   papers: QuestionPaper[];
@@ -481,7 +482,8 @@ export function DashboardView({
             onStartExam={onStartExam}
           />
 
-          {/* Row 4: Spaced Repetition Queue */}
+          {/* Row 4: Spaced Repetition Queue & Study Hours */}
+          <StudyHoursWidget attempts={attempts} />
           {onStartExam && (
             <SpacedRepetitionWidget
               attempts={attempts}
