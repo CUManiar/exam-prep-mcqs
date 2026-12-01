@@ -47,29 +47,61 @@ Requirements:
   ]
 }`;
 
-    let rawText = "";
+    const vault =
+      body.vault && typeof body.vault === "object"
+        ? (body.vault as Record<string, string>)
+        : {};
+    const candidates: Array<{ prov: string; key: string }> = [];
+    if (apiKey) candidates.push({ prov: provider, key: apiKey });
+    for (const [p, k] of Object.entries(vault)) {
+      if (k && k.trim() && !candidates.some((c) => c.prov === p)) {
+        candidates.push({ prov: p, key: k.trim() });
+      }
+    }
+
     const fullPrompt = `You are a UPSC Prelims Current Affairs question setter.\n\n${prompt}`;
-    if (provider === "openai") {
-      rawText = await callOpenAIMultimodal({
-        apiKey,
-        prompt: fullPrompt,
-      });
-    } else if (provider === "anthropic") {
-      rawText = await callAnthropicMultimodal({
-        apiKey,
-        systemPrompt: "You are a UPSC Prelims Current Affairs question setter.",
-        prompt,
-      });
-    } else if (provider === "groq") {
-      rawText = await callGroqMultimodal({
-        apiKey,
-        prompt: fullPrompt,
-      });
-    } else {
-      rawText = await callGeminiMultimodal({
-        apiKey,
-        prompt: fullPrompt,
-      });
+    let rawText = "";
+    let lastError = "";
+
+    for (const cand of candidates) {
+      try {
+        if (cand.prov === "openai") {
+          rawText = await callOpenAIMultimodal({
+            apiKey: cand.key,
+            prompt: fullPrompt,
+          });
+        } else if (cand.prov === "anthropic") {
+          rawText = await callAnthropicMultimodal({
+            apiKey: cand.key,
+            systemPrompt:
+              "You are a UPSC Prelims Current Affairs question setter.",
+            prompt,
+          });
+        } else if (cand.prov === "groq") {
+          rawText = await callGroqMultimodal({
+            apiKey: cand.key,
+            prompt: fullPrompt,
+          });
+        } else {
+          rawText = await callGeminiMultimodal({
+            apiKey: cand.key,
+            prompt: fullPrompt,
+          });
+        }
+        if (rawText) break;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (!rawText) {
+      const conciseError = lastError.toLowerCase().includes("quota")
+        ? "AI provider quota exceeded. Add another provider key (Groq / OpenAI / Claude) in AI Settings or retry later."
+        : lastError.slice(0, 220) || "All configured AI providers failed.";
+      return NextResponse.json(
+        { ok: false, error: conciseError },
+        { status: 429 },
+      );
     }
 
     const parsed = parseJsonFromText(rawText);

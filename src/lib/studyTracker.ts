@@ -1,4 +1,150 @@
-import { Attempt } from "./types";
+import { Attempt, SyllabusItem } from "./types";
+
+export interface ReadingLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  whatRead: string;
+  recallNote?: string;
+  matchedTopics: string[];
+  recallDueDate: string; // YYYY-MM-DD
+  recalled: boolean;
+  pinToMistakes: boolean;
+  createdAt: string;
+}
+
+function getReadingStorageKey(userId?: string | null): string {
+  return userId ? `upsc_reading_logs_${userId}` : "upsc_reading_logs";
+}
+
+export function loadReadingLogs(userId?: string | null): ReadingLogEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(getReadingStorageKey(userId));
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReadingLogs(
+  logs: ReadingLogEntry[],
+  userId?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      getReadingStorageKey(userId),
+      JSON.stringify(logs.slice(0, 300)),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const STOP_WORDS = new Set([
+  "and",
+  "the",
+  "for",
+  "with",
+  "from",
+  "into",
+  "that",
+  "this",
+  "read",
+  "about",
+  "today",
+  "chapter",
+  "notes",
+  "indian",
+  "india",
+]);
+
+export function matchReadingToSyllabus(
+  text: string,
+  syllabusItems: SyllabusItem[],
+): string[] {
+  const clean = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+  if (clean.length === 0) return [];
+
+  const scored: Array<{ title: string; score: number }> = [];
+  const seen = new Set<string>();
+
+  for (const item of syllabusItems) {
+    const title = item.title?.trim();
+    if (!title || seen.has(title.toLowerCase())) continue;
+    const titleLower = title.toLowerCase();
+    let score = 0;
+    for (const token of clean) {
+      if (titleLower.includes(token)) score += 1;
+    }
+    if (score > 0) {
+      seen.add(titleLower);
+      scored.push({ title, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 5).map((s) => s.title);
+}
+
+export function addReadingLog(
+  params: {
+    whatRead: string;
+    recallNote?: string;
+    matchedTopics: string[];
+    recallInDays: number;
+    pinToMistakes: boolean;
+  },
+  userId?: string | null,
+): ReadingLogEntry[] {
+  const existing = loadReadingLogs(userId);
+  const now = new Date();
+  const due = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + Math.max(1, params.recallInDays),
+  );
+  const entry: ReadingLogEntry = {
+    id: `read_${Date.now()}`,
+    date: toLocalDateKey(now),
+    whatRead: params.whatRead.trim(),
+    recallNote: params.recallNote?.trim() || undefined,
+    matchedTopics: params.matchedTopics,
+    recallDueDate: toLocalDateKey(due),
+    recalled: false,
+    pinToMistakes: params.pinToMistakes,
+    createdAt: now.toISOString(),
+  };
+  const updated = [entry, ...existing];
+  saveReadingLogs(updated, userId);
+  return updated;
+}
+
+export function toggleReadingRecalled(
+  id: string,
+  userId?: string | null,
+): ReadingLogEntry[] {
+  const updated = loadReadingLogs(userId).map((item) =>
+    item.id === id ? { ...item, recalled: !item.recalled } : item,
+  );
+  saveReadingLogs(updated, userId);
+  return updated;
+}
+
+export function toggleReadingPinToMistakes(
+  id: string,
+  userId?: string | null,
+): ReadingLogEntry[] {
+  const updated = loadReadingLogs(userId).map((item) =>
+    item.id === id ? { ...item, pinToMistakes: !item.pinToMistakes } : item,
+  );
+  saveReadingLogs(updated, userId);
+  return updated;
+}
 
 export interface StudyLogEntry {
   id: string;

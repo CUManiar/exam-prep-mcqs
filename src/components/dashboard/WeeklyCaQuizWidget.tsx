@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
 import { ParsedQuestion, QuestionPaper } from "../../lib/types";
-import { getRevisionConfig } from "../../lib/revisionAi";
+import { getProviderVault, getRevisionConfig } from "../../lib/revisionAi";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
 
 interface WeeklyCaQuizWidgetProps {
@@ -39,6 +39,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
           provider: cfg.provider,
           apiKey: cfg.apiKey,
           model: cfg.model,
+          vault: getProviderVault(),
         }),
       });
       const data = await res.json();

@@ -5,6 +5,8 @@ import { BookX, Play, Search } from "lucide-react";
 import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { useApp } from "../../context/AppContext";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
+import { HtmlExplanation } from "../HtmlExplanation";
+import { loadReadingLogs } from "../../lib/studyTracker";
 
 interface MistakeNotebookProps {
   attempts: Attempt[];
@@ -28,7 +30,7 @@ interface MistakeEntry {
 }
 
 export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
-  const { papers, handleStartExam } = useApp();
+  const { papers, handleStartExam, currentUser } = useApp();
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -36,6 +38,23 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
     const paperMap = new Map(papers.map((p) => [p.id, p]));
     const seen = new Set<string>();
     const list: MistakeEntry[] = [];
+
+    // Include pinned reading-recall gaps from Daily Reading tracker
+    for (const r of loadReadingLogs(currentUser?.id)) {
+      if (!r.pinToMistakes) continue;
+      list.push({
+        id: `reading::${r.id}`,
+        paperId: r.id,
+        paperLabel: `Daily Reading · ${r.date}`,
+        subject: r.matchedTopics[0] || "Reading & Recall",
+        questionNo: 1,
+        questionText: r.whatRead,
+        options: {},
+        selected: null,
+        note: r.recallNote,
+        attemptDate: r.createdAt,
+      });
+    }
 
     const sorted = [...attempts]
       .filter((a) => Boolean(a.finishedAt))
@@ -89,7 +108,7 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
       }
     }
     return list;
-  }, [attempts, papers]);
+  }, [attempts, papers, currentUser?.id]);
 
   const subjects = useMemo(() => {
     const counts = new Map<string, number>();
@@ -271,9 +290,12 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
               )}
 
               {m.explanation && (
-                <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-                  {m.explanation}
-                </p>
+                <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
+                  <HtmlExplanation
+                    text={m.explanation}
+                    className="text-xs text-slate-600 leading-relaxed"
+                  />
+                </div>
               )}
             </div>
           ))}
