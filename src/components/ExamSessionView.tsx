@@ -1760,6 +1760,12 @@ export function ExamSessionView({
                   ? "Practice Mode"
                   : `Mock Exam (${timeLimitMinutes}m)`}
               </span>
+              {paper.id.startsWith("retest-ca-") && (
+                <span className="block text-[10px] font-semibold text-amber-700 truncate">
+                  AI Generated · Session-only (not stored in DB). Leaving
+                  discards this quiz.
+                </span>
+              )}
             </div>
           </div>
 

@@ -15,10 +15,12 @@ import {
   RotateCcw,
   Trash2,
   AlertTriangle,
+  Bookmark,
   Check,
   Sparkles,
   Target,
 } from "lucide-react";
+import { getAttempts, saveAttempt } from "../../lib/storage";
 import {
   exportAttemptAsPrintPDF,
   exportMistakesAsPrintPDF,
@@ -163,14 +165,24 @@ export function ReviewHeader({
           <h1 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 tracking-tight truncate leading-tight mt-0.5">
             {displayPaperTitle}
           </h1>
-          {paperDeleted && (
-            <span
-              className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
-              title="Original paper record was modified or removed, but local results are fully preserved."
-            >
-              <AlertTriangle className="h-3 w-3" />
-              Original paper detached
-            </span>
+          {attempt.paperId.startsWith("retest-ca-") ? (
+            <div className="mt-1 flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                <Sparkles className="h-3 w-3" />
+                AI Generated · Not stored in DB
+              </span>
+              <SaveLocalAiAttemptButton attempt={attempt} />
+            </div>
+          ) : (
+            paperDeleted && (
+              <span
+                className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
+                title="Original paper record was modified or removed, but local results are fully preserved."
+              >
+                <AlertTriangle className="h-3 w-3" />
+                Original paper detached
+              </span>
+            )
           )}
         </div>
       </div>
@@ -365,5 +377,35 @@ export function ReviewHeader({
         </div>
       )}
     </header>
+  );
+}
+
+function SaveLocalAiAttemptButton({ attempt }: { attempt: Attempt }) {
+  const [savedLocally, setSavedLocally] = useState<boolean>(() =>
+    getAttempts().some((a) => a.id === attempt.id),
+  );
+
+  if (savedLocally) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+        <Check className="h-3 w-3" />
+        Saved Locally
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        saveAttempt(attempt);
+        setSavedLocally(true);
+      }}
+      className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700 transition-colors cursor-pointer"
+      title="Save this AI-generated attempt in your browser only (not stored in DB)"
+    >
+      <Bookmark className="h-3 w-3" />
+      Save Locally (AI Generated)
+    </button>
   );
 }

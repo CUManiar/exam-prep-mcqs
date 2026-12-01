@@ -823,14 +823,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) {
       saveGuestReviewAttempt(attempt);
     }
-    if (attempt.mode === "mock" && currentUser) {
+    const isAiGeneratedSessionOnly = attempt.paperId.startsWith("retest-ca-");
+    if (isAiGeneratedSessionOnly) {
+      saveGuestReviewAttempt(attempt);
+    } else if (attempt.mode === "mock" && currentUser) {
       saveAttempt(attempt);
     }
     setAttempts((previous) => [
       attempt,
       ...previous.filter((existing) => existing.id !== attempt.id),
     ]);
-    if (currentUser) {
+    if (currentUser && !isAiGeneratedSessionOnly) {
       await saveUserAttemptToSupabase(attempt, currentUser.id);
     }
     clearActiveDraft();
@@ -870,14 +873,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return [updated, ...prev];
     });
 
-    // 2. Persist to storage
-    updateAttempt(updated.id, () => updated);
-    if (updated.mode !== "mock") {
+    const isAiGeneratedSessionOnly = updated.paperId.startsWith("retest-ca-");
+
+    // 2. Persist to storage (never store AI-generated CA quizzes in Supabase DB)
+    if (!isAiGeneratedSessionOnly) {
+      updateAttempt(updated.id, () => updated);
+    }
+    if (updated.mode !== "mock" || isAiGeneratedSessionOnly) {
       saveGuestReviewAttempt(updated);
     }
 
     // 3. Sync to Supabase if authenticated
-    if (currentUser) {
+    if (currentUser && !isAiGeneratedSessionOnly) {
       saveUserAttemptToSupabase(updated, currentUser.id);
     }
   };

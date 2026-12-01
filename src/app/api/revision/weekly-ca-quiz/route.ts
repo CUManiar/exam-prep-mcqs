@@ -28,12 +28,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const prompt = `Generate ${count} UPSC Civil Services Prelims-standard multiple choice questions for Current Affairs revision (${weekLabel}).
-${topics ? `Focus areas / news themes: ${topics}` : "Cover a balanced mix of Polity & Governance, Economy, Environment & Ecology, Science & Tech, and International Relations."}
+    const todayStr = new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+    const prompt = `Today's date is ${todayStr}. Generate ${count} UPSC Civil Services Prelims-standard multiple choice questions for Current Affairs revision (${weekLabel}).
+${topics ? `Focus areas / news themes: ${topics}` : "Cover a balanced mix of recent Polity & Governance, Economy, Environment & Ecology, Science & Tech, and International Relations."}
 
 Requirements:
 - Use authentic UPSC statement-based / pair-matching / conceptual Prelims style.
 - Exactly 4 options: A, B, C, D.
+- Every explanation MUST end with a verifiable citation line in this exact format: "Reference: <Source e.g. PIB / RBI / The Hindu / Indian Express / Supreme Court> (<Month Year>) — <specific policy, report, or event>".
 - Return ONLY valid JSON with this exact shape:
 {
   "questions": [
@@ -42,7 +48,7 @@ Requirements:
       "text": "Consider the following statements...",
       "options": { "A": "...", "B": "...", "C": "...", "D": "..." },
       "answer": "A",
-      "explanation": "Concise explanation citing facts and why other options are wrong."
+      "explanation": "Concise explanation citing facts and why other options are wrong. Reference: PIB (Nov 2026) — ..."
     }
   ]
 }`;
