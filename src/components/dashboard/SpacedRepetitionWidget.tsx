@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import {
   Brain,
   CheckCircle2,
-  Play,
-  RotateCcw,
+  ChevronLeft,
   ChevronRight,
   Clock,
+  Play,
+  RotateCcw,
 } from "lucide-react";
 import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import {
@@ -140,9 +141,43 @@ export function SpacedRepetitionWidget({
                   : "Due today"}
               </span>
             </div>
-            <span className="text-[11px] font-mono text-slate-400">
-              Card {activeIndex + 1} of {due.length}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {due.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOpt(null);
+                    setIsRevealed(false);
+                    setActiveIndex(
+                      (idx) => (idx - 1 + due.length) % due.length,
+                    );
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  title="Previous card"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev</span>
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-slate-400 px-1">
+                Card {activeIndex + 1} of {due.length}
+              </span>
+              {due.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOpt(null);
+                    setIsRevealed(false);
+                    setActiveIndex((idx) => (idx + 1) % due.length);
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  title="Next card"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           <p className="text-sm text-slate-800 leading-relaxed font-medium">

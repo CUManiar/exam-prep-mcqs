@@ -48,7 +48,8 @@ Requirements:
       "text": "Consider the following statements...",
       "options": { "A": "...", "B": "...", "C": "...", "D": "..." },
       "answer": "A",
-      "explanation": "Concise explanation citing facts and why other options are wrong. Reference: PIB (Nov 2026) — ..."
+      "explanation": "Concise explanation citing facts and why other options are wrong. Reference: PIB (Nov 2026) — ...",
+      "referenceQuery": "short 4-7 word search query for PIB or news verification"
     }
   ]
 }`;

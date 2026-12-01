@@ -55,7 +55,19 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         (q: any, idx: number) => {
           const qNo = idx + 1;
           if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
-          if (q.explanation) explanations[qNo] = String(q.explanation);
+          const refQuery = String(
+            q.referenceQuery || q.text || topics || weekLabel,
+          )
+            .slice(0, 100)
+            .trim();
+          const verifyHref = `https://www.google.com/search?q=${encodeURIComponent(
+            `${refQuery} UPSC PIB`,
+          )}`;
+          const rawExp = String(q.explanation || "").trim();
+          const expWithLink = rawExp
+            ? `${rawExp}<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`
+            : `<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`;
+          explanations[qNo] = expWithLink;
           return {
             questionNo: qNo,
             text: String(q.text || ""),
