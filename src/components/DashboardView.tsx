@@ -570,95 +570,97 @@ export function DashboardView({
         </>
       )}
 
-      {/* Row 4: Recent Activity List */}
-      <section className="space-y-3 pt-2">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="page-eyebrow">Recent Activity History</p>
-            <h2 className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
-              {analyticsMode === "objective"
-                ? "Completed Objective Assessments"
-                : "Completed Subjective (Mains) Assessments"}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onNavigateHistory}
-            className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1"
-          >
-            View full history ({activeCompleted.length}){" "}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="surface-card overflow-hidden rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
-          {activeCompleted.length === 0 ? (
-            <div className="px-4 py-8 sm:px-5 sm:py-10 text-center">
-              <p className="text-sm font-medium text-slate-800">
-                No completed {analyticsMode} assessments yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Your scores and review history will appear here.
-              </p>
+      {/* Row 4: Recent Activity List (shown in Overview or Subjective mode only) */}
+      {(analyticsMode === "subjective" || dashboardSection === "overview") && (
+        <section className="space-y-3 pt-2">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="page-eyebrow">Recent Activity History</p>
+              <h2 className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
+                {analyticsMode === "objective"
+                  ? "Completed Objective Assessments"
+                  : "Completed Subjective (Mains) Assessments"}
+              </h2>
             </div>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {activeCompleted.slice(0, 5).map((attempt) => (
-                <li key={attempt.id}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onViewAttempt(attempt)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        onViewAttempt(attempt);
-                      }
-                    }}
-                    className="flex w-full cursor-pointer flex-col gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-left transition hover:bg-slate-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <span className="min-w-0 flex-1 pr-2 sm:pr-4">
-                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                        <span
-                          className="truncate block"
-                          title={attempt.paperLabel}
-                        >
-                          {attempt.paperLabel}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block text-xs text-slate-500">
-                        {formatAttemptDate(
-                          attempt.finishedAt || attempt.startedAt,
-                        )}{" "}
-                        <span className="mx-1 text-slate-300">·</span>{" "}
-                        <span className="font-medium text-slate-600 capitalize">
-                          {attempt.mode === "mock" ? "Mock Exam" : "Practice"}
-                        </span>
-                      </span>
-                    </span>
+            <button
+              type="button"
+              onClick={onNavigateHistory}
+              className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1"
+            >
+              View full history ({activeCompleted.length}){" "}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-                    <span className="flex items-center gap-3 sm:gap-4 text-xs shrink-0 whitespace-nowrap sm:justify-end">
-                      <span className="text-slate-600 font-medium whitespace-nowrap">
-                        {attempt.answered}/{attempt.totalQuestions} answered
+          <div className="surface-card overflow-hidden rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
+            {activeCompleted.length === 0 ? (
+              <div className="px-4 py-8 sm:px-5 sm:py-10 text-center">
+                <p className="text-sm font-medium text-slate-800">
+                  No completed {analyticsMode} assessments yet
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Your scores and review history will appear here.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {activeCompleted.slice(0, 5).map((attempt) => (
+                  <li key={attempt.id}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onViewAttempt(attempt)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onViewAttempt(attempt);
+                        }
+                      }}
+                      className="flex w-full cursor-pointer flex-col gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-left transition hover:bg-slate-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <span className="min-w-0 flex-1 pr-2 sm:pr-4">
+                        <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                          <span
+                            className="truncate block"
+                            title={attempt.paperLabel}
+                          >
+                            {attempt.paperLabel}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block text-xs text-slate-500">
+                          {formatAttemptDate(
+                            attempt.finishedAt || attempt.startedAt,
+                          )}{" "}
+                          <span className="mx-1 text-slate-300">·</span>{" "}
+                          <span className="font-medium text-slate-600 capitalize">
+                            {attempt.mode === "mock" ? "Mock Exam" : "Practice"}
+                          </span>
+                        </span>
                       </span>
-                      <span className="font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                        {attempt.score}/{attempt.maxScore}
+
+                      <span className="flex items-center gap-3 sm:gap-4 text-xs shrink-0 whitespace-nowrap sm:justify-end">
+                        <span className="text-slate-600 font-medium whitespace-nowrap">
+                          {attempt.answered}/{attempt.totalQuestions} answered
+                        </span>
+                        <span className="font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                          {attempt.score}/{attempt.maxScore}
+                        </span>
+                        <span className="font-bold tabular-nums text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                          {getAttemptPercentage(attempt)}%
+                        </span>
+                        <span className="font-bold tabular-nums text-emerald-700 whitespace-nowrap">
+                          {Math.round(attempt.accuracyPct || 0)}% acc
+                        </span>
+                        <ArrowRight className="hidden h-4 w-4 text-slate-400 sm:block shrink-0" />
                       </span>
-                      <span className="font-bold tabular-nums text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                        {getAttemptPercentage(attempt)}%
-                      </span>
-                      <span className="font-bold tabular-nums text-emerald-700 whitespace-nowrap">
-                        {Math.round(attempt.accuracyPct || 0)}% acc
-                      </span>
-                      <ArrowRight className="hidden h-4 w-4 text-slate-400 sm:block shrink-0" />
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
