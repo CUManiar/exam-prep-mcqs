@@ -24,6 +24,7 @@ import { GoalsAndRemindersBoard } from "./dashboard/GoalsAndRemindersBoard";
 import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
 import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
+import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 
 interface DashboardViewProps {
   papers: QuestionPaper[];
@@ -479,6 +480,15 @@ export function DashboardView({
             onNavigatePapers={onNavigatePapers}
             onStartExam={onStartExam}
           />
+
+          {/* Row 4: Spaced Repetition Queue */}
+          {onStartExam && (
+            <SpacedRepetitionWidget
+              attempts={attempts}
+              papers={papers}
+              onStartExam={onStartExam}
+            />
+          )}
         </>
       ) : (
         <>
