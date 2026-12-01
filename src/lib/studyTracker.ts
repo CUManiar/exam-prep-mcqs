@@ -146,6 +146,60 @@ export function toggleReadingPinToMistakes(
   return updated;
 }
 
+export interface RevisionBucket {
+  label: string;
+  items: ReadingLogEntry[];
+}
+
+/**
+ * Generates a calm 1, 3, 7, 30 day revision list from reading logs.
+ * If 1-day-ago has no entries, falls back to the most recent prior day's entries.
+ */
+export function getRevisionBuckets(
+  logs: ReadingLogEntry[],
+  now = new Date(),
+): RevisionBucket[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dateDaysAgo = (days: number) =>
+    toLocalDateKey(
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() - days),
+    );
+
+  const buckets: RevisionBucket[] = [];
+  const usedIds = new Set<string>();
+
+  // 1 day ago (with graceful fallback to most recent prior day if empty)
+  const d1Key = dateDaysAgo(1);
+  let d1Items = logs.filter((l) => l.date === d1Key);
+  let d1Label = "From 1 day ago";
+  if (d1Items.length === 0) {
+    const todayKey = toLocalDateKey(today);
+    const priorDates = Array.from(
+      new Set(logs.map((l) => l.date).filter((d) => d < todayKey)),
+    ).sort((a, b) => (a < b ? 1 : -1));
+    if (priorDates.length > 0) {
+      const latestPrior = priorDates[0];
+      d1Items = logs.filter((l) => l.date === latestPrior);
+      d1Label = `Latest prior (${latestPrior})`;
+    }
+  }
+  if (d1Items.length > 0) {
+    d1Items.forEach((i) => usedIds.add(i.id));
+    buckets.push({ label: d1Label, items: d1Items });
+  }
+
+  for (const days of [3, 7, 30]) {
+    const key = dateDaysAgo(days);
+    const items = logs.filter((l) => l.date === key && !usedIds.has(l.id));
+    if (items.length > 0) {
+      items.forEach((i) => usedIds.add(i.id));
+      buckets.push({ label: `From ${days} days ago`, items });
+    }
+  }
+
+  return buckets;
+}
+
 export interface StudyLogEntry {
   id: string;
   date: string; // YYYY-MM-DD

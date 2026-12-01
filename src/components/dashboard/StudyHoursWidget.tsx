@@ -15,6 +15,7 @@ import { Attempt } from "../../lib/types";
 import {
   addReadingLog,
   computeStudyStats,
+  getRevisionBuckets,
   loadReadingLogs,
   loadStudyLogs,
   matchReadingToSyllabus,
@@ -34,7 +35,6 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   const [readingLogs, setReadingLogs] = useState<ReadingLogEntry[]>([]);
   const [whatRead, setWhatRead] = useState("");
   const [recallNote, setRecallNote] = useState("");
-  const [recallInDays, setRecallInDays] = useState<number>(1);
   const [pinToMistakes, setPinToMistakes] = useState<boolean>(false);
 
   useEffect(() => {
@@ -52,9 +52,13 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   );
 
   const todayKey = toLocalDateKey(new Date());
-  const dueForRecall = useMemo(
-    () => readingLogs.filter((r) => !r.recalled && r.recallDueDate <= todayKey),
+  const todayLogs = useMemo(
+    () => readingLogs.filter((r) => r.date === todayKey),
     [readingLogs, todayKey],
+  );
+  const revisionBuckets = useMemo(
+    () => getRevisionBuckets(readingLogs),
+    [readingLogs],
   );
 
   const handleSaveReading = (e: React.FormEvent) => {
@@ -65,7 +69,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
         whatRead,
         recallNote,
         matchedTopics: liveSyllabusMatches,
-        recallInDays,
+        recallInDays: 1,
         pinToMistakes,
       },
       currentUser?.id,
@@ -85,90 +89,63 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              Daily Reading, Syllabus Relevancy &amp; Recall
+              Daily Log &amp; Spaced Revision (1 · 3 · 7 · 30d)
             </h3>
             <p className="text-xs text-slate-500">
-              Log what you read to auto-map syllabus topics and schedule
-              next-day recall
+              Log what you read or practiced today; the right panel surfaces
+              suggested revisions
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-            <Flame className="h-3.5 w-3.5" />
-            <span>{stats.currentStreak}d streak</span>
-          </span>
-          {dueForRecall.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
-              <RotateCcw className="h-3 w-3" />
-              <span>{dueForRecall.length} due recall</span>
-            </span>
-          )}
-        </div>
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 shrink-0 self-start sm:self-auto">
+          <Flame className="h-3.5 w-3.5" />
+          <span>{stats.currentStreak}d streak</span>
+        </span>
       </div>
 
-      <div className="p-5 space-y-4">
-        <form onSubmit={handleSaveReading} className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left: Today's Reading / Activity */}
+        <div className="lg:col-span-6 space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            What did you read or do today?
+          </p>
+
+          <form onSubmit={handleSaveReading} className="space-y-2.5">
             <input
               type="text"
               value={whatRead}
               onChange={(e) => setWhatRead(e.target.value)}
-              placeholder="What did you read today? (e.g. Parliamentary Committees, Monetary Policy)"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden"
+              placeholder="e.g. Parliamentary Committees, RBI MPC, Sociology Weber..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden"
             />
             <input
               type="text"
               value={recallNote}
               onChange={(e) => setRecallNote(e.target.value)}
-              placeholder="Key facts / tricky points to recall next day (optional)..."
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden"
+              placeholder="Optional key points or tricky facts to remember..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden"
             />
-          </div>
 
-          {liveSyllabusMatches.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
-                <Sparkles className="h-3 w-3" />
-                Syllabus relevancy:
-              </span>
-              {liveSyllabusMatches.map((topic) => (
-                <Link
-                  key={topic}
-                  href="/syllabus"
-                  className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
-                >
-                  {topic}
-                </Link>
-              ))}
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap">
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 font-medium">Recall:</span>
-                {[
-                  { d: 1, label: "Tomorrow" },
-                  { d: 3, label: "In 3d" },
-                  { d: 7, label: "In 7d" },
-                ].map((opt) => (
-                  <button
-                    key={opt.d}
-                    type="button"
-                    onClick={() => setRecallInDays(opt.d)}
-                    className={`rounded-lg px-2 py-1 text-xs font-semibold border cursor-pointer ${
-                      recallInDays === opt.d
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                    }`}
+            {liveSyllabusMatches.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
+                  <Sparkles className="h-3 w-3" />
+                  Syllabus relevancy:
+                </span>
+                {liveSyllabusMatches.map((topic) => (
+                  <Link
+                    key={topic}
+                    href="/syllabus"
+                    className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
                   >
-                    {opt.label}
-                  </button>
+                    {topic}
+                  </Link>
                 ))}
               </div>
+            )}
 
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
               <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
@@ -178,128 +155,159 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
                 />
                 <span>Bind to Mistake Notebook</span>
               </label>
+
+              <button
+                type="submit"
+                disabled={!whatRead.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Log Today</span>
+              </button>
             </div>
+          </form>
 
-            <button
-              type="submit"
-              disabled={!whatRead.trim()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Save Reading &amp; Schedule Recall</span>
-            </button>
-          </div>
-        </form>
-
-        {readingLogs.length > 0 && (
-          <div className="border-t border-slate-100 pt-3 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Recent &amp; Recallable Topics ({readingLogs.length})
-            </p>
-            <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200/80">
-              {readingLogs.slice(0, 10).map((entry) => {
-                const isDue =
-                  !entry.recalled && entry.recallDueDate <= todayKey;
-                return (
+          {todayLogs.length > 0 && (
+            <div className="pt-2 space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Logged Today ({todayLogs.length})
+              </p>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {todayLogs.map((entry) => (
                   <div
                     key={entry.id}
-                    className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white"
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-xs font-semibold ${
-                            entry.recalled
-                              ? "line-through text-slate-400"
-                              : "text-slate-900"
-                          }`}
-                        >
-                          {entry.whatRead}
-                        </span>
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold border ${
-                            entry.recalled
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : isDue
-                                ? "border-amber-200 bg-amber-50 text-amber-800"
-                                : "border-slate-200 bg-slate-50 text-slate-600"
-                          }`}
-                        >
-                          {entry.recalled
-                            ? "Recalled"
-                            : isDue
-                              ? "Recall Due"
-                              : `Recall ${entry.recallDueDate}`}
-                        </span>
-                      </div>
-                      {entry.recallNote && (
-                        <p className="text-[11px] text-slate-600">
-                          {entry.recallNote}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800 truncate">
+                        {entry.whatRead}
+                      </p>
+                      {entry.matchedTopics.length > 0 && (
+                        <p className="text-[10px] text-indigo-600 truncate">
+                          {entry.matchedTopics.join(" · ")}
                         </p>
                       )}
-                      {entry.matchedTopics.length > 0 && (
-                        <div className="flex items-center gap-1 flex-wrap">
-                          {entry.matchedTopics.map((t) => (
-                            <span
-                              key={t}
-                              className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700"
-                            >
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReadingLogs(
-                            toggleReadingRecalled(entry.id, currentUser?.id),
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                          entry.recalled
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        <span>
-                          {entry.recalled ? "Recalled" : "Mark Recalled"}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReadingLogs(
-                            toggleReadingPinToMistakes(
-                              entry.id,
-                              currentUser?.id,
-                            ),
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                          entry.pinToMistakes
-                            ? "border-rose-200 bg-rose-50 text-rose-700"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
-                        title="Bind to Analytics Mistake Notebook"
-                      >
-                        <BookmarkPlus className="h-3 w-3" />
-                        <span>
-                          {entry.pinToMistakes ? "In Mistakes" : "Pin Mistake"}
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReadingLogs(
+                          toggleReadingPinToMistakes(entry.id, currentUser?.id),
+                        )
+                      }
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                        entry.pinToMistakes
+                          ? "border-rose-200 bg-rose-50 text-rose-700"
+                          : "border-slate-200 bg-white text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      <BookmarkPlus className="h-3 w-3" />
+                      <span>{entry.pinToMistakes ? "In Mistakes" : "Pin"}</span>
+                    </button>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
+          )}
+        </div>
+
+        {/* Right: Calm Revision Suggestions (1, 3, 7, 30 days) */}
+        <div className="lg:col-span-6 lg:border-l lg:border-slate-100 lg:pl-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <RotateCcw className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Suggested Revision (1 · 3 · 7 · 30 Days)</span>
+            </p>
           </div>
-        )}
+
+          {revisionBuckets.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
+              Once you log topics across days, your 1, 3, 7, and 30-day revision
+              list will appear here automatically.
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+              {revisionBuckets.map((bucket) => (
+                <div key={bucket.label} className="space-y-1.5">
+                  <span className="inline-block rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                    {bucket.label}
+                  </span>
+                  <div className="space-y-1.5">
+                    {bucket.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p
+                            className={`text-xs font-semibold ${
+                              item.recalled
+                                ? "line-through text-slate-400"
+                                : "text-slate-800"
+                            }`}
+                          >
+                            {item.whatRead}
+                          </p>
+                          {item.recallNote && (
+                            <p className="text-[11px] text-slate-500">
+                              {item.recallNote}
+                            </p>
+                          )}
+                          {item.matchedTopics.length > 0 && (
+                            <p className="text-[10px] text-indigo-600">
+                              {item.matchedTopics.join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReadingLogs(
+                                toggleReadingRecalled(item.id, currentUser?.id),
+                              )
+                            }
+                            className={`rounded-lg border p-1 cursor-pointer ${
+                              item.recalled
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-slate-200 bg-white text-slate-400 hover:text-emerald-600"
+                            }`}
+                            title={
+                              item.recalled
+                                ? "Revised"
+                                : "Mark as revised (optional)"
+                            }
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReadingLogs(
+                                toggleReadingPinToMistakes(
+                                  item.id,
+                                  currentUser?.id,
+                                ),
+                              )
+                            }
+                            className={`rounded-lg border p-1 cursor-pointer ${
+                              item.pinToMistakes
+                                ? "border-rose-200 bg-rose-50 text-rose-700"
+                                : "border-slate-200 bg-white text-slate-400 hover:text-rose-600"
+                            }`}
+                            title="Bind to Mistake Notebook"
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
