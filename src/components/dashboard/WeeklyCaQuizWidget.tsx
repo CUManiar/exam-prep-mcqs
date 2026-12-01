@@ -1,0 +1,172 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
+import { ParsedQuestion, QuestionPaper } from "../../lib/types";
+import { getRevisionConfig } from "../../lib/revisionAi";
+import { saveEphemeralPracticePaper } from "../../lib/storage";
+
+interface WeeklyCaQuizWidgetProps {
+  onStartExam: (paper: QuestionPaper, mode: "practice" | "mock") => void;
+}
+
+export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
+  const [weekLabel, setWeekLabel] = useState("This Week");
+  const [topics, setTopics] = useState("");
+  const [count, setCount] = useState(5);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleGenerate = async () => {
+    setError(null);
+    const cfg = getRevisionConfig();
+    if (!cfg?.apiKey) {
+      setError(
+        "Configure an AI API key in Mains or Revision AI Settings first.",
+      );
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const res = await fetch("/api/revision/weekly-ca-quiz", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          weekLabel,
+          topics,
+          count,
+          provider: cfg.provider,
+          apiKey: cfg.apiKey,
+          model: cfg.model,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok || !Array.isArray(data.questions)) {
+        setError(data.error || "Failed to generate weekly quiz.");
+        return;
+      }
+
+      const paperId = `retest-ca-${Date.now()}`;
+      const answerKey: Record<number, string> = {};
+      const explanations: Record<number, string> = {};
+      const parsedQuestions: ParsedQuestion[] = data.questions.map(
+        (q: any, idx: number) => {
+          const qNo = idx + 1;
+          if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
+          if (q.explanation) explanations[qNo] = String(q.explanation);
+          return {
+            questionNo: qNo,
+            text: String(q.text || ""),
+            options: q.options || {},
+            answer: answerKey[qNo],
+            explanation: explanations[qNo],
+            subject: "Current Affairs",
+          };
+        },
+      );
+
+      const caPaper: QuestionPaper = {
+        id: paperId,
+        label: `[CA] Weekly Revision (${weekLabel} · ${parsedQuestions.length}Q)`,
+        title: `Weekly Current Affairs Quiz • ${weekLabel}`,
+        year: String(new Date().getFullYear()),
+        category: "prelims",
+        examType: "objective",
+        subject: "Current Affairs",
+        totalQuestions: parsedQuestions.length,
+        totalMarks: parsedQuestions.length * 2,
+        correctMarks: 2.0,
+        incorrectMarks: 0.667,
+        timeMinutes: Math.max(5, Math.ceil(parsedQuestions.length * 1.5)),
+        qpUrl: `local://${paperId}`,
+        answerKey,
+        explanations,
+        parsedQuestions,
+        isCustom: true,
+      };
+
+      saveEphemeralPracticePaper(caPaper);
+      onStartExam(caPaper, "practice");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to generate weekly quiz.",
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  return (
+    <section className="surface-card overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-sky-100 text-sky-700 shrink-0">
+            <Newspaper className="h-4 w-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Weekly Current Affairs Revision Quiz
+            </h3>
+            <p className="text-xs text-slate-500">
+              Generate UPSC-style Prelims MCQs for weekly current affairs
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-5 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <select
+            value={weekLabel}
+            onChange={(e) => setWeekLabel(e.target.value)}
+            className="sm:col-span-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800"
+          >
+            <option value="This Week">This Week</option>
+            <option value="Last Week">Last Week</option>
+            <option value="Last 2 Weeks">Last 2 Weeks</option>
+            <option value="Monthly Roundup">Monthly Roundup</option>
+          </select>
+
+          <input
+            type="text"
+            value={topics}
+            onChange={(e) => setTopics(e.target.value)}
+            placeholder="Optional focus themes (e.g., RBI MPC, COP, SC verdicts)..."
+            className="sm:col-span-6 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400"
+          />
+
+          <div className="sm:col-span-3 flex items-center gap-2">
+            <select
+              value={count}
+              onChange={(e) => setCount(Number(e.target.value))}
+              className="w-20 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800"
+            >
+              <option value={5}>5 Qs</option>
+              <option value={10}>10 Qs</option>
+              <option value={15}>15 Qs</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={isGenerating}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white shadow-xs cursor-pointer"
+            >
+              {isGenerating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <Play className="h-3 w-3" />
+                </>
+              )}
+              <span>{isGenerating ? "Building…" : "Start"}</span>
+            </button>
+          </div>
+        </div>
+
+        {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
+      </div>
+    </section>
+  );
+}
