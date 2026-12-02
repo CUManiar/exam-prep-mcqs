@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Brain,
   CheckCircle2,
@@ -32,15 +32,23 @@ export function SpacedRepetitionWidget({
   onStartExam,
 }: SpacedRepetitionWidgetProps) {
   const { currentUser } = useApp();
+  const [mounted, setMounted] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<string | null>(null);
   const [isRevealed, setIsRevealed] = useState(false);
 
   const { due, upcomingCount } = useMemo(
-    () => getSrsQueue(attempts, papers, currentUser?.id),
+    () =>
+      mounted
+        ? getSrsQueue(attempts, papers, currentUser?.id)
+        : { due: [], upcomingCount: 0 },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [attempts, papers, currentUser?.id, refreshTick],
+    [attempts, papers, currentUser?.id, refreshTick, mounted],
   );
 
   const currentItem = due[activeIndex] || due[0] || null;

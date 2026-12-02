@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookX, Play, Search } from "lucide-react";
 import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { useApp } from "../../context/AppContext";
@@ -31,8 +31,13 @@ interface MistakeEntry {
 
 export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
   const { papers, handleStartExam, currentUser } = useApp();
+  const [mounted, setMounted] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState<string>("");
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const mistakes = useMemo(() => {
     const paperMap = new Map(papers.map((p) => [p.id, p]));
@@ -40,20 +45,22 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
     const list: MistakeEntry[] = [];
 
     // Include pinned reading-recall gaps from Daily Reading tracker
-    for (const r of loadReadingLogs(currentUser?.id)) {
-      if (!r.pinToMistakes) continue;
-      list.push({
-        id: `reading::${r.id}`,
-        paperId: r.id,
-        paperLabel: `Daily Reading · ${r.date}`,
-        subject: r.matchedTopics[0] || "Reading & Recall",
-        questionNo: 1,
-        questionText: r.whatRead,
-        options: {},
-        selected: null,
-        note: r.recallNote,
-        attemptDate: r.createdAt,
-      });
+    if (mounted) {
+      for (const r of loadReadingLogs(currentUser?.id)) {
+        if (!r.pinToMistakes) continue;
+        list.push({
+          id: `reading::${r.id}`,
+          paperId: r.id,
+          paperLabel: `Daily Reading · ${r.date}`,
+          subject: r.matchedTopics[0] || "Reading & Recall",
+          questionNo: 1,
+          questionText: r.whatRead,
+          options: {},
+          selected: null,
+          note: r.recallNote,
+          attemptDate: r.createdAt,
+        });
+      }
     }
 
     const sorted = [...attempts]
@@ -108,7 +115,7 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
       }
     }
     return list;
-  }, [attempts, papers, currentUser?.id]);
+  }, [attempts, papers, currentUser?.id, mounted]);
 
   const subjects = useMemo(() => {
     const counts = new Map<string, number>();

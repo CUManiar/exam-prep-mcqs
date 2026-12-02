@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Gauge, ShieldCheck } from "lucide-react";
 import { Attempt } from "../../lib/types";
 import { useApp } from "../../context/AppContext";
@@ -39,6 +39,11 @@ function getTierLabel(score: number): { label: string; badgeClass: string } {
 
 export function ReadinessScoreWidget({ attempts }: ReadinessScoreWidgetProps) {
   const { syllabusItems = [] } = useApp();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const metrics = useMemo(() => {
     const syllabusPct = getSyllabusProgress(syllabusItems).percentage;
@@ -60,7 +65,7 @@ export function ReadinessScoreWidget({ attempts }: ReadinessScoreWidgetProps) {
       syllabusPct * 0.35 + avgPrelimsPct * 0.45 + prelimsVolumePct * 0.2,
     );
 
-    const mainsSessions = loadMainsSessions();
+    const mainsSessions = mounted ? loadMainsSessions() : [];
     const evaluatedMains = mainsSessions.flatMap((s) =>
       (s.attempts || [])
         .filter((att) => att.evaluation && att.evaluation.maxMarks > 0)
@@ -93,7 +98,7 @@ export function ReadinessScoreWidget({ attempts }: ReadinessScoreWidgetProps) {
       prelimsCount: prelimsCompleted.length,
       mainsCount: allMainsPcts.length,
     };
-  }, [attempts, syllabusItems]);
+  }, [attempts, syllabusItems, mounted]);
 
   const tier = getTierLabel(metrics.overall);
 
