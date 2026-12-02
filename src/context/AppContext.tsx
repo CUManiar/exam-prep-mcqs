@@ -394,7 +394,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 userCustomPapers,
                 profile,
               ] = await Promise.all([
-                fetchUserAttemptsFromSupabase(user.id),
+                fetchUserAttemptsFromSupabase(user.id).catch((err) => {
+                  console.warn(
+                    "Falling back to local attempts after Supabase error:",
+                    err,
+                  );
+                  return getAttempts();
+                }),
                 fetchUserDraftFromSupabase(user.id),
                 getAllPapers(true, user.id),
                 fetchUserCustomPapersFromSupabase(user.id),

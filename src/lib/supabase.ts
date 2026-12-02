@@ -161,10 +161,15 @@ export async function fetchUserAttemptsFromSupabase(
       .eq("user_id", userId)
       .order("started_at", { ascending: false });
 
-    if (error || !data) return [];
+    if (error) {
+      console.error("[supabase] fetchUserAttemptsFromSupabase error:", error);
+      throw error;
+    }
+    if (!data) return [];
     return data.map((row) => row.payload as Attempt);
-  } catch {
-    return [];
+  } catch (err) {
+    console.error("[supabase] fetchUserAttemptsFromSupabase failed:", err);
+    throw err;
   }
 }
 
