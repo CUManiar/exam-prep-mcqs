@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { VocabCard } from "../../lib/vocabTypes";
-import { getVocabMasteryEligibility } from "../../lib/vocabStorage";
+import {
+  getVocabMasteryEligibility,
+  markVocabMasteredVerified,
+} from "../../lib/vocabStorage";
+import { VocabMasteryCheckModal } from "./VocabMasteryCheckModal";
 import { getMemoryStrength } from "../../lib/vocabStorage";
 import { speakVocabWord } from "../../lib/vocabSpeech";
 import {
@@ -26,6 +30,7 @@ interface VocabInfographicModalProps {
   isOpen: boolean;
   onClose: () => void;
   onToggleMastery: (id: string) => void;
+  onVerifiedMastery?: (id: string) => void;
   onStartPractice?: (word: string) => void;
   onEnrichCard?: () => void;
   enriching?: boolean;
@@ -36,6 +41,7 @@ export function VocabInfographicModal({
   isOpen,
   onClose,
   onToggleMastery,
+  onVerifiedMastery,
   onStartPractice,
   onEnrichCard,
   enriching = false,
@@ -43,6 +49,7 @@ export function VocabInfographicModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const [copiedCol, setCopiedCol] = useState<string | null>(null);
+  const [showMasteryModal, setShowMasteryModal] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -346,14 +353,11 @@ export function VocabInfographicModal({
                   </button>
                 );
               }
-              if (masteryCheck.needsPractice && onStartPractice) {
+              if (masteryCheck.needsPractice) {
                 return (
                   <button
                     type="button"
-                    onClick={() => {
-                      dialogRef.current?.close();
-                      onStartPractice(card.word);
-                    }}
+                    onClick={() => setShowMasteryModal(true)}
                     title={masteryCheck.reason}
                     className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-amber-500 text-white hover:bg-amber-600 shadow-xs"
                   >
@@ -396,6 +400,17 @@ export function VocabInfographicModal({
           )}
         </div>
       </div>
+
+      {showMasteryModal && (
+        <VocabMasteryCheckModal
+          card={card}
+          onClose={() => setShowMasteryModal(false)}
+          onPassed={() => {
+            markVocabMasteredVerified(card.id);
+            onVerifiedMastery?.(card.id);
+          }}
+        />
+      )}
     </dialog>
   );
 }

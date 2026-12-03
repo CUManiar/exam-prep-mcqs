@@ -7,10 +7,12 @@ import {
   getTodayString,
   getVocabMasteryEligibility,
   isCardDue,
+  markVocabMasteredVerified,
 } from "../../lib/vocabStorage";
 import { speakVocabWord } from "../../lib/vocabSpeech";
 import { getRevisionConfig } from "../../lib/revisionAi";
 import { VocabInfographicModal } from "./VocabInfographicModal";
+import { VocabMasteryCheckModal } from "./VocabMasteryCheckModal";
 import {
   CheckCircle2,
   Trash2,
@@ -48,6 +50,7 @@ export function VocabFlashcard({
 }: VocabFlashcardProps) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [showInfographic, setShowInfographic] = useState(false);
+  const [showMasteryModal, setShowMasteryModal] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [copiedPhrase, setCopiedPhrase] = useState(false);
 
@@ -385,11 +388,11 @@ export function VocabFlashcard({
                       </button>
                     );
                   }
-                  if (masteryCheck.needsPractice && onPractice) {
+                  if (masteryCheck.needsPractice) {
                     return (
                       <button
                         type="button"
-                        onClick={() => onPractice(card.word)}
+                        onClick={() => setShowMasteryModal(true)}
                         title={masteryCheck.reason}
                         className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
                       >
@@ -439,10 +442,22 @@ export function VocabFlashcard({
         isOpen={showInfographic}
         onClose={() => setShowInfographic(false)}
         onToggleMastery={onToggleMastery}
+        onVerifiedMastery={(id) => onUpdateCard?.(id, { mastered: true })}
         onStartPractice={onPractice}
         onEnrichCard={onUpdateCard ? handleEnrichCard : undefined}
         enriching={enriching}
       />
+
+      {showMasteryModal && (
+        <VocabMasteryCheckModal
+          card={card}
+          onClose={() => setShowMasteryModal(false)}
+          onPassed={() => {
+            markVocabMasteredVerified(card.id);
+            onUpdateCard?.(card.id, { mastered: true });
+          }}
+        />
+      )}
     </>
   );
 }

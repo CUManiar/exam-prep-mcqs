@@ -208,6 +208,37 @@ export function toggleVocabMastery(id: string, userId?: string): VocabCard[] {
   return updated;
 }
 
+/** Called after passing the AI mastery cross-check (on/after day 7). */
+export function markVocabMasteredVerified(
+  id: string,
+  userId?: string,
+): VocabCard[] {
+  const cards = getStoredVocabCards(userId);
+  const updated = cards.map((c) => {
+    if (c.id !== id) return c;
+    const check = getVocabMasteryEligibility(c);
+    if (check.daysRemaining > 0) return c;
+    const existingSrs = c.srs || {
+      intervalDays: 7,
+      easeFactor: 2.5,
+      reps: 1,
+      lapses: 0,
+      nextReviewDate: getTodayString(),
+    };
+    return {
+      ...c,
+      mastered: true,
+      srs: {
+        ...existingSrs,
+        reps: Math.max(1, existingSrs.reps),
+        lastReviewedAt: new Date().toISOString(),
+      },
+    };
+  });
+  saveStoredVocabCards(updated, userId);
+  return updated;
+}
+
 export function deleteVocabCard(id: string, userId?: string): VocabCard[] {
   const cards = getStoredVocabCards(userId);
   const updated = cards.filter((c) => c.id !== id);

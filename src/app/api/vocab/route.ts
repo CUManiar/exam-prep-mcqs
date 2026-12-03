@@ -752,6 +752,53 @@ Respond ONLY with a JSON object in this exact format:
       return NextResponse.json({ success: true, data: parsed });
     }
 
+    // 4. ACTION: EVALUATE MASTERY CHECK (Cross-check meaning, example, synonyms/antonyms)
+    if (action === "evaluate_mastery_check") {
+      const {
+        meaningAnswer = "",
+        exampleSentence = "",
+        synonymAntonymAnswer = "",
+        cardMeaning = "",
+      } = body;
+
+      if (
+        !word ||
+        (!String(meaningAnswer).trim() &&
+          !String(exampleSentence).trim() &&
+          !String(synonymAntonymAnswer).trim())
+      ) {
+        return NextResponse.json(
+          { error: "Please fill in your responses before submitting." },
+          { status: 400 },
+        );
+      }
+
+      const prompt = `Evaluate whether a student has truly mastered the vocabulary word "${word.trim()}"${cardMeaning ? ` (Reference meaning: ${String(cardMeaning).trim()})` : ""}.
+
+Student's responses:
+1. Meaning in own words: "${String(meaningAnswer).trim()}"
+2. Original example sentence: "${String(exampleSentence).trim()}"
+3. Synonyms & Antonyms: "${String(synonymAntonymAnswer).trim()}"
+
+Assess strictly but fairly:
+- Did they state the core meaning accurately?
+- Did they use the word naturally and contextually in their example sentence?
+- Did they provide at least 1 valid synonym or antonym?
+Set "passed": true ONLY if all 3 parts demonstrate genuine understanding (scorePct >= 70).
+
+Respond ONLY with a JSON object in this exact format:
+{
+  "passed": true,
+  "scorePct": 85,
+  "feedback": "Concise 2-3 sentence evaluation covering meaning, sentence usage, and synonyms/antonyms.",
+  "corrections": "Optional tip if anything was imprecise or missing."
+}`;
+
+      const raw = await executePrompt(prompt, providerConfig);
+      const parsed = parseJsonFromText(raw);
+      return NextResponse.json({ success: true, data: parsed });
+    }
+
     return NextResponse.json({ error: "Invalid action." }, { status: 400 });
   } catch (err: any) {
     console.error("Vocab API error:", err);
