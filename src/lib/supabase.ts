@@ -104,21 +104,52 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   }
 }
 
-// Fetch user profile (including is_pro status)
+// Fetch user profile (including is_pro status) + normalized syllabus & vocab
 export async function getUserProfile(
   userId: string,
 ): Promise<UserProfile | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", userId)
-      .maybeSingle();
+    const [{ data, error }, { data: syllabusRows }, { data: vocabRows }] =
+      await Promise.all([
+        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+        supabase
+          .from("syllabus_topics")
+          .select(
+            "id, parent_id, title, due_date, completed, sort_order, topic_key, updated_at",
+          )
+          .eq("user_id", userId)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("vocab_cards")
+          .select("payload")
+          .eq("user_id", userId)
+          .order("updated_at", { ascending: false }),
+      ]);
 
     if (error || !data) return null;
-    return data as UserProfile;
+    const profile = data as UserProfile;
+
+    if (Array.isArray(syllabusRows) && syllabusRows.length > 0) {
+      profile.custom_syllabus = syllabusRows.map((row) => ({
+        id: row.id,
+        parentId: row.parent_id ?? undefined,
+        title: row.title,
+        dueDate: row.due_date ?? undefined,
+        completed: Boolean(row.completed),
+        order: row.sort_order ?? 0,
+        topicKey: row.topic_key ?? undefined,
+        createdAt: row.updated_at || new Date().toISOString(),
+        updatedAt: row.updated_at || new Date().toISOString(),
+      }));
+    }
+
+    if (Array.isArray(vocabRows) && vocabRows.length > 0) {
+      profile.vocab_cards = vocabRows.map((row) => row.payload as VocabCard);
+    }
+
+    return profile;
   } catch {
     return null;
   }
@@ -366,11 +397,52 @@ export async function saveUserSyllabusToSupabase(
 ): Promise<boolean> {
   const supabase = getSupabaseClient();
   if (!supabase) return false;
-  const { error } = await supabase
-    .from("profiles")
-    .update({ custom_syllabus: items, updated_at: new Date().toISOString() })
-    .eq("id", userId);
-  return !error;
+  try {
+    if (items.length === 0) {
+      const { error } = await supabase
+        .from("syllabus_topics")
+        .delete()
+        .eq("user_id", userId);
+      return !error;
+    }
+
+    const rows = items.map((item, idx) => ({
+      user_id: userId,
+      id: item.id,
+      parent_id: item.parentId || null,
+      title: item.title,
+      due_date: item.dueDate || null,
+      completed: Boolean(item.completed),
+      sort_order: typeof item.order === "number" ? item.order : idx,
+      topic_key: item.topicKey || null,
+      updated_at: new Date().toISOString(),
+    }));
+
+    const { error: upsertError } = await supabase
+      .from("syllabus_topics")
+      .upsert(rows, { onConflict: "user_id,id" });
+    if (upsertError) return false;
+
+    const { data: existingRows } = await supabase
+      .from("syllabus_topics")
+      .select("id")
+      .eq("user_id", userId);
+    const keepIds = new Set(items.map((i) => i.id));
+    const staleIds = (existingRows || [])
+      .map((r) => r.id)
+      .filter((id) => !keepIds.has(id));
+    if (staleIds.length > 0) {
+      await supabase
+        .from("syllabus_topics")
+        .delete()
+        .eq("user_id", userId)
+        .in("id", staleIds);
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function saveUserSyllabusMarkdownToSupabase(
@@ -396,20 +468,52 @@ export async function saveUserVocabCardsToSupabase(
   const supabase = getSupabaseClient();
   if (!supabase) return false;
   try {
+    if (cards.length === 0) {
+      const { error } = await supabase
+        .from("vocab_cards")
+        .delete()
+        .eq("user_id", userId);
+      return !error;
+    }
+
+    const rows = cards.map((card) => ({
+      user_id: userId,
+      id: card.id,
+      word: card.word,
+      mastered: Boolean(card.mastered),
+      date_added: card.dateAdded || null,
+      payload: card,
+      updated_at: new Date().toISOString(),
+    }));
+
     const { error } = await supabase
-      .from("profiles")
-      .update({
-        vocab_cards: cards,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId);
-    return !error;
+      .from("vocab_cards")
+      .upsert(rows, { onConflict: "user_id,id" });
+    if (error) return false;
+
+    const { data: existingRows } = await supabase
+      .from("vocab_cards")
+      .select("id")
+      .eq("user_id", userId);
+    const keepIds = new Set(cards.map((c) => c.id));
+    const staleIds = (existingRows || [])
+      .map((r) => r.id)
+      .filter((id) => !keepIds.has(id));
+    if (staleIds.length > 0) {
+      await supabase
+        .from("vocab_cards")
+        .delete()
+        .eq("user_id", userId)
+        .in("id", staleIds);
+    }
+
+    return true;
   } catch {
     return false;
   }
 }
 
-// Save user's Mains evaluation sessions to Supabase
+// Save user's Mains evaluation sessions to normalized mains_sessions + mains_attempts tables
 export async function saveUserMainsSessionsToSupabase(
   userId: string,
   sessions: any[],
@@ -417,18 +521,8 @@ export async function saveUserMainsSessionsToSupabase(
   const supabase = getSupabaseClient();
   if (!supabase || !userId) return false;
   try {
-    // 1. Update in profiles as JSONB
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .update({
-        mains_sessions: sessions,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId);
-
-    // 2. Also upsert individual sessions into mains_sessions table
     if (Array.isArray(sessions) && sessions.length > 0) {
-      const rows = sessions.map((s) => ({
+      const sessionRows = sessions.map((s) => ({
         id: s.id,
         user_id: userId,
         title: s.title || "Untitled Evaluation",
@@ -441,78 +535,118 @@ export async function saveUserMainsSessionsToSupabase(
           title: s.title,
         }).paperStream,
         optional_subject: s.optionalSubject || null,
+        question: s.question || null,
+        max_marks: typeof s.maxMarks === "number" ? s.maxMarks : null,
+        is_custom_title: Boolean(s.isCustomTitle),
+        payload: s,
         updated_at: s.updatedAt || new Date().toISOString(),
         questions: s.questions || [],
       }));
 
-      await supabase.from("mains_sessions").upsert(rows, { onConflict: "id" });
+      const { error: sessErr } = await supabase
+        .from("mains_sessions")
+        .upsert(sessionRows, { onConflict: "id" });
+      if (sessErr) return false;
+
+      const attemptRows = sessions.flatMap((s) =>
+        (Array.isArray(s.attempts) ? s.attempts : []).map(
+          (a: any, idx: number) => ({
+            user_id: userId,
+            id: String(a.id),
+            session_id: String(s.id),
+            attempt_number:
+              typeof a.attemptNumber === "number" ? a.attemptNumber : idx + 1,
+            student_answer: a.studentAnswer || null,
+            evaluation: a.evaluation || null,
+            submitted_at: a.submittedAt || null,
+          }),
+        ),
+      );
+
+      if (attemptRows.length > 0) {
+        await supabase
+          .from("mains_attempts")
+          .upsert(attemptRows, { onConflict: "user_id,id" });
+      }
     }
 
-    return !profileError;
+    return true;
   } catch (err) {
     console.warn("Failed saving mains sessions to Supabase:", err);
     return false;
   }
 }
 
-// Fetch user's Mains evaluation sessions from Supabase (merging profiles.mains_sessions + mains_sessions table)
+// Fetch user's Mains evaluation sessions from normalized tables (with legacy fallback)
 export async function fetchUserMainsSessionsFromSupabase(
   userId: string,
 ): Promise<any[]> {
   const supabase = getSupabaseClient();
   if (!supabase || !userId) return [];
   try {
-    const [{ data: profileData }, { data: tableData, error: tableError }] =
+    const [{ data: tableData, error: tableError }, { data: attemptRows }] =
       await Promise.all([
-        supabase
-          .from("profiles")
-          .select("mains_sessions")
-          .eq("id", userId)
-          .maybeSingle(),
         supabase
           .from("mains_sessions")
           .select("*")
           .eq("user_id", userId)
           .order("updated_at", { ascending: false }),
+        supabase
+          .from("mains_attempts")
+          .select("*")
+          .eq("user_id", userId)
+          .order("attempt_number", { ascending: true }),
       ]);
 
-    const mergedMap = new Map<string, any>();
+    const attemptsBySession = new Map<string, any[]>();
+    for (const a of attemptRows || []) {
+      const list = attemptsBySession.get(a.session_id) || [];
+      list.push({
+        id: a.id,
+        attemptNumber: a.attempt_number,
+        studentAnswer: a.student_answer || "",
+        evaluation: a.evaluation || undefined,
+        submittedAt: a.submitted_at || a.created_at,
+      });
+      attemptsBySession.set(a.session_id, list);
+    }
 
-    // Add dedicated mains_sessions table rows first
-    if (!tableError && Array.isArray(tableData)) {
-      for (const row of tableData) {
-        if (!row?.id) continue;
-        mergedMap.set(row.id, {
+    if (!tableError && Array.isArray(tableData) && tableData.length > 0) {
+      return tableData.map((row) => {
+        if (row.payload && typeof row.payload === "object") {
+          return row.payload;
+        }
+        return {
           id: row.id,
           title: row.title,
           paperType: row.paper_type,
           optionalSubject: row.optional_subject,
+          question: row.question,
+          maxMarks: row.max_marks,
+          isCustomTitle: row.is_custom_title,
           updatedAt: row.updated_at,
           questions: row.questions || [],
-        });
-      }
+          attempts: attemptsBySession.get(row.id) || [],
+        };
+      });
     }
 
-    // Overlay profiles.mains_sessions (contains full structured attempts & evaluations)
+    // Legacy fallback if normalized table is empty
+    const { data: profileData } = await supabase
+      .from("profiles")
+      .select("mains_sessions")
+      .eq("id", userId)
+      .maybeSingle();
+
     if (profileData && Array.isArray(profileData.mains_sessions)) {
-      for (const s of profileData.mains_sessions) {
-        if (!s?.id) continue;
-        const existing = mergedMap.get(s.id);
-        if (
-          !existing ||
-          (s.updatedAt && s.updatedAt >= (existing.updatedAt || "")) ||
-          (Array.isArray(s.attempts) && s.attempts.length > 0)
-        ) {
-          mergedMap.set(s.id, s);
-        }
-      }
+      return [...profileData.mains_sessions].sort(
+        (a, b) =>
+          new Date(b.updatedAt || 0).getTime() -
+          new Date(a.updatedAt || 0).getTime(),
+      );
     }
 
-    return Array.from(mergedMap.values()).sort(
-      (a, b) =>
-        new Date(b.updatedAt || 0).getTime() -
-        new Date(a.updatedAt || 0).getTime(),
-    );
+    return [];
   } catch (err) {
     console.warn("Failed fetching mains sessions from Supabase:", err);
     return [];
@@ -580,20 +714,17 @@ export async function deleteUserMainsSessionFromSupabase(
       idsToDelete.push(sessionId.split("_att")[0]);
 
     await supabase
+      .from("mains_attempts")
+      .delete()
+      .in("session_id", idsToDelete)
+      .eq("user_id", userId);
+
+    await supabase
       .from("mains_sessions")
       .delete()
       .in("id", idsToDelete)
       .eq("user_id", userId);
 
-    if (Array.isArray(remainingSessions)) {
-      await supabase
-        .from("profiles")
-        .update({
-          mains_sessions: remainingSessions,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", userId);
-    }
     return true;
   } catch {
     return false;
