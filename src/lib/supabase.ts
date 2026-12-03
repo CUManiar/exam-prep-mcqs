@@ -909,3 +909,135 @@ export async function deleteUserCustomPaperFromSupabase(
     return false;
   }
 }
+
+export interface SupabaseReadingLogRow {
+  id: string;
+  date: string;
+  whatRead: string;
+  recallNote?: string;
+  matchedTopics: string[];
+  recallDueDate: string;
+  recalled: boolean;
+  pinToMistakes: boolean;
+  createdAt: string;
+}
+
+export async function fetchUserReadingLogsFromSupabase(
+  userId: string,
+): Promise<SupabaseReadingLogRow[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId) return [];
+  try {
+    const { data, error } = await supabase
+      .from("daily_reading_logs")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error || !data) return [];
+    return data.map((r) => ({
+      id: r.id,
+      date: r.log_date,
+      whatRead: r.what_read,
+      recallNote: r.recall_note ?? undefined,
+      matchedTopics: Array.isArray(r.matched_topics) ? r.matched_topics : [],
+      recallDueDate: r.recall_due_date,
+      recalled: Boolean(r.recalled),
+      pinToMistakes: Boolean(r.pin_to_mistakes),
+      createdAt: r.created_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertUserReadingLogToSupabase(
+  userId: string,
+  entry: SupabaseReadingLogRow,
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId) return false;
+  try {
+    const { error } = await supabase.from("daily_reading_logs").upsert(
+      {
+        user_id: userId,
+        id: entry.id,
+        log_date: entry.date,
+        what_read: entry.whatRead,
+        recall_note: entry.recallNote || null,
+        matched_topics: entry.matchedTopics || [],
+        recall_due_date: entry.recallDueDate,
+        recalled: Boolean(entry.recalled),
+        pin_to_mistakes: Boolean(entry.pinToMistakes),
+        created_at: entry.createdAt,
+      },
+      { onConflict: "user_id,id" },
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export interface SupabaseSrsCardRow {
+  key: string;
+  intervalDays: number;
+  repetitions: number;
+  easeFactor: number;
+  nextReviewAt: string;
+  lastReviewedAt?: string;
+}
+
+export async function fetchUserSrsCardsFromSupabase(
+  userId: string,
+): Promise<Record<string, SupabaseSrsCardRow>> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId) return {};
+  try {
+    const { data, error } = await supabase
+      .from("srs_cards")
+      .select("*")
+      .eq("user_id", userId);
+    if (error || !data) return {};
+    const out: Record<string, SupabaseSrsCardRow> = {};
+    for (const r of data) {
+      out[r.card_key] = {
+        key: r.card_key,
+        intervalDays: r.interval_days ?? 1,
+        repetitions: r.repetitions ?? 0,
+        easeFactor: Number(r.ease_factor ?? 2.5),
+        nextReviewAt: r.next_review_at,
+        lastReviewedAt: r.last_reviewed_at ?? undefined,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function upsertUserSrsCardToSupabase(
+  userId: string,
+  card: SupabaseSrsCardRow,
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId) return false;
+  try {
+    const { error } = await supabase.from("srs_cards").upsert(
+      {
+        user_id: userId,
+        card_key: card.key,
+        interval_days: card.intervalDays,
+        repetitions: card.repetitions,
+        ease_factor: card.easeFactor,
+        next_review_at: card.nextReviewAt,
+        last_reviewed_at: card.lastReviewedAt || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,card_key" },
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}

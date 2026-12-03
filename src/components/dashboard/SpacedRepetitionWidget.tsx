@@ -13,9 +13,15 @@ import {
 import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import {
   getSrsQueue,
+  loadSrsStates,
   recordSrsGrade,
+  saveSrsStates,
   SrsQuality,
 } from "../../lib/spacedRepetition";
+import {
+  fetchUserSrsCardsFromSupabase,
+  upsertUserSrsCardToSupabase,
+} from "../../lib/supabase";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
 import { useApp } from "../../context/AppContext";
 import { HtmlExplanation } from "../HtmlExplanation";
@@ -37,7 +43,18 @@ export function SpacedRepetitionWidget({
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    if (!currentUser?.id) return;
+    let cancelled = false;
+    fetchUserSrsCardsFromSupabase(currentUser.id).then((remote) => {
+      if (cancelled || Object.keys(remote).length === 0) return;
+      const local = loadSrsStates(currentUser.id);
+      saveSrsStates({ ...local, ...remote }, currentUser.id);
+      setRefreshTick((t) => t + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<string | null>(null);
   const [isRevealed, setIsRevealed] = useState(false);
@@ -55,7 +72,14 @@ export function SpacedRepetitionWidget({
 
   const handleGrade = (quality: SrsQuality) => {
     if (!currentItem) return;
-    recordSrsGrade(currentItem.key, quality, currentUser?.id);
+    const updatedState = recordSrsGrade(
+      currentItem.key,
+      quality,
+      currentUser?.id,
+    );
+    if (currentUser?.id) {
+      void upsertUserSrsCardToSupabase(currentUser.id, updatedState);
+    }
     setSelectedOpt(null);
     setIsRevealed(false);
     setActiveIndex(0);
