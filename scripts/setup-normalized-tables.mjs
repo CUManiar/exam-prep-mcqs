@@ -94,6 +94,12 @@ async function runMigration() {
     CREATE INDEX IF NOT EXISTS idx_mains_sessions_user_updated
       ON public.mains_sessions (user_id, updated_at DESC);
 
+    ALTER TABLE public.mains_sessions
+      ADD COLUMN IF NOT EXISTS question TEXT,
+      ADD COLUMN IF NOT EXISTS max_marks NUMERIC,
+      ADD COLUMN IF NOT EXISTS is_custom_title BOOLEAN DEFAULT false,
+      ADD COLUMN IF NOT EXISTS payload JSONB;
+
     CREATE TABLE IF NOT EXISTS public.mains_attempts (
       user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
       id TEXT NOT NULL,
