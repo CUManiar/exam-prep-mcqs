@@ -213,9 +213,11 @@ export function SyllabusView() {
 
   const directMatchIds = useMemo(() => {
     if (!normalizedQuery) return new Set<string>();
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
     const matches = new Set<string>();
     activeItems.forEach((item) => {
-      if (item.title.toLowerCase().includes(normalizedQuery)) {
+      const lower = item.title.toLowerCase();
+      if (tokens.every((t) => lower.includes(t))) {
         matches.add(item.id);
       }
     });
@@ -228,9 +230,10 @@ export function SyllabusView() {
   }, [syllabusMarkdown]);
 
   const childrenByParent = useMemo(() => {
-    const result = new Map<string | null | undefined, SyllabusItem[]>();
+    const result = new Map<string | null, SyllabusItem[]>();
     activeItems.forEach((item) => {
-      result.set(item.parentId, [...(result.get(item.parentId) || []), item]);
+      const parentKey = item.parentId ?? null;
+      result.set(parentKey, [...(result.get(parentKey) || []), item]);
     });
     result.forEach((items) => items.sort((a, b) => a.order - b.order));
     return result;

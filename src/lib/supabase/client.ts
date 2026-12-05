@@ -125,7 +125,7 @@ export async function getUserProfile(
     if (Array.isArray(syllabusRows) && syllabusRows.length > 0) {
       profile.custom_syllabus = syllabusRows.map((row) => ({
         id: row.id,
-        parentId: row.parent_id ?? undefined,
+        parentId: row.parent_id ?? null,
         title: row.title,
         dueDate: row.due_date ?? undefined,
         completed: Boolean(row.completed),
