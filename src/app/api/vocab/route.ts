@@ -600,7 +600,7 @@ Respond ONLY with a JSON object in this exact format:
   "word": "${word.trim()}",
   "partOfSpeech": "noun | verb | adjective | adverb",
   "phonetic": "Clear syllable pronunciation guide, e.g. 'hi-JEM-uh-nee' or 'uh-FEM-er-ul'",
-  "meaning": "One crisp, intuitive, plain-language sentence explaining what the word means.",
+  "meaning": "Start with a 2-5 word simple everyday meaning, then a dash and a plain, relatable explanation as if explaining to a friend (e.g. 'Bubbly energy or fizz — like a freshly opened soda fizzing up, or a person or room buzzing with lively excitement.').",
   "memoryHook": "A vivid, concrete visual scene, wordplay, or sound-alike story that locks the meaning in memory.",
   "rootBreakdown": "Concise etymology or word parts, e.g. 'Greek ephēmeros (epi = on + hēmera = day → lasting only a day)'",
   "example": "A natural, authentic sentence demonstrating how the word is actually used in a high-scoring editorial or GS essay.",
