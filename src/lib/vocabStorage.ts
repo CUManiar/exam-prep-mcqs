@@ -371,29 +371,36 @@ export function updateVocabCardDetails(
   return updated;
 }
 
-/** Synchronize local cards with Supabase for the authenticated user */
+/** Synchronize local cache with Supabase for the authenticated user (Supabase is source of truth) */
 export async function syncVocabCardsWithSupabase(
   userId: string,
 ): Promise<VocabCard[]> {
   try {
-    const localCards = getStoredVocabCards(userId);
     const profile = await getUserProfile(userId);
     const remoteCards = Array.isArray(profile?.vocab_cards)
       ? profile.vocab_cards
       : [];
 
-    const merged = mergeVocabCards(localCards, remoteCards);
-    saveStoredVocabCards(merged, userId);
-
-    // If local had new cards not yet in remote, push merged list to Supabase
-    if (
-      merged.length !== remoteCards.length ||
-      JSON.stringify(merged) !== JSON.stringify(remoteCards)
-    ) {
-      await saveUserVocabCardsToSupabase(userId, merged);
+    if (remoteCards.length > 0) {
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(
+            getStorageKey(userId),
+            JSON.stringify(remoteCards),
+          );
+        } catch {}
+      }
+      return remoteCards;
     }
 
-    return merged;
+    // One-time migration only if cloud has 0 cards and local guest cache has cards
+    const localCards = getStoredVocabCards(userId);
+    if (localCards.length > 0) {
+      await saveUserVocabCardsToSupabase(userId, localCards);
+      return localCards;
+    }
+
+    return [];
   } catch (err) {
     console.warn("Failed to sync vocab cards with Supabase:", err);
     return getStoredVocabCards(userId);

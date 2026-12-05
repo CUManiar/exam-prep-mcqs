@@ -48,7 +48,6 @@ import {
   migrateMainsSessionsToSingleQuestionBooklet,
   isImageBlankOrNegligible,
   formatMainsDefaultTitle,
-  getDeletedMainsSessionIds,
   recordDeletedMainsSessionId,
   loadMainsSessionsFromIndexedDB,
   getSessionWithFullImagesFromIDB,
@@ -274,13 +273,10 @@ export function MainsEvaluationView() {
       fetchUserMainsSessionsFromSupabase(currentUser.id)
         .then((dbSessions) => {
           if (!isMounted) return;
-          const deletedMainsIds = getDeletedMainsSessionIds();
           const normalizedDb = migrateMainsSessionsToSingleQuestionBooklet(
             dbSessions || [],
           )
-            .filter(
-              (s) => !deletedMainsIds.has(s.id) && !isEmptyDraftSession(s),
-            )
+            .filter((s) => !isEmptyDraftSession(s))
             .sort(
               (a, b) =>
                 new Date(b.updatedAt || 0).getTime() -
@@ -617,7 +613,9 @@ export function MainsEvaluationView() {
 
   const handleDeleteSession = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    recordDeletedMainsSessionId(id);
+    if (!currentUser?.id) {
+      recordDeletedMainsSessionId(id);
+    }
     const updated = sessions.filter((s) => s.id !== id);
     setSessions(updated);
     persistSessions(updated, id);
