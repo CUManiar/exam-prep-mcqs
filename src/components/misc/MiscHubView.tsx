@@ -148,32 +148,41 @@ export function MiscHubView() {
     return { due, mastered, learning, avgStrength };
   }, [cards, todayStr]);
 
-  const filteredCards = cards.filter((card) => {
-    if (filter === "due" && !isCardDue(card, todayStr)) return false;
-    if (filter === "today" && card.dateAdded !== todayStr) return false;
-    if (filter === "learning" && card.mastered) return false;
-    if (filter === "mastered" && !card.mastered) return false;
+  const filteredCards = useMemo(() => {
+    return cards
+      .filter((card) => {
+        if (filter === "all" && card.mastered) return false;
+        if (filter === "due" && !isCardDue(card, todayStr)) return false;
+        if (filter === "today" && card.dateAdded !== todayStr) return false;
+        if (filter === "learning" && card.mastered) return false;
+        if (filter === "mastered" && !card.mastered) return false;
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      const matchWord = card.word?.toLowerCase().includes(q);
-      const matchMeaning = card.meaning?.toLowerCase().includes(q);
-      const matchHook = card.memoryHook?.toLowerCase().includes(q);
-      const matchExample = card.example?.toLowerCase().includes(q);
-      const matchRoot = card.rootBreakdown?.toLowerCase().includes(q);
-      if (
-        !matchWord &&
-        !matchMeaning &&
-        !matchHook &&
-        !matchExample &&
-        !matchRoot
-      ) {
-        return false;
-      }
-    }
+        if (searchQuery.trim()) {
+          const q = searchQuery.trim().toLowerCase();
+          const matchWord = card.word?.toLowerCase().includes(q);
+          const matchMeaning = card.meaning?.toLowerCase().includes(q);
+          const matchHook = card.memoryHook?.toLowerCase().includes(q);
+          const matchExample = card.example?.toLowerCase().includes(q);
+          const matchRoot = card.rootBreakdown?.toLowerCase().includes(q);
+          if (
+            !matchWord &&
+            !matchMeaning &&
+            !matchHook &&
+            !matchExample &&
+            !matchRoot
+          ) {
+            return false;
+          }
+        }
 
-    return true;
-  });
+        return true;
+      })
+      .sort((a, b) => {
+        const ta = Date.parse(a.createdAt || a.dateAdded || "") || 0;
+        const tb = Date.parse(b.createdAt || b.dateAdded || "") || 0;
+        return tb - ta;
+      });
+  }, [cards, filter, searchQuery, todayStr]);
 
   return (
     <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-6 pb-28 sm:pb-16 space-y-4 sm:space-y-6">
@@ -393,7 +402,7 @@ export function MiscHubView() {
                           : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200"
                       }`}
                     >
-                      All ({cards.length})
+                      All ({stats.learning})
                     </button>
                     <button
                       type="button"
@@ -501,7 +510,7 @@ export function MiscHubView() {
           {/* Cards Grid OR Compact List */}
           {filteredCards.length > 0 ? (
             viewMode === "grid" ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-start">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
                 {filteredCards.map((card) => (
                   <VocabFlashcard
                     key={card.id}

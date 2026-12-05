@@ -752,20 +752,40 @@ Respond ONLY with a JSON object in this exact format:
       return NextResponse.json({ success: true, data: parsed });
     }
 
-    // 4. ACTION: EVALUATE MASTERY CHECK (Cross-check meaning, example, synonyms/antonyms)
+    // 4. ACTION: EVALUATE MASTERY CHECK (Cross-check meaning, example sentences, synonyms, antonyms)
     if (action === "evaluate_mastery_check") {
       const {
         meaningAnswer = "",
         exampleSentence = "",
+        exampleSentences = [],
         synonymAntonymAnswer = "",
+        synonymsAnswer = "",
+        antonymsAnswer = "",
         cardMeaning = "",
       } = body;
+
+      const sentencesList = Array.isArray(exampleSentences)
+        ? exampleSentences.map((s: any) => String(s).trim()).filter(Boolean)
+        : [];
+      const formattedSentences =
+        sentencesList.length > 0
+          ? sentencesList
+              .map((s: string, i: number) => `${i + 1}. ${s}`)
+              .join("\n")
+          : String(exampleSentence).trim();
+
+      const synStr = String(synonymsAnswer).trim();
+      const antStr = String(antonymsAnswer).trim();
+      const formattedSynAnt =
+        synStr || antStr
+          ? `Synonyms: ${synStr || "None"} | Antonyms: ${antStr || "None"}`
+          : String(synonymAntonymAnswer).trim();
 
       if (
         !word ||
         (!String(meaningAnswer).trim() &&
-          !String(exampleSentence).trim() &&
-          !String(synonymAntonymAnswer).trim())
+          !formattedSentences &&
+          !formattedSynAnt)
       ) {
         return NextResponse.json(
           { error: "Please fill in your responses before submitting." },
@@ -777,20 +797,21 @@ Respond ONLY with a JSON object in this exact format:
 
 Student's responses:
 1. Meaning in own words: "${String(meaningAnswer).trim()}"
-2. Original example sentence: "${String(exampleSentence).trim()}"
-3. Synonyms & Antonyms: "${String(synonymAntonymAnswer).trim()}"
+2. Original example sentences:
+${formattedSentences}
+3. Synonyms & Antonyms: "${formattedSynAnt}"
 
 Assess strictly but fairly:
 - Did they state the core meaning accurately?
-- Did they use the word naturally and contextually in their example sentence?
-- Did they provide at least 1 valid synonym or antonym?
-Set "passed": true ONLY if all 3 parts demonstrate genuine understanding (scorePct >= 70).
+- Did they use the word naturally and contextually across their example sentences?
+- Did they provide valid synonyms and antonyms?
+Set "passed": true ONLY if all parts demonstrate genuine understanding (scorePct >= 70).
 
 Respond ONLY with a JSON object in this exact format:
 {
   "passed": true,
   "scorePct": 85,
-  "feedback": "Concise 2-3 sentence evaluation covering meaning, sentence usage, and synonyms/antonyms.",
+  "feedback": "Concise 2-3 sentence evaluation covering meaning, sentence usage, synonyms, and antonyms.",
   "corrections": "Optional tip if anything was imprecise or missing."
 }`;
 

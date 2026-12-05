@@ -138,11 +138,11 @@ export function VocabFlashcard({
 
   return (
     <>
-      <div className="perspective-1000 w-full group">
+      <div className="perspective-1000 w-full h-full group">
         <div
           onClick={handleCardClick}
           onDoubleClick={handleCardDoubleClick}
-          className={`grid transform-style-3d transition-all duration-500 ease-out cursor-pointer rounded-2xl ${
+          className={`grid h-full transform-style-3d transition-all duration-500 ease-out cursor-pointer rounded-2xl ${
             isFlipped ? "rotate-y-180" : ""
           }`}
         >
@@ -150,7 +150,7 @@ export function VocabFlashcard({
           <article
             style={{ gridArea: "1 / 1" }}
             aria-hidden={isFlipped}
-            className={`backface-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs group-hover:border-indigo-400 dark:group-hover:border-indigo-500 group-hover:ring-2 group-hover:ring-indigo-500/20 group-hover:shadow-md focus-within:ring-2 focus-within:ring-indigo-500/40 transition-all duration-200 flex flex-col justify-between min-h-[280px] ${
+            className={`backface-hidden h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs group-hover:border-indigo-400 dark:group-hover:border-indigo-500 group-hover:ring-2 group-hover:ring-indigo-500/20 group-hover:shadow-md focus-within:ring-2 focus-within:ring-indigo-500/40 transition-all duration-200 flex flex-col justify-between min-h-[300px] ${
               isFlipped ? "pointer-events-none" : "z-10"
             }`}
           >
@@ -250,7 +250,7 @@ export function VocabFlashcard({
           <article
             style={{ gridArea: "1 / 1" }}
             aria-hidden={!isFlipped}
-            className={`backface-hidden rotate-y-180 rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-slate-50 dark:bg-slate-900 shadow-sm group-hover:border-indigo-400 dark:group-hover:border-indigo-500 group-hover:ring-2 group-hover:ring-indigo-500/20 group-hover:shadow-md focus-within:ring-2 focus-within:ring-indigo-500/40 transition-all duration-200 flex flex-col justify-between min-h-[280px] ${
+            className={`backface-hidden rotate-y-180 h-full rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-slate-50 dark:bg-slate-900 shadow-sm group-hover:border-indigo-400 dark:group-hover:border-indigo-500 group-hover:ring-2 group-hover:ring-indigo-500/20 group-hover:shadow-md focus-within:ring-2 focus-within:ring-indigo-500/40 transition-all duration-200 flex flex-col justify-between min-h-[300px] ${
               isFlipped ? "z-10" : "pointer-events-none"
             }`}
           >
@@ -442,7 +442,9 @@ export function VocabFlashcard({
         isOpen={showInfographic}
         onClose={() => setShowInfographic(false)}
         onToggleMastery={onToggleMastery}
-        onVerifiedMastery={(id) => onUpdateCard?.(id, { mastered: true })}
+        onVerifiedMastery={(id, details) =>
+          onUpdateCard?.(id, { mastered: true, ...details })
+        }
         onStartPractice={onPractice}
         onEnrichCard={onUpdateCard ? handleEnrichCard : undefined}
         enriching={enriching}
@@ -452,9 +454,15 @@ export function VocabFlashcard({
         <VocabMasteryCheckModal
           card={card}
           onClose={() => setShowMasteryModal(false)}
-          onPassed={() => {
+          onPassed={(res) => {
             markVocabMasteredVerified(card.id);
-            onUpdateCard?.(card.id, { mastered: true });
+            onUpdateCard?.(card.id, {
+              mastered: true,
+              ...(res?.feedback ? { masteryFeedback: res.feedback } : {}),
+              ...(res?.scorePct !== undefined
+                ? { masteryScorePct: res.scorePct }
+                : {}),
+            });
           }}
         />
       )}

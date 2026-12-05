@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   X,
   AlertCircle,
+  Plus,
 } from "lucide-react";
 import { VocabCard } from "../../lib/vocabTypes";
 import { getRevisionConfig } from "../../lib/revisionAi";
@@ -14,7 +15,7 @@ import { getRevisionConfig } from "../../lib/revisionAi";
 interface VocabMasteryCheckModalProps {
   card: VocabCard;
   onClose: () => void;
-  onPassed: () => void;
+  onPassed: (result?: { scorePct?: number; feedback?: string }) => void;
 }
 
 export function VocabMasteryCheckModal({
@@ -23,8 +24,9 @@ export function VocabMasteryCheckModal({
   onPassed,
 }: VocabMasteryCheckModalProps) {
   const [meaningAnswer, setMeaningAnswer] = useState("");
-  const [exampleSentence, setExampleSentence] = useState("");
-  const [synonymAntonymAnswer, setSynonymAntonymAnswer] = useState("");
+  const [exampleSentences, setExampleSentences] = useState<string[]>(["", ""]);
+  const [synonymsAnswer, setSynonymsAnswer] = useState("");
+  const [antonymsAnswer, setAntonymsAnswer] = useState("");
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -34,15 +36,36 @@ export function VocabMasteryCheckModal({
     corrections?: string;
   } | null>(null);
 
+  const handleSentenceChange = (idx: number, val: string) => {
+    setExampleSentences((prev) => prev.map((s, i) => (i === idx ? val : s)));
+  };
+
+  const handleAddSentence = () => {
+    setExampleSentences((prev) => (prev.length < 5 ? [...prev, ""] : prev));
+  };
+
+  const handleRemoveSentence = (idx: number) => {
+    if (idx < 2) return;
+    setExampleSentences((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (
-      !meaningAnswer.trim() ||
-      !exampleSentence.trim() ||
-      !synonymAntonymAnswer.trim()
-    ) {
-      setError("Please complete all 3 checks before submitting.");
+    const filledSentences = exampleSentences
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (!meaningAnswer.trim()) {
+      setError("Please explain what the word means in your own words.");
+      return;
+    }
+    if (filledSentences.length < 2) {
+      setError("Please write at least 2 original example sentences.");
+      return;
+    }
+    if (!synonymsAnswer.trim() || !antonymsAnswer.trim()) {
+      setError("Please provide both synonyms and antonyms.");
       return;
     }
 
@@ -57,8 +80,9 @@ export function VocabMasteryCheckModal({
           word: card.word,
           cardMeaning: card.meaning,
           meaningAnswer,
-          exampleSentence,
-          synonymAntonymAnswer,
+          exampleSentences: filledSentences,
+          synonymsAnswer,
+          antonymsAnswer,
           providerConfig,
         }),
       });
@@ -70,7 +94,10 @@ export function VocabMasteryCheckModal({
 
       setResult(json.data);
       if (json.data.passed) {
-        onPassed();
+        onPassed({
+          scorePct: json.data.scorePct,
+          feedback: json.data.feedback,
+        });
       }
     } catch (err) {
       setError(
@@ -89,10 +116,10 @@ export function VocabMasteryCheckModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 shrink-0">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-indigo-600" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -111,7 +138,10 @@ export function VocabMasteryCheckModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
+        <form
+          onSubmit={handleSubmit}
+          className="p-5 space-y-3.5 overflow-y-auto"
+        >
           <div className="space-y-1">
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               1. What does &ldquo;{card.word}&rdquo; mean in your own words?
@@ -125,31 +155,80 @@ export function VocabMasteryCheckModal({
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-              2. Write 1–2 original example sentences using &ldquo;{card.word}
-              &rdquo;
-            </label>
-            <textarea
-              rows={2}
-              value={exampleSentence}
-              onChange={(e) => setExampleSentence(e.target.value)}
-              placeholder={`Use "${card.word}" naturally in a sentence...`}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100 resize-y"
-            />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                2. Original example sentences using &ldquo;{card.word}&rdquo;{" "}
+                <span className="font-normal text-slate-400">
+                  (min 2, up to 5)
+                </span>
+              </label>
+              {exampleSentences.length < 5 && (
+                <button
+                  type="button"
+                  onClick={handleAddSentence}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer shrink-0"
+                  title="Add another practice sentence (max 5)"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add ({exampleSentences.length}/5)</span>
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {exampleSentences.map((sent, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-mono font-semibold text-slate-400 w-4 shrink-0">
+                    {idx + 1}.
+                  </span>
+                  <input
+                    type="text"
+                    value={sent}
+                    onChange={(e) => handleSentenceChange(idx, e.target.value)}
+                    placeholder={`Sentence ${idx + 1} using "${card.word}"...`}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100"
+                  />
+                  {idx >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSentence(idx)}
+                      aria-label={`Remove sentence ${idx + 1}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-              3. Give 1–2 synonyms and 1–2 antonyms
-            </label>
-            <input
-              type="text"
-              value={synonymAntonymAnswer}
-              onChange={(e) => setSynonymAntonymAnswer(e.target.value)}
-              placeholder="e.g. Synonyms: ... | Antonyms: ..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                3. Synonyms (1–2)
+              </label>
+              <input
+                type="text"
+                value={synonymsAnswer}
+                onChange={(e) => setSynonymsAnswer(e.target.value)}
+                placeholder="e.g. burdensome, heavy"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                4. Antonyms (1–2)
+              </label>
+              <input
+                type="text"
+                value={antonymsAnswer}
+                onChange={(e) => setAntonymsAnswer(e.target.value)}
+                placeholder="e.g. easy, effortless"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100"
+              />
+            </div>
           </div>
 
           {error && (

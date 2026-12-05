@@ -30,7 +30,10 @@ interface VocabInfographicModalProps {
   isOpen: boolean;
   onClose: () => void;
   onToggleMastery: (id: string) => void;
-  onVerifiedMastery?: (id: string) => void;
+  onVerifiedMastery?: (
+    id: string,
+    details?: { masteryFeedback?: string; masteryScorePct?: number },
+  ) => void;
   onStartPractice?: (word: string) => void;
   onEnrichCard?: () => void;
   enriching?: boolean;
@@ -303,6 +306,24 @@ export function VocabInfographicModal({
           </div>
         )}
 
+        {/* Saved Mastery Verification Feedback */}
+        {card.masteryFeedback && (
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 space-y-1">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>
+                Mastery Verified
+                {card.masteryScorePct !== undefined
+                  ? ` (${card.masteryScorePct}%)`
+                  : ""}
+              </span>
+            </div>
+            <p className="text-xs text-emerald-900/90 dark:text-emerald-200 leading-relaxed">
+              {card.masteryFeedback}
+            </p>
+          </div>
+        )}
+
         {/* Upgrade Legacy Card Button */}
         {needsEnrich && onEnrichCard && (
           <button
@@ -405,9 +426,17 @@ export function VocabInfographicModal({
         <VocabMasteryCheckModal
           card={card}
           onClose={() => setShowMasteryModal(false)}
-          onPassed={() => {
+          onPassed={(res) => {
             markVocabMasteredVerified(card.id);
-            onVerifiedMastery?.(card.id);
+            onVerifiedMastery?.(
+              card.id,
+              res
+                ? {
+                    masteryFeedback: res.feedback,
+                    masteryScorePct: res.scorePct,
+                  }
+                : undefined,
+            );
           }}
         />
       )}
