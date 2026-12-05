@@ -489,6 +489,19 @@ async function executePrompt(
         temperature,
       );
     }
+    if (provider === "custom") {
+      const baseUrl = (
+        providerConfig?.customEndpoint?.trim() || "https://openrouter.ai/api/v1"
+      ).replace(/\/+$/, "");
+      const candidates = [providerConfig?.model?.trim() || "gpt-4o-mini"];
+      return await callOpenAICompatibleWithFallback(
+        baseUrl,
+        userApiKey,
+        candidates,
+        prompt,
+        temperature,
+      );
+    }
   }
 
   // 2. Server-side Google/Gemini Key

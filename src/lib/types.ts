@@ -185,7 +185,8 @@ export interface SyllabusItem {
   updatedAt: string;
 }
 
-export type RevisionProvider = "gemini" | "openai" | "anthropic" | "groq";
+export type RevisionProvider =
+  "gemini" | "openai" | "anthropic" | "groq" | "custom";
 
 export type RevisionContextMode = "topic" | "paper" | "open";
 
@@ -254,4 +255,5 @@ export interface RevisionProviderConfig {
   apiKey: string;
   model?: string;
   customEndpoint?: string;
+  customName?: string;
 }

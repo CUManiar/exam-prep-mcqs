@@ -55,6 +55,15 @@ export const PROVIDER_INFO: Record<
     keyGetUrl: "https://console.anthropic.com/settings/keys",
     keyGetLabel: "Anthropic Console",
   },
+  custom: {
+    label: "Custom / General",
+    description:
+      "Any OpenAI-compatible provider (OpenRouter, DeepSeek, Mistral, local).",
+    icon: "⚙",
+    keyPlaceholder: "Paste your API key here",
+    keyGetUrl: "https://openrouter.ai/keys",
+    keyGetLabel: "OpenRouter / Provider Console",
+  },
 };
 
 import { buildAdaptiveSystemPrompt } from "./revision/promptBuilder";
@@ -242,8 +251,9 @@ export function clearRevisionConfig(providerToClear?: string): void {
 }
 
 export async function validateApiKey(
-  provider: "gemini" | "openai" | "anthropic" | "groq",
+  provider: RevisionProvider,
   apiKey: string,
+  options?: { customEndpoint?: string; model?: string; customName?: string },
 ): Promise<{ valid: boolean; error?: string; model?: string }> {
   try {
     if (!apiKey || !apiKey.trim()) {
@@ -256,6 +266,9 @@ export async function validateApiKey(
       body: JSON.stringify({
         provider,
         apiKey: apiKey.trim(),
+        customEndpoint: options?.customEndpoint?.trim() || undefined,
+        model: options?.model?.trim() || undefined,
+        customName: options?.customName?.trim() || undefined,
       }),
     });
 
