@@ -388,25 +388,14 @@ export function VocabFlashcard({
                       </button>
                     );
                   }
-                  if (masteryCheck.needsPractice) {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => setShowMasteryModal(true)}
-                        title={masteryCheck.reason}
-                        className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-                      >
-                        Cross-check to Master
-                      </button>
-                    );
-                  }
                   return (
                     <button
                       type="button"
-                      onClick={() => onToggleMastery(card.id)}
-                      className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                      onClick={() => setShowMasteryModal(true)}
+                      title="Complete AI Mastery Cross-Check to mark this word mastered"
+                      className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
                     >
-                      Mark Mastered
+                      Cross-check to Master
                     </button>
                   );
                 })()}

@@ -374,25 +374,14 @@ export function VocabInfographicModal({
                   </button>
                 );
               }
-              if (masteryCheck.needsPractice) {
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setShowMasteryModal(true)}
-                    title={masteryCheck.reason}
-                    className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-amber-500 text-white hover:bg-amber-600 shadow-xs"
-                  >
-                    Cross-check to Master
-                  </button>
-                );
-              }
               return (
                 <button
                   type="button"
-                  onClick={() => onToggleMastery(card.id)}
-                  className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs"
+                  onClick={() => setShowMasteryModal(true)}
+                  title="Complete AI Mastery Cross-Check to mark this word mastered"
+                  className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-amber-500 text-white hover:bg-amber-600 shadow-xs"
                 >
-                  Mark Mastered ✓
+                  Cross-check to Master
                 </button>
               );
             })()}
