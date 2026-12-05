@@ -291,7 +291,12 @@ export function SyllabusView() {
 
     const checkItem = (item: SyllabusItem): boolean => {
       const children = childrenByParent.get(item.id) || [];
-      const hasChildMatch = children.some((child) => checkItem(child));
+      let hasChildMatch = false;
+      for (const child of children) {
+        if (checkItem(child)) {
+          hasChildMatch = true;
+        }
+      }
       const isDirectMatch = directMatchIds.has(item.id);
       const isForced = forceVisibleIds.has(item.id);
       if (isDirectMatch || hasChildMatch || isForced) {
