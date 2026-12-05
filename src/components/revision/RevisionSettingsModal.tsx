@@ -40,7 +40,43 @@ const ALL_PROVIDERS: RevisionProvider[] = [
   "groq",
   "openai",
   "anthropic",
+  "custom",
 ];
+
+const CUSTOM_META_KEY = "upsc_revision_custom_meta";
+
+function loadCustomMeta(): {
+  customName: string;
+  customEndpoint: string;
+  model: string;
+} {
+  if (typeof window === "undefined") {
+    return { customName: "", customEndpoint: "", model: "" };
+  }
+  try {
+    const raw = localStorage.getItem(CUSTOM_META_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        customName: parsed?.customName || "",
+        customEndpoint: parsed?.customEndpoint || "",
+        model: parsed?.model || "",
+      };
+    }
+  } catch {}
+  return { customName: "", customEndpoint: "", model: "" };
+}
+
+function saveCustomMeta(meta: {
+  customName: string;
+  customEndpoint: string;
+  model: string;
+}) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(CUSTOM_META_KEY, JSON.stringify(meta));
+  } catch {}
+}
 
 export function RevisionSettingsModal({
   isOpen,
@@ -53,6 +89,11 @@ export function RevisionSettingsModal({
     currentConfig?.provider || "gemini",
   );
   const [apiKey, setApiKey] = useState(currentConfig?.apiKey || "");
+  const [customName, setCustomName] = useState(currentConfig?.customName || "");
+  const [customEndpoint, setCustomEndpoint] = useState(
+    currentConfig?.customEndpoint || "",
+  );
+  const [customModel, setCustomModel] = useState(currentConfig?.model || "");
   const [showKey, setShowKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [vault, setVault] = useState<Record<string, string>>({});
@@ -75,6 +116,12 @@ export function RevisionSettingsModal({
 
       const key = currentConfig?.apiKey || storedVault[activeProvider] || "";
       setApiKey(key);
+      const savedMeta = loadCustomMeta();
+      setCustomName(currentConfig?.customName || savedMeta.customName || "");
+      setCustomEndpoint(
+        currentConfig?.customEndpoint || savedMeta.customEndpoint || "",
+      );
+      setCustomModel(currentConfig?.model || savedMeta.model || "");
       setShowKey(false);
       setTestResult(null);
     }
@@ -93,10 +140,19 @@ export function RevisionSettingsModal({
 
     if (savedKey) {
       setApiKey(savedKey);
+      const meta = loadCustomMeta();
       // If this provider already has a saved key, instantly activate it!
       const newCfg: RevisionProviderConfig = {
         provider: newProvider,
         apiKey: savedKey,
+        ...(newProvider === "custom"
+          ? {
+              customName: customName.trim() || meta.customName || "Custom",
+              customEndpoint:
+                customEndpoint.trim() || meta.customEndpoint || undefined,
+              model: customModel.trim() || meta.model || undefined,
+            }
+          : {}),
       };
       saveRevisionConfig(newCfg);
       setVault((prev) => ({ ...prev, [newProvider]: savedKey }));
@@ -113,7 +169,13 @@ export function RevisionSettingsModal({
     }
     setIsTesting(true);
     setTestResult(null);
-    const res = await validateApiKey(provider, apiKey);
+    const res = await validateApiKey(
+      provider,
+      apiKey,
+      provider === "custom"
+        ? { customEndpoint, model: customModel, customName }
+        : undefined,
+    );
     setIsTesting(false);
     setTestResult(res);
   };
@@ -123,9 +185,23 @@ export function RevisionSettingsModal({
       setTestResult({ valid: false, error: "API key cannot be blank." });
       return;
     }
+    if (provider === "custom") {
+      saveCustomMeta({
+        customName: customName.trim(),
+        customEndpoint: customEndpoint.trim(),
+        model: customModel.trim(),
+      });
+    }
     const newCfg: RevisionProviderConfig = {
       provider,
       apiKey: apiKey.trim(),
+      ...(provider === "custom"
+        ? {
+            customName: customName.trim() || "Custom",
+            customEndpoint: customEndpoint.trim() || undefined,
+            model: customModel.trim() || undefined,
+          }
+        : {}),
     };
     saveRevisionConfig(newCfg);
     setVault((prev) => ({ ...prev, [provider]: apiKey.trim() }));
@@ -191,7 +267,9 @@ export function RevisionSettingsModal({
                 <div className="font-semibold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
                   <span>Currently Active:</span>
                   <span className="font-bold underline decoration-emerald-400">
-                    {activeProviderInfo?.label || currentConfig.provider}
+                    {currentConfig.provider === "custom"
+                      ? currentConfig.customName || "Custom / General"
+                      : activeProviderInfo?.label || currentConfig.provider}
                   </span>
                 </div>
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 truncate">
@@ -287,6 +365,69 @@ export function RevisionSettingsModal({
               })}
             </div>
           </div>
+
+          {/* Custom Provider Fields (when Custom / General is selected) */}
+          {provider === "custom" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  Provider Name
+                </label>
+                <input
+                  type="text"
+                  value={customName}
+                  onChange={(e) => {
+                    setCustomName(e.target.value);
+                    saveCustomMeta({
+                      customName: e.target.value,
+                      customEndpoint,
+                      model: customModel,
+                    });
+                  }}
+                  placeholder="e.g. OpenRouter, DeepSeek"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  Model ID (optional)
+                </label>
+                <input
+                  type="text"
+                  value={customModel}
+                  onChange={(e) => {
+                    setCustomModel(e.target.value);
+                    saveCustomMeta({
+                      customName,
+                      customEndpoint,
+                      model: e.target.value,
+                    });
+                  }}
+                  placeholder="e.g. anthropic/claude-3.5-sonnet"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  API Base URL (OpenAI-compatible)
+                </label>
+                <input
+                  type="url"
+                  value={customEndpoint}
+                  onChange={(e) => {
+                    setCustomEndpoint(e.target.value);
+                    saveCustomMeta({
+                      customName,
+                      customEndpoint: e.target.value,
+                      model: customModel,
+                    });
+                  }}
+                  placeholder="https://openrouter.ai/api/v1"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+          )}
 
           {/* API Key Input */}
           <div>

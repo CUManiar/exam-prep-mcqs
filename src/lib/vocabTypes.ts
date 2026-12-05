@@ -33,6 +33,8 @@ export interface VocabCard {
   antonyms?: string[]; // 1-2 contrasting antonyms
   collocations?: string[]; // 2-3 essay-ready phrases, e.g. "cultural hegemony"
   nuanceTip?: string; // Register/tone tip, e.g. "Formal analytical; carries critical undertone"
+  masteryFeedback?: string; // AI feedback saved when Mastery Cross-Check is passed
+  masteryScorePct?: number; // Score percentage from Mastery Cross-Check
   srs?: VocabSRS;
 }
 

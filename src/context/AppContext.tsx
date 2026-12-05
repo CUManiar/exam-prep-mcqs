@@ -50,6 +50,8 @@ import {
   clearPapersCache,
   setActiveStorageUserId,
   getDeletedAttemptIds,
+  getDeletedPaperIds,
+  recordDeletedPaperId,
 } from "../lib/storage";
 import { isEphemeralPracticePaper } from "../lib/retestUtils";
 import {
@@ -472,15 +474,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 console.warn("Background vocab sync on auth load failed:", err),
               );
 
+              const deletedPaperIds = getDeletedPaperIds(user.id);
+              const activeUserCustomPapers = userCustomPapers.filter(
+                (p) => !deletedPaperIds.has(p.id),
+              );
+              userCustomPapers
+                .filter((p) => deletedPaperIds.has(p.id))
+                .forEach((p) => {
+                  void deleteUserCustomPaperFromSupabase(p.id, user.id);
+                });
+
               const localCustom = getCustomPapers(user.id).filter(
                 (p) =>
+                  !deletedPaperIds.has(p.id) &&
                   !isEphemeralPracticePaper(p) &&
                   (!p.userId || p.userId === user.id),
               );
               // Backfill Markdown papers created before remote content fields existed.
               // This is the recovery path for the original browser's local copy.
               const remoteCustomById = new Map(
-                userCustomPapers
+                activeUserCustomPapers
                   .filter((p) => !isEphemeralPracticePaper(p))
                   .map((paper) => [paper.id, paper]),
               );
@@ -502,7 +515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
               // Merge userCustomPapers from Supabase with localCustom so parsedQuestions, markdownContent, and instructions are preserved
               // NOTE: ucp (server source of truth) takes precedence for answer keys, explanations, and scoring rules so updates reflect immediately.
-              const mergedUserCustom = userCustomPapers
+              const mergedUserCustom = activeUserCustomPapers
                 .filter((ucp) => !isEphemeralPracticePaper(ucp))
                 .map((ucp) => {
                   const match = localCustom.find((lc) => lc.id === ucp.id);
@@ -1049,6 +1062,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         variant: "danger",
         onConfirm: async () => {
           setModalConfig((prev) => ({ ...prev, isOpen: false }));
+          recordDeletedPaperId(paperId, currentUser?.id);
+          recordDeletedPaperId(paperId, null);
           clearPapersCache();
           removeLocalCustomPaper(paperId, currentUser?.id);
           removeLocalCustomPaper(paperId, null);

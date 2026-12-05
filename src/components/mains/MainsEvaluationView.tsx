@@ -30,9 +30,7 @@ import {
   Compass,
   Target,
   RotateCcw,
-  Cloud,
   Square,
-  Search,
   TrendingUp,
   BarChart3,
   GitCompare,
@@ -50,7 +48,6 @@ import {
   migrateMainsSessionsToSingleQuestionBooklet,
   isImageBlankOrNegligible,
   formatMainsDefaultTitle,
-  getDeletedMainsSessionIds,
   recordDeletedMainsSessionId,
   loadMainsSessionsFromIndexedDB,
   getSessionWithFullImagesFromIDB,
@@ -75,24 +72,8 @@ import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
 import { MainsDiagramRenderer } from "./MainsDiagramRenderer";
 import { MainsDissectionsPanel } from "./MainsDissectionsPanel";
 import { MainsPyqGenerator, GeneratedMainsPyq } from "./MainsPyqGenerator";
-
-const SAMPLE_QUESTIONS = [
-  {
-    paper: "GS-2",
-    marks: 10,
-    text: "Examine the scope of Article 356 of the Constitution in light of judicial pronouncements. Has the misuse of President's Rule been effectively curbed? (150 words)",
-  },
-  {
-    paper: "GS-3",
-    marks: 15,
-    text: "What are the structural bottlenecks in India's agricultural supply chain? Critically examine the role of PM-KISAN and e-NAM in enhancing farm income. (250 words)",
-  },
-  {
-    paper: "GS-4",
-    marks: 10,
-    text: "'Conflict of interest is not merely a legal violation but an ethical compromise.' Discuss with real-life administrative examples. (150 words)",
-  },
-];
+import { MainsBookletSidebar } from "./MainsBookletSidebar";
+import { SAMPLE_QUESTIONS } from "./mainsConstants";
 
 export function MainsEvaluationView() {
   const {
@@ -107,14 +88,8 @@ export function MainsEvaluationView() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isSyncingWithCloud, setIsSyncingWithCloud] = useState(false);
 
-  // Search & Hover Tooltip State in Left Sidebar
+  // Search State in Left Sidebar
   const [searchQuery, setSearchQuery] = useState("");
-  const [hoveredSession, setHoveredSession] = useState<{
-    session: MainsEvaluationSession;
-    index: number;
-    top: number;
-    left: number;
-  } | null>(null);
 
   // Session Chat Renaming State
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
@@ -298,13 +273,10 @@ export function MainsEvaluationView() {
       fetchUserMainsSessionsFromSupabase(currentUser.id)
         .then((dbSessions) => {
           if (!isMounted) return;
-          const deletedMainsIds = getDeletedMainsSessionIds();
           const normalizedDb = migrateMainsSessionsToSingleQuestionBooklet(
             dbSessions || [],
           )
-            .filter(
-              (s) => !deletedMainsIds.has(s.id) && !isEmptyDraftSession(s),
-            )
+            .filter((s) => !isEmptyDraftSession(s))
             .sort(
               (a, b) =>
                 new Date(b.updatedAt || 0).getTime() -
@@ -641,7 +613,9 @@ export function MainsEvaluationView() {
 
   const handleDeleteSession = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    recordDeletedMainsSessionId(id);
+    if (!currentUser?.id) {
+      recordDeletedMainsSessionId(id);
+    }
     const updated = sessions.filter((s) => s.id !== id);
     setSessions(updated);
     persistSessions(updated, id);
@@ -1455,7 +1429,7 @@ EXAMINER RESPONSE REQUIREMENTS:
   }, [filteredSessions, isSearching, visibleCount]);
 
   return (
-    <div className="flex min-h-[calc(100dvh-3.5rem)] w-full max-w-full bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
+    <div className="flex h-[calc(100dvh-3.5rem)] overflow-hidden w-full max-w-full bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
       {/* Mobile Backdrop when Sidebar is Open */}
       {isSidebarOpen && (
         <div
@@ -1466,368 +1440,33 @@ EXAMINER RESPONSE REQUIREMENTS:
       )}
 
       {/* ── 1. SIDEBAR (Practice Booklet of Questions) ── */}
-      <aside
-        className={`bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-all duration-200 shrink-0 z-30 ${
-          isSidebarOpen
-            ? "w-72 sm:w-80 fixed inset-y-16 left-0 sm:static sm:inset-auto shadow-2xl sm:shadow-none"
-            : "w-0 overflow-hidden"
-        }`}
-      >
-        {/* Sidebar Header */}
-        <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <BookOpen className="h-4 w-4 text-indigo-600 shrink-0" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 truncate">
-              Booklet
-            </h2>
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
-              {filteredSessions.length}
-            </span>
-            {currentUser && (
-              <span
-                className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 shrink-0 ml-auto mr-1"
-                title={
-                  isSyncingWithCloud
-                    ? "Syncing with cloud..."
-                    : "Synchronized with cloud"
-                }
-              >
-                <Cloud className="h-3 w-3" />
-                <span className="hidden xl:inline text-[9px]">
-                  {isSyncingWithCloud ? "Syncing" : "Synced"}
-                </span>
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={handleNewEvaluation}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer transition-colors shrink-0"
-              title="Start New Practice Question"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>New</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(false)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 sm:hidden cursor-pointer"
-              title="Close Booklet Sidebar"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Search Input Bar (Requirement 3) */}
-        <div className="p-2.5 border-b border-slate-100 dark:border-slate-800/80">
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search evaluated questions..."
-              className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
-                title="Clear search"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Saved Questions Booklet List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {isSyncingWithCloud && sessions.length === 0 ? (
-            <div className="space-y-2 p-1 animate-pulse">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 space-y-2"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <div className="h-4 w-7 bg-slate-200 dark:bg-slate-700 rounded" />
-                    <div className="h-4 w-12 bg-slate-200 dark:bg-slate-700 rounded" />
-                    <div className="h-4 w-14 bg-slate-200 dark:bg-slate-700 rounded" />
-                  </div>
-                  <div className="h-3 w-5/6 bg-slate-200 dark:bg-slate-700 rounded" />
-                  <div className="h-2.5 w-1/2 bg-slate-100 dark:bg-slate-800 rounded" />
-                </div>
-              ))}
-            </div>
-          ) : filteredSessions.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">
-              {searchQuery
-                ? "No evaluated questions matching your search."
-                : "No questions in your booklet yet. Start by entering a Mains question!"}
-            </div>
-          ) : (
-            <>
-              {displayedSessions.map((sess, idx) => {
-                const isSelected = sess.id === currentSessionId;
-                const normalizedAtts = normalizeSessionAttempts(sess);
-                const evaluatedAtts = normalizedAtts.filter(
-                  (a) =>
-                    a.evaluation &&
-                    typeof a.evaluation.marksAwarded === "number",
-                );
-                const hasEvaluated = evaluatedAtts.length > 0;
-                const latestEval = hasEvaluated
-                  ? evaluatedAtts[evaluatedAtts.length - 1].evaluation
-                  : null;
-                const qText =
-                  sess.question ||
-                  latestEval?.question ||
-                  sess.title ||
-                  "Untitled Question";
-
-                return (
-                  <div
-                    key={sess.id}
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setHoveredSession({
-                        session: sess,
-                        index: idx + 1,
-                        top: Math.max(
-                          16,
-                          Math.min(rect.top, window.innerHeight - 260),
-                        ),
-                        left: rect.right + 12,
-                      });
-                    }}
-                    onMouseLeave={() => setHoveredSession(null)}
-                    onClick={() => {
-                      if (editingSessionId === sess.id) return;
-                      loadSession(sess);
-                      setViewMode("booklet");
-                      if (window.innerWidth < 768) setIsSidebarOpen(false);
-                    }}
-                    className={`group p-2.5 rounded-xl border text-left cursor-pointer transition-all flex items-start justify-between gap-2 ${
-                      isSelected
-                        ? "bg-indigo-50/80 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200 shadow-2xs font-medium"
-                        : "bg-white dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      {/* Line 1: Q1, Q2 badge + Paper Type + Score + Attempts pill */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
-                          Q{idx + 1}
-                        </span>
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                          {sess.paperType === "Optional" && sess.optionalSubject
-                            ? `Optional (${sess.optionalSubject.split(" ")[0]})`
-                            : sess.paperType}
-                        </span>
-                        {hasEvaluated ? (
-                          <span className="font-bold text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono">
-                            {latestEval?.marksAwarded} /{" "}
-                            {latestEval?.maxMarks || sess.maxMarks || 10}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-amber-500 font-mono">
-                            Draft
-                          </span>
-                        )}
-                        {evaluatedAtts.length > 1 && (
-                          <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800">
-                            {evaluatedAtts.length} att
-                          </span>
-                        )}
-                      </div>
-
-                      {editingSessionId === sess.id ? (
-                        <form
-                          onSubmit={(e) =>
-                            handleSaveRename(sess.id, undefined, e)
-                          }
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-1 mt-1"
-                        >
-                          <input
-                            type="text"
-                            value={editingTitleText}
-                            onChange={(e) =>
-                              setEditingTitleText(e.target.value)
-                            }
-                            autoFocus
-                            onKeyDown={(e) => {
-                              if (e.key === "Escape") handleCancelRename();
-                            }}
-                            className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-indigo-500 rounded px-1.5 py-0.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-hidden"
-                          />
-                          <button
-                            type="submit"
-                            className="text-emerald-600 hover:text-emerald-700 p-0.5 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950 cursor-pointer"
-                            title="Save title"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleCancelRename}
-                            className="text-slate-400 hover:text-slate-600 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            title="Cancel"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </form>
-                      ) : (
-                        <>
-                          {/* Line 2: One line question preview with hover tooltip */}
-                          <p
-                            title={qText}
-                            className="text-xs font-semibold truncate leading-snug text-slate-900 dark:text-slate-100 cursor-default"
-                          >
-                            {qText}
-                          </p>
-
-                          {/* Line 3: Meta (Date & Verdict preview) */}
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
-                            <span>
-                              {new Date(sess.updatedAt).toLocaleDateString(
-                                "en-IN",
-                                {
-                                  day: "numeric",
-                                  month: "short",
-                                },
-                              )}
-                            </span>
-                            {latestEval?.verdict && (
-                              <>
-                                <span>•</span>
-                                <span className="truncate max-w-[120px] italic font-sans text-slate-500 dark:text-slate-400">
-                                  {latestEval.verdict}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-
-                    {editingSessionId !== sess.id && (
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) =>
-                            handleStartRename(sess.id, sess.title, e)
-                          }
-                          className="text-slate-400 hover:text-indigo-600 p-1 rounded transition-colors cursor-pointer"
-                          title="Rename evaluation"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteSession(sess.id, e)}
-                          className="text-slate-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
-                          title="Delete question from booklet"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {!isSearching && filteredSessions.length > visibleCount && (
-                <div className="pt-2 pb-1 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setVisibleCount((prev) => prev + 10)}
-                    className="w-full py-2 px-3 rounded-xl text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200/80 dark:border-indigo-800/80 transition-colors cursor-pointer"
-                  >
-                    Show more questions (
-                    {filteredSessions.length - visibleCount} remaining)
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Hover Popover Tooltip for Question (Requirement 2) */}
-        {hoveredSession && (
-          <div
-            style={{ top: hoveredSession.top, left: hoveredSession.left }}
-            className="hidden sm:block fixed z-50 w-84 max-w-sm rounded-2xl bg-slate-900/95 text-slate-100 p-4 shadow-2xl backdrop-blur-md border border-slate-800 text-xs pointer-events-none transition-all duration-150 animate-in fade-in zoom-in-95"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300">
-                    Q{hoveredSession.index}
-                  </span>
-                  <span className="font-bold text-white text-xs">
-                    {hoveredSession.session.paperType}
-                    {hoveredSession.session.optionalSubject
-                      ? ` (${hoveredSession.session.optionalSubject})`
-                      : ""}
-                  </span>
-                </div>
-                {hoveredSession.session.attempts?.some((a) => a.evaluation) && (
-                  <span className="font-mono font-bold text-emerald-400 text-xs">
-                    {
-                      hoveredSession.session.attempts
-                        .filter((a) => a.evaluation)
-                        .slice(-1)[0]?.evaluation?.marksAwarded
-                    }{" "}
-                    / {hoveredSession.session.maxMarks || 10} Marks
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Evaluated Question
-                </span>
-                <p className="text-xs text-slate-200 font-medium leading-relaxed italic">
-                  "
-                  {hoveredSession.session.question ||
-                    hoveredSession.session.title}
-                  "
-                </p>
-              </div>
-
-              {hoveredSession.session.attempts?.slice(-1)[0]?.evaluation
-                ?.verdict && (
-                <div className="pt-2 border-t border-slate-800/80">
-                  <span className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider block mb-0.5">
-                    Examiner Verdict
-                  </span>
-                  <p className="text-[11px] text-slate-300 leading-snug">
-                    {
-                      hoveredSession.session.attempts.slice(-1)[0]?.evaluation
-                        ?.verdict
-                    }
-                  </p>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                <span>
-                  {hoveredSession.session.attempts?.length || 1} evaluation
-                  attempt(s)
-                </span>
-                <span className="text-indigo-400 font-sans font-semibold">
-                  Click to review & re-evaluate →
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </aside>
+      <MainsBookletSidebar
+        isSidebarOpen={isSidebarOpen}
+        setIsSidebarOpen={setIsSidebarOpen}
+        sessions={sessions}
+        filteredSessions={filteredSessions}
+        displayedSessions={displayedSessions}
+        currentSessionId={currentSessionId}
+        isSyncingWithCloud={isSyncingWithCloud}
+        isAuthenticated={Boolean(currentUser)}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        isSearching={isSearching}
+        visibleCount={visibleCount}
+        onShowMore={() => setVisibleCount((prev) => prev + 10)}
+        editingSessionId={editingSessionId}
+        editingTitleText={editingTitleText}
+        setEditingTitleText={setEditingTitleText}
+        onNewEvaluation={handleNewEvaluation}
+        onSelectSession={(sess) => {
+          loadSession(sess);
+          setViewMode("booklet");
+        }}
+        onStartRename={handleStartRename}
+        onSaveRename={handleSaveRename}
+        onCancelRename={handleCancelRename}
+        onDeleteSession={handleDeleteSession}
+      />
 
       {/* Mobile Backdrop for Drawer */}
       {isSidebarOpen && (
@@ -1838,7 +1477,7 @@ EXAMINER RESPONSE REQUIREMENTS:
       )}
 
       {/* ── 2. MAIN EVALUATION WORKSPACE ── */}
-      <main className="flex-1 flex flex-col min-w-0 w-full max-w-full pb-8">
+      <main className="flex-1 flex flex-col min-w-0 min-h-0 w-full max-w-full overflow-hidden">
         {/* Top Controls Bar */}
         <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -2116,1535 +1755,1929 @@ EXAMINER RESPONSE REQUIREMENTS:
           </div>
         </header>
 
-        {/* Content Body */}
-        {viewMode === "pyq" ? (
-          <MainsPyqGenerator
-            onStartPractice={(
-              pyqList: GeneratedMainsPyq[],
-              pType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional",
-              optSubj: string,
-            ) => {
-              const first = pyqList[0];
-              if (!first) return;
-              const formattedPrompt =
-                pyqList.length === 1
-                  ? first.questionText
-                  : pyqList
-                      .map(
-                        (q) =>
-                          `Q${q.index}. [${q.year || "PYQ"} · ${q.marks}M] ${q.questionText}`,
-                      )
-                      .join("\n\n");
-              setPaperType(pType);
-              setOptionalSubject(optSubj);
-              setMaxMarks(
-                first.marks === 15 ? 15 : first.marks === 20 ? 20 : 10,
-              );
-              setQuestion(formattedPrompt);
-              setAnswerText("");
-              setUploadedImages([]);
-              setEvaluation(null);
-              setIsFormExpanded(true);
-              setErrorMsg(null);
-              setViewMode("booklet");
-            }}
-          />
-        ) : viewMode === "dashboard" ? (
-          <MainsAnalyticsDashboard
-            sessions={sessions}
-            onBackToBooklet={() => setViewMode("booklet")}
-            onSelectQuestion={(sessId) => {
-              const target = sessions.find((s) => s.id === sessId);
-              if (target) {
-                loadSession(target);
+        {/* Content Body (independent scrollable canvas) */}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-8">
+          {viewMode === "pyq" ? (
+            <MainsPyqGenerator
+              onStartPractice={(
+                pyqList: GeneratedMainsPyq[],
+                pType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional",
+                optSubj: string,
+              ) => {
+                const first = pyqList[0];
+                if (!first) return;
+                const formattedPrompt =
+                  pyqList.length === 1
+                    ? first.questionText
+                    : pyqList
+                        .map(
+                          (q) =>
+                            `Q${q.index}. [${q.year || "PYQ"} · ${q.marks}M] ${q.questionText}`,
+                        )
+                        .join("\n\n");
+                setPaperType(pType);
+                setOptionalSubject(optSubj);
+                setMaxMarks(
+                  first.marks === 15 ? 15 : first.marks === 20 ? 20 : 10,
+                );
+                setQuestion(formattedPrompt);
+                setAnswerText("");
+                setUploadedImages([]);
+                setEvaluation(null);
+                setIsFormExpanded(true);
+                setErrorMsg(null);
                 setViewMode("booklet");
-              }
-            }}
-          />
-        ) : (
-          <div className="max-w-5xl w-full mx-auto p-2 sm:p-6 space-y-2.5 sm:space-y-5 min-w-0">
-            {/* ── Top Bar: Question Navigation & Active Question Context (static on mobile, sticky on desktop) ── */}
-            <div className="static sm:sticky sm:top-0 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md pt-1 pb-2 sm:pb-3 sm:-mt-2 space-y-2 sm:space-y-3 transition-all">
-              {/* ── PRACTICE QUESTION BOOKLET HEADER & ATTEMPTS SWITCHER ── */}
-              <div className="bg-white dark:bg-slate-900 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2 sm:space-y-3">
-                {/* Question metadata & text */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <span className="px-2 sm:px-2.5 py-0.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 font-mono">
-                      {paperType}{" "}
-                      {paperType === "Optional" && optionalSubject
-                        ? `(${optionalSubject})`
-                        : ""}
-                    </span>
-                    <span className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase">
-                      • {maxMarks} Marks ({targetWords} Words)
-                    </span>
-                    <span className="text-xs text-slate-400 font-medium hidden sm:inline">
-                      • Practice Booklet
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsFormExpanded((prev) => !prev);
-                        setIsComparingAttempts(false);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer transition-colors"
-                      title="Toggle editing question details or answer"
-                    >
-                      <Pencil className="h-3 w-3 text-indigo-500" />
-                      <span>
-                        {isFormExpanded
-                          ? "Collapse Input"
-                          : "Edit / Re-evaluate"}
+              }}
+            />
+          ) : viewMode === "dashboard" ? (
+            <MainsAnalyticsDashboard
+              sessions={sessions}
+              onBackToBooklet={() => setViewMode("booklet")}
+              onSelectQuestion={(sessId) => {
+                const target = sessions.find((s) => s.id === sessId);
+                if (target) {
+                  loadSession(target);
+                  setViewMode("booklet");
+                }
+              }}
+            />
+          ) : (
+            <div className="max-w-5xl w-full mx-auto p-2 sm:p-6 space-y-2.5 sm:space-y-5 min-w-0">
+              {/* ── Top Bar: Question Navigation & Active Question Context (always sticky inside canvas) ── */}
+              <div className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md pt-1 pb-2 sm:pb-3 -mt-1 sm:-mt-2 space-y-2 sm:space-y-3 transition-all">
+                {/* ── PRACTICE QUESTION BOOKLET HEADER & ATTEMPTS SWITCHER ── */}
+                <div className="bg-white dark:bg-slate-900 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2 sm:space-y-3">
+                  {/* Question metadata & text */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                      <span className="px-2 sm:px-2.5 py-0.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 font-mono">
+                        {paperType}{" "}
+                        {paperType === "Optional" && optionalSubject
+                          ? `(${optionalSubject})`
+                          : ""}
                       </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Question Prompt display (hidden when form is expanded to prevent duplicate prompt card) */}
-                {!isFormExpanded && (
-                  <div className="p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-                    <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-3 sm:line-clamp-none">
-                      {question || (
-                        <span className="text-slate-400 italic font-normal">
-                          No question prompt entered yet. Type your Mains
-                          question below or upload your answer booklet!
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
-
-                {/* Attempts Switcher & Compare Bar */}
-                <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                  <div className="flex items-center flex-wrap gap-1.5 py-0.5 max-w-full">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">
-                      Attempts:
-                    </span>
-                    {attempts.map((att, idx) => {
-                      const isActive =
-                        idx === activeAttemptIndex && !isComparingAttempts;
-                      const hasScore =
-                        att.evaluation?.marksAwarded !== undefined;
-                      return (
-                        <div
-                          key={att.id || idx}
-                          className="flex items-center gap-0.5 shrink-0"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => selectAttempt(idx)}
-                            className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                              isActive
-                                ? "bg-indigo-600 text-white shadow-xs"
-                                : "bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/80 border border-slate-200/60 dark:border-slate-700/60"
-                            }`}
-                          >
-                            <span>Attempt {idx + 1}</span>
-                            {hasScore ? (
-                              <span
-                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
-                                  isActive
-                                    ? "bg-white/20 text-white"
-                                    : "bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800"
-                                }`}
-                              >
-                                {att.evaluation?.marksAwarded}/
-                                {att.evaluation?.maxMarks}
-                              </span>
-                            ) : (
-                              <span
-                                className={`text-[10px] font-medium ${
-                                  isActive
-                                    ? "text-indigo-200"
-                                    : "text-amber-500"
-                                }`}
-                              >
-                                Draft
-                              </span>
-                            )}
-                          </button>
-                          {attempts.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteAttempt(idx, e)}
-                              className="text-slate-300 hover:text-rose-500 p-1 transition-colors cursor-pointer"
-                              title={`Delete Attempt ${idx + 1}`}
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-
-                    <button
-                      type="button"
-                      onClick={handleStartNewAttempt}
-                      className="px-3 py-1.5 rounded-xl border border-dashed border-indigo-300 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                      title="Write a new attempt for this question to evaluate and compare improvement"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>New Attempt</span>
-                    </button>
-                  </div>
-
-                  {/* Compare Attempts Button */}
-                  {attempts.filter(
-                    (a) =>
-                      a.evaluation &&
-                      typeof a.evaluation.marksAwarded === "number",
-                  ).length >= 2 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setIsComparingAttempts(!isComparingAttempts)
-                      }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs ${
-                        isComparingAttempts
-                          ? "bg-indigo-600 text-white shadow-xs"
-                          : "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100"
-                      }`}
-                      title="Compare evaluations across attempts side-by-side"
-                    >
-                      <GitCompare className="h-3.5 w-3.5" />
-                      <span>
-                        {isComparingAttempts
-                          ? "Close Comparison"
-                          : "Compare Attempts"}
+                      <span className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase">
+                        • {maxMarks} Marks ({targetWords} Words)
                       </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+                      <span className="text-xs text-slate-400 font-medium hidden sm:inline">
+                        • Practice Booklet
+                      </span>
+                    </div>
 
-            {/* ── ATTEMPT COMPARISON VIEW (When compare is toggled) ── */}
-            {isComparingAttempts && (
-              <MainsAttemptComparisonView
-                questionText={question}
-                paperType={paperType}
-                optionalSubject={optionalSubject}
-                maxMarks={maxMarks}
-                attempts={attempts}
-                onClose={() => setIsComparingAttempts(false)}
-                onSelectAttemptForDetail={(idx) => {
-                  selectAttempt(idx);
-                  setIsComparingAttempts(false);
-                }}
-              />
-            )}
-
-            {/* ── C. SUBMISSION FORM (Shown when not evaluated or when explicitly expanded) ── */}
-            {!isComparingAttempts && (isFormExpanded || !evaluation) && (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(true);
-                }}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(true);
-                }}
-                onDragLeave={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDragging(false);
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(false);
-                  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                    processIncomingFiles(Array.from(e.dataTransfer.files));
-                  }
-                }}
-                className={`rounded-2xl border bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-4 transition-all ${
-                  isDragging
-                    ? "border-indigo-500 ring-2 ring-indigo-500/30 bg-indigo-50/20 dark:bg-indigo-950/20"
-                    : "border-slate-200 dark:border-slate-800"
-                }`}
-              >
-                <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <FileText className="h-4 w-4 text-indigo-600" />
-                      <span>1. Practice Question & Exam Configuration</span>
-                    </span>
-                    {evaluation && (
+                    <div className="flex items-center gap-2">
                       <button
-                        type="button"
-                        onClick={() => setIsFormExpanded(false)}
-                        className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 underline cursor-pointer"
-                      >
-                        Cancel / View Result
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Sample Question Pills */}
-                  <div className="flex items-center flex-wrap gap-1.5 text-xs">
-                    <span className="text-[11px] text-slate-400 font-medium">
-                      Try Sample:
-                    </span>
-                    {SAMPLE_QUESTIONS.map((sample, idx) => (
-                      <button
-                        key={idx}
                         type="button"
                         onClick={() => {
-                          handleQuestionChange(sample.text);
-                          setPaperType(sample.paper as any);
-                          setMaxMarks(sample.marks as any);
+                          setIsFormExpanded((prev) => !prev);
+                          setIsComparingAttempts(false);
                         }}
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600 transition-colors shrink-0"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer transition-colors"
+                        title="Toggle editing question details or answer"
                       >
-                        {sample.paper} ({sample.marks}M)
+                        <Pencil className="h-3 w-3 text-indigo-500" />
+                        <span>
+                          {isFormExpanded
+                            ? "Collapse Input"
+                            : "Edit / Re-evaluate"}
+                        </span>
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Exam Configuration Row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      PAPER TYPE
-                    </label>
-                    <select
-                      value={paperType}
-                      onChange={(e) => {
-                        const newType = e.target.value as any;
-                        setPaperType(newType);
-                        if (newType === "Optional" && !optionalSubject) {
-                          setOptionalSubject(
-                            globalOptionalSubject || "Sociology",
-                          );
-                        }
-                        if (newType === "Essay") {
-                          setMaxMarks(125);
-                        } else if (maxMarks === 125) {
-                          setMaxMarks(10);
-                        }
-                      }}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold focus:border-indigo-500 outline-none"
-                    >
-                      <option value="GS-1">GS-1 (History, Society, Geo)</option>
-                      <option value="GS-2">
-                        GS-2 (Polity, Governance, IR)
-                      </option>
-                      <option value="GS-3">
-                        GS-3 (Economy, Env, Security)
-                      </option>
-                      <option value="GS-4">
-                        GS-4 (Ethics, Integrity, Aptitude)
-                      </option>
-                      <option value="Optional">Optional Subject</option>
-                      <option value="Essay">Essay (125 Marks · 90m)</option>
-                    </select>
+                    </div>
                   </div>
 
-                  {paperType === "Optional" && (
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                        OPTIONAL SUBJECT (SYNCED)
-                      </label>
-                      <OptionalSubjectSelect
-                        value={
-                          optionalSubject ||
-                          globalOptionalSubject ||
-                          "Sociology"
-                        }
-                        onChange={(sub) => {
-                          setOptionalSubject(sub);
-                          setGlobalOptionalSubject(sub);
-                        }}
-                        placeholder="Select Optional Subject..."
-                      />
+                  {/* Question Prompt display (hidden when form is expanded to prevent duplicate prompt card) */}
+                  {!isFormExpanded && (
+                    <div className="p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-3 sm:line-clamp-none">
+                        {question || (
+                          <span className="text-slate-400 italic font-normal">
+                            No question prompt entered yet. Type your Mains
+                            question below or upload your answer booklet!
+                          </span>
+                        )}
+                      </p>
                     </div>
                   )}
 
+                  {/* Attempts Switcher & Compare Bar */}
+                  <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                    <div className="flex items-center flex-wrap gap-1.5 py-0.5 max-w-full">
+                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">
+                        Attempts:
+                      </span>
+                      {attempts.map((att, idx) => {
+                        const isActive =
+                          idx === activeAttemptIndex && !isComparingAttempts;
+                        const hasScore =
+                          att.evaluation?.marksAwarded !== undefined;
+                        return (
+                          <div
+                            key={att.id || idx}
+                            className="flex items-center gap-0.5 shrink-0"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => selectAttempt(idx)}
+                              className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+                                isActive
+                                  ? "bg-indigo-600 text-white shadow-xs"
+                                  : "bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/80 border border-slate-200/60 dark:border-slate-700/60"
+                              }`}
+                            >
+                              <span>Attempt {idx + 1}</span>
+                              {hasScore ? (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                                    isActive
+                                      ? "bg-white/20 text-white"
+                                      : "bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800"
+                                  }`}
+                                >
+                                  {att.evaluation?.marksAwarded}/
+                                  {att.evaluation?.maxMarks}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`text-[10px] font-medium ${
+                                    isActive
+                                      ? "text-indigo-200"
+                                      : "text-amber-500"
+                                  }`}
+                                >
+                                  Draft
+                                </span>
+                              )}
+                            </button>
+                            {attempts.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteAttempt(idx, e)}
+                                className="text-slate-300 hover:text-rose-500 p-1 transition-colors cursor-pointer"
+                                title={`Delete Attempt ${idx + 1}`}
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={handleStartNewAttempt}
+                        className="px-3 py-1.5 rounded-xl border border-dashed border-indigo-300 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                        title="Write a new attempt for this question to evaluate and compare improvement"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>New Attempt</span>
+                      </button>
+                    </div>
+
+                    {/* Compare Attempts Button */}
+                    {attempts.filter(
+                      (a) =>
+                        a.evaluation &&
+                        typeof a.evaluation.marksAwarded === "number",
+                    ).length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setIsComparingAttempts(!isComparingAttempts)
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+                          isComparingAttempts
+                            ? "bg-indigo-600 text-white shadow-xs"
+                            : "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100"
+                        }`}
+                        title="Compare evaluations across attempts side-by-side"
+                      >
+                        <GitCompare className="h-3.5 w-3.5" />
+                        <span>
+                          {isComparingAttempts
+                            ? "Close Comparison"
+                            : "Compare Attempts"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* ── ATTEMPT COMPARISON VIEW (When compare is toggled) ── */}
+              {isComparingAttempts && (
+                <MainsAttemptComparisonView
+                  questionText={question}
+                  paperType={paperType}
+                  optionalSubject={optionalSubject}
+                  maxMarks={maxMarks}
+                  attempts={attempts}
+                  onClose={() => setIsComparingAttempts(false)}
+                  onSelectAttemptForDetail={(idx) => {
+                    selectAttempt(idx);
+                    setIsComparingAttempts(false);
+                  }}
+                />
+              )}
+
+              {/* ── C. SUBMISSION FORM (Shown when not evaluated or when explicitly expanded) ── */}
+              {!isComparingAttempts && (isFormExpanded || !evaluation) && (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(true);
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setIsDragging(false);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(false);
+                    if (
+                      e.dataTransfer.files &&
+                      e.dataTransfer.files.length > 0
+                    ) {
+                      processIncomingFiles(Array.from(e.dataTransfer.files));
+                    }
+                  }}
+                  className={`rounded-2xl border bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-4 transition-all ${
+                    isDragging
+                      ? "border-indigo-500 ring-2 ring-indigo-500/30 bg-indigo-50/20 dark:bg-indigo-950/20"
+                      : "border-slate-200 dark:border-slate-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <FileText className="h-4 w-4 text-indigo-600" />
+                        <span>1. Practice Question & Exam Configuration</span>
+                      </span>
+                      {evaluation && (
+                        <button
+                          type="button"
+                          onClick={() => setIsFormExpanded(false)}
+                          className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 underline cursor-pointer"
+                        >
+                          Cancel / View Result
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Sample Question Pills */}
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        Try Sample:
+                      </span>
+                      {SAMPLE_QUESTIONS.map((sample, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            handleQuestionChange(sample.text);
+                            setPaperType(sample.paper as any);
+                            setMaxMarks(sample.marks as any);
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600 transition-colors shrink-0"
+                        >
+                          {sample.paper} ({sample.marks}M)
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Exam Configuration Row */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        PAPER TYPE
+                      </label>
+                      <select
+                        value={paperType}
+                        onChange={(e) => {
+                          const newType = e.target.value as any;
+                          setPaperType(newType);
+                          if (newType === "Optional" && !optionalSubject) {
+                            setOptionalSubject(
+                              globalOptionalSubject || "Sociology",
+                            );
+                          }
+                          if (newType === "Essay") {
+                            setMaxMarks(125);
+                          } else if (maxMarks === 125) {
+                            setMaxMarks(10);
+                          }
+                        }}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold focus:border-indigo-500 outline-none"
+                      >
+                        <option value="GS-1">
+                          GS-1 (History, Society, Geo)
+                        </option>
+                        <option value="GS-2">
+                          GS-2 (Polity, Governance, IR)
+                        </option>
+                        <option value="GS-3">
+                          GS-3 (Economy, Env, Security)
+                        </option>
+                        <option value="GS-4">
+                          GS-4 (Ethics, Integrity, Aptitude)
+                        </option>
+                        <option value="Optional">Optional Subject</option>
+                        <option value="Essay">Essay (125 Marks · 90m)</option>
+                      </select>
+                    </div>
+
+                    {paperType === "Optional" && (
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                          OPTIONAL SUBJECT (SYNCED)
+                        </label>
+                        <OptionalSubjectSelect
+                          value={
+                            optionalSubject ||
+                            globalOptionalSubject ||
+                            "Sociology"
+                          }
+                          onChange={(sub) => {
+                            setOptionalSubject(sub);
+                            setGlobalOptionalSubject(sub);
+                          }}
+                          placeholder="Select Optional Subject..."
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        MARKS WEIGHTAGE
+                      </label>
+                      {paperType === "Essay" ? (
+                        <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 text-center">
+                          125 Marks · 1000–1200 Words
+                        </div>
+                      ) : (
+                        <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => setMaxMarks(10)}
+                            className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                              maxMarks === 10
+                                ? "bg-indigo-600 text-white shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            10 Marks
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMaxMarks(15)}
+                            className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                              maxMarks === 15
+                                ? "bg-indigo-600 text-white shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            15 Marks
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        TARGET WORD LIMIT
+                      </label>
+                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
+                        {targetWords} Words
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        WRITING TIMER
+                      </label>
+                      <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                        <span
+                          className={`text-xs font-mono font-bold ${
+                            writingRemainingSec === 0
+                              ? "text-rose-600"
+                              : isWritingTimerRunning
+                                ? "text-indigo-600 dark:text-indigo-400"
+                                : "text-slate-700 dark:text-slate-300"
+                          }`}
+                        >
+                          {String(
+                            Math.floor(writingRemainingSec / 60),
+                          ).padStart(2, "0")}
+                          :{String(writingRemainingSec % 60).padStart(2, "0")}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIsWritingTimerRunning((prev) => !prev)
+                            }
+                            className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {isWritingTimerRunning ? "Pause" : "Start"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsWritingTimerRunning(false);
+                              setWritingRemainingSec(recommendedSeconds);
+                            }}
+                            className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            title="Reset timer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Question Textarea */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      MARKS WEIGHTAGE
-                    </label>
-                    {paperType === "Essay" ? (
-                      <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 text-center">
-                        125 Marks · 1000–1200 Words
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
+                      <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        QUESTION PROMPT
+                      </label>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                        {uploadedImages.length > 0
+                          ? "✨ Auto-transcribed from answer sheet if left empty"
+                          : "Optional if already in your answer text below"}
+                      </span>
+                    </div>
+                    <textarea
+                      value={question}
+                      onChange={(e) => handleQuestionChange(e.target.value)}
+                      rows={2}
+                      placeholder={
+                        uploadedImages.length > 0
+                          ? "Leave blank to auto-read question from your uploaded sheet, or type here to override..."
+                          : "Paste question here, or leave blank if already included in your answer below..."
+                      }
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3 text-xs sm:text-sm font-medium focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  {/* Answer Input Method Selector */}
+                  <div className="pt-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                        <FileCheck className="h-4 w-4 text-indigo-600" />
+                        <span>2. Candidate Answer Submission</span>
+                      </span>
+
+                      <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800 text-xs w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => setInputMode("text")}
+                          className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer text-center ${
+                            inputMode === "text"
+                              ? "bg-white dark:bg-slate-900 text-indigo-600 shadow-2xs font-bold"
+                              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          }`}
+                        >
+                          Type / Paste Text
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInputMode("upload")}
+                          className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center ${
+                            inputMode === "upload"
+                              ? "bg-white dark:bg-slate-900 text-indigo-600 shadow-2xs font-bold"
+                              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          }`}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Upload Image / PDF</span>
+                          {uploadedImages.length > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold">
+                              {uploadedImages.length}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {inputMode === "text" ? (
+                      <div className="space-y-2">
+                        {uploadedImages.length > 0 && (
+                          <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Upload className="h-4 w-4 text-indigo-600 shrink-0" />
+                              <span>
+                                You have{" "}
+                                <strong>
+                                  {uploadedImages.length} attached answer sheet
+                                  page(s)
+                                </strong>{" "}
+                                saved in &quot;Upload Image / PDF&quot;.
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setInputMode("upload")}
+                              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0 cursor-pointer"
+                            >
+                              Switch to Uploads →
+                            </button>
+                          </div>
+                        )}
+                        <textarea
+                          value={answerText}
+                          onChange={(e) => setAnswerText(e.target.value)}
+                          rows={8}
+                          placeholder="Type or paste your complete written answer here (Introduction, sub-headings, body points, conclusion)..."
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3.5 text-xs sm:text-sm font-sans leading-relaxed focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400"
+                        />
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                          <span>
+                            Words: <strong>{wordCount}</strong> / {targetWords}{" "}
+                            target
+                          </span>
+                          <span
+                            className={
+                              wordCount > targetWords + 30
+                                ? "text-rose-500 font-bold"
+                                : wordCount < targetWords - 40
+                                  ? "text-amber-500"
+                                  : "text-emerald-600"
+                            }
+                          >
+                            {wordCount > targetWords + 30
+                              ? `Exceeds target by ${wordCount - targetWords} words`
+                              : `${Math.round((wordCount / targetWords) * 100)}% of word limit`}
+                          </span>
+                        </div>
                       </div>
                     ) : (
-                      <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => setMaxMarks(10)}
-                          className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                            maxMarks === 10
-                              ? "bg-indigo-600 text-white shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
+                      <div className="space-y-3">
+                        {/* Hidden inputs */}
+                        <input
+                          ref={cameraInputRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          multiple
+                          onChange={handleFileUpload}
+                          className="hidden"
+                        />
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*,application/pdf,.pdf"
+                          multiple
+                          onChange={handleFileUpload}
+                          className="hidden"
+                        />
+
+                        {/* Unified Upload & Camera Drop Zone */}
+                        <div
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsDragging(true);
+                          }}
+                          onDragEnter={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsDragging(true);
+                          }}
+                          onDragLeave={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsDragging(false);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsDragging(false);
+                            if (
+                              e.dataTransfer.files &&
+                              e.dataTransfer.files.length > 0
+                            ) {
+                              processIncomingFiles(
+                                Array.from(e.dataTransfer.files),
+                              );
+                            }
+                          }}
+                          className={`border-2 border-dashed rounded-2xl p-5 sm:p-7 text-center transition-all space-y-3 ${
+                            isDragging
+                              ? "border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/60 scale-[1.01] shadow-md"
+                              : "border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40"
                           }`}
                         >
-                          10 Marks
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMaxMarks(15)}
-                          className={`flex-1 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                            maxMarks === 15
-                              ? "bg-indigo-600 text-white shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          15 Marks
-                        </button>
+                          <div className="h-12 w-12 mx-auto rounded-full bg-indigo-50 dark:bg-indigo-950 flex items-center justify-center text-indigo-600">
+                            {isProcessingFiles ? (
+                              <Loader2 className="h-6 w-6 animate-spin" />
+                            ) : (
+                              <Upload className="h-6 w-6" />
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+                              {isProcessingFiles
+                                ? "Processing & preparing answer sheets..."
+                                : isDragging
+                                  ? "Drop image or PDF files here!"
+                                  : "Upload handwritten answer pages or PDF booklet"}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                              Supports photo snapshots (JPG, PNG) or multi-page
+                              PDF documents. The question on the sheet is
+                              auto-transcribed.
+                            </p>
+                          </div>
+
+                          {/* Dual Action Buttons (Camera & File Browser) */}
+                          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1 max-w-md mx-auto">
+                            <button
+                              type="button"
+                              onClick={() => cameraInputRef.current?.click()}
+                              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
+                            >
+                              <Camera className="h-4 w-4" />
+                              <span>Take Photo (Camera)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs shadow-2xs transition-all cursor-pointer"
+                            >
+                              <Upload className="h-4 w-4" />
+                              <span>Choose Images / PDF</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {uploadedImages.length > 0 && (
+                          <div className="space-y-2 pt-1">
+                            {activeProvider === "groq" &&
+                              !answerText.trim() && (
+                                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex items-start gap-2">
+                                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                                    <div className="space-y-0.5">
+                                      <p className="font-bold">
+                                        Groq is text-only
+                                      </p>
+                                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                        Groq does not support handwritten image
+                                        OCR. For uploaded sheets or PDFs, please
+                                        switch to Google Gemini (free at
+                                        aistudio.google.com) or type your answer
+                                        in the &quot;Type / Paste Text&quot;
+                                        tab.
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (vault.gemini) {
+                                        switchActiveProvider("gemini");
+                                        setErrorMsg(null);
+                                      } else {
+                                        setShowSettingsModal(true);
+                                      }
+                                    }}
+                                    className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer self-start sm:self-auto"
+                                  >
+                                    {vault.gemini
+                                      ? "⚡ Switch to Gemini (Saved Key)"
+                                      : "Set up Google Gemini"}
+                                  </button>
+                                </div>
+                              )}
+                            <div className="flex items-center justify-between text-xs text-slate-500">
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                Uploaded Pages ({uploadedImages.length})
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => fileInputRef.current?.click()}
+                                  className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  <span>Add page</span>
+                                </button>
+                                <span className="text-slate-300 dark:text-slate-700">
+                                  |
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setUploadedImages([])}
+                                  className="text-slate-400 hover:text-rose-600 transition-colors text-[11px]"
+                                >
+                                  Clear all
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2.5">
+                              {uploadedImages.map((img, idx) => (
+                                <div
+                                  key={idx}
+                                  className="relative group p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center gap-2 text-xs shadow-2xs hover:border-indigo-300 transition-all"
+                                >
+                                  {img.data &&
+                                  img.data.startsWith("data:image/") ? (
+                                    <img
+                                      src={img.data}
+                                      alt={img.name}
+                                      className="h-10 w-10 object-cover rounded-lg border border-slate-100 dark:border-slate-700"
+                                    />
+                                  ) : (
+                                    <div className="h-10 w-10 rounded-lg bg-rose-50 dark:bg-rose-950 flex items-center justify-center text-rose-600">
+                                      <FileText className="h-5 w-5" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 pr-1">
+                                    <p className="max-w-[130px] truncate text-slate-800 dark:text-slate-200 font-semibold text-[11px]">
+                                      {img.name}
+                                    </p>
+                                    <span className="text-[10px] text-slate-400">
+                                      {img.mimeType.includes("pdf")
+                                        ? "PDF Doc"
+                                        : "Page Sheet"}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeUploadedImage(idx)}
+                                    aria-label={`Remove ${img.name}`}
+                                    className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      TARGET WORD LIMIT
-                    </label>
-                    <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
-                      {targetWords} Words
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      WRITING TIMER
-                    </label>
-                    <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                      <span
-                        className={`text-xs font-mono font-bold ${
-                          writingRemainingSec === 0
-                            ? "text-rose-600"
-                            : isWritingTimerRunning
-                              ? "text-indigo-600 dark:text-indigo-400"
-                              : "text-slate-700 dark:text-slate-300"
-                        }`}
-                      >
-                        {String(Math.floor(writingRemainingSec / 60)).padStart(
-                          2,
-                          "0",
-                        )}
-                        :{String(writingRemainingSec % 60).padStart(2, "0")}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setIsWritingTimerRunning((prev) => !prev)
-                          }
-                          className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
-                        >
-                          {isWritingTimerRunning ? "Pause" : "Start"}
-                        </button>
+                  {/* Full Error Message with Copy & Retry */}
+                  {errorMsg && (
+                    <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                        <span className="whitespace-pre-wrap break-words leading-relaxed select-text">
+                          {errorMsg}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
                         <button
                           type="button"
                           onClick={() => {
-                            setIsWritingTimerRunning(false);
-                            setWritingRemainingSec(recommendedSeconds);
+                            navigator.clipboard?.writeText(errorMsg);
+                            setCopiedError(true);
+                            setTimeout(() => setCopiedError(false), 1800);
                           }}
-                          className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                          title="Reset timer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-rose-950 hover:bg-rose-100/70 text-rose-700 dark:text-rose-200 font-semibold text-xs cursor-pointer transition-colors"
+                          title="Copy full error details"
+                          aria-label="Copy full error details"
                         >
-                          <RotateCcw className="h-3 w-3" />
+                          {copiedError ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>{copiedError ? "Copied" : "Copy"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleEvaluate}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Retry</span>
                         </button>
                       </div>
                     </div>
-                  </div>
-                </div>
-
-                {/* Question Textarea */}
-                <div>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
-                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      QUESTION PROMPT
-                    </label>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                      {uploadedImages.length > 0
-                        ? "✨ Auto-transcribed from answer sheet if left empty"
-                        : "Optional if already in your answer text below"}
-                    </span>
-                  </div>
-                  <textarea
-                    value={question}
-                    onChange={(e) => handleQuestionChange(e.target.value)}
-                    rows={2}
-                    placeholder={
-                      uploadedImages.length > 0
-                        ? "Leave blank to auto-read question from your uploaded sheet, or type here to override..."
-                        : "Paste question here, or leave blank if already included in your answer below..."
-                    }
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3 text-xs sm:text-sm font-medium focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400"
-                  />
-                </div>
-
-                {/* Answer Input Method Selector */}
-                <div className="pt-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                      <FileCheck className="h-4 w-4 text-indigo-600" />
-                      <span>2. Candidate Answer Submission</span>
-                    </span>
-
-                    <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800 text-xs w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => setInputMode("text")}
-                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer text-center ${
-                          inputMode === "text"
-                            ? "bg-white dark:bg-slate-900 text-indigo-600 shadow-2xs font-bold"
-                            : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                        }`}
-                      >
-                        Type / Paste Text
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setInputMode("upload")}
-                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center ${
-                          inputMode === "upload"
-                            ? "bg-white dark:bg-slate-900 text-indigo-600 shadow-2xs font-bold"
-                            : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                        }`}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        <span>Upload Image / PDF</span>
-                        {uploadedImages.length > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold">
-                            {uploadedImages.length}
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {inputMode === "text" ? (
-                    <div className="space-y-2">
-                      {uploadedImages.length > 0 && (
-                        <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <Upload className="h-4 w-4 text-indigo-600 shrink-0" />
-                            <span>
-                              You have{" "}
-                              <strong>
-                                {uploadedImages.length} attached answer sheet
-                                page(s)
-                              </strong>{" "}
-                              saved in &quot;Upload Image / PDF&quot;.
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setInputMode("upload")}
-                            className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0 cursor-pointer"
-                          >
-                            Switch to Uploads →
-                          </button>
-                        </div>
-                      )}
-                      <textarea
-                        value={answerText}
-                        onChange={(e) => setAnswerText(e.target.value)}
-                        rows={8}
-                        placeholder="Type or paste your complete written answer here (Introduction, sub-headings, body points, conclusion)..."
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3.5 text-xs sm:text-sm font-sans leading-relaxed focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400"
-                      />
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                        <span>
-                          Words: <strong>{wordCount}</strong> / {targetWords}{" "}
-                          target
-                        </span>
-                        <span
-                          className={
-                            wordCount > targetWords + 30
-                              ? "text-rose-500 font-bold"
-                              : wordCount < targetWords - 40
-                                ? "text-amber-500"
-                                : "text-emerald-600"
-                          }
-                        >
-                          {wordCount > targetWords + 30
-                            ? `Exceeds target by ${wordCount - targetWords} words`
-                            : `${Math.round((wordCount / targetWords) * 100)}% of word limit`}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {/* Hidden inputs */}
-                      <input
-                        ref={cameraInputRef}
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        multiple
-                        onChange={handleFileUpload}
-                        className="hidden"
-                      />
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*,application/pdf,.pdf"
-                        multiple
-                        onChange={handleFileUpload}
-                        className="hidden"
-                      />
-
-                      {/* Unified Upload & Camera Drop Zone */}
-                      <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setIsDragging(true);
-                        }}
-                        onDragEnter={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setIsDragging(true);
-                        }}
-                        onDragLeave={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setIsDragging(false);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setIsDragging(false);
-                          if (
-                            e.dataTransfer.files &&
-                            e.dataTransfer.files.length > 0
-                          ) {
-                            processIncomingFiles(
-                              Array.from(e.dataTransfer.files),
-                            );
-                          }
-                        }}
-                        className={`border-2 border-dashed rounded-2xl p-5 sm:p-7 text-center transition-all space-y-3 ${
-                          isDragging
-                            ? "border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/60 scale-[1.01] shadow-md"
-                            : "border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40"
-                        }`}
-                      >
-                        <div className="h-12 w-12 mx-auto rounded-full bg-indigo-50 dark:bg-indigo-950 flex items-center justify-center text-indigo-600">
-                          {isProcessingFiles ? (
-                            <Loader2 className="h-6 w-6 animate-spin" />
-                          ) : (
-                            <Upload className="h-6 w-6" />
-                          )}
-                        </div>
-
-                        <div className="space-y-1">
-                          <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
-                            {isProcessingFiles
-                              ? "Processing & preparing answer sheets..."
-                              : isDragging
-                                ? "Drop image or PDF files here!"
-                                : "Upload handwritten answer pages or PDF booklet"}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                            Supports photo snapshots (JPG, PNG) or multi-page
-                            PDF documents. The question on the sheet is
-                            auto-transcribed.
-                          </p>
-                        </div>
-
-                        {/* Dual Action Buttons (Camera & File Browser) */}
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1 max-w-md mx-auto">
-                          <button
-                            type="button"
-                            onClick={() => cameraInputRef.current?.click()}
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
-                          >
-                            <Camera className="h-4 w-4" />
-                            <span>Take Photo (Camera)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs shadow-2xs transition-all cursor-pointer"
-                          >
-                            <Upload className="h-4 w-4" />
-                            <span>Choose Images / PDF</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {uploadedImages.length > 0 && (
-                        <div className="space-y-2 pt-1">
-                          {activeProvider === "groq" && !answerText.trim() && (
-                            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                              <div className="flex items-start gap-2">
-                                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                                <div className="space-y-0.5">
-                                  <p className="font-bold">Groq is text-only</p>
-                                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                                    Groq does not support handwritten image OCR.
-                                    For uploaded sheets or PDFs, please switch
-                                    to Google Gemini (free at
-                                    aistudio.google.com) or type your answer in
-                                    the &quot;Type / Paste Text&quot; tab.
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (vault.gemini) {
-                                    switchActiveProvider("gemini");
-                                    setErrorMsg(null);
-                                  } else {
-                                    setShowSettingsModal(true);
-                                  }
-                                }}
-                                className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer self-start sm:self-auto"
-                              >
-                                {vault.gemini
-                                  ? "⚡ Switch to Gemini (Saved Key)"
-                                  : "Set up Google Gemini"}
-                              </button>
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between text-xs text-slate-500">
-                            <span className="font-semibold text-slate-700 dark:text-slate-300">
-                              Uploaded Pages ({uploadedImages.length})
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
-                              >
-                                <Plus className="h-3 w-3" />
-                                <span>Add page</span>
-                              </button>
-                              <span className="text-slate-300 dark:text-slate-700">
-                                |
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setUploadedImages([])}
-                                className="text-slate-400 hover:text-rose-600 transition-colors text-[11px]"
-                              >
-                                Clear all
-                              </button>
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap gap-2.5">
-                            {uploadedImages.map((img, idx) => (
-                              <div
-                                key={idx}
-                                className="relative group p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center gap-2 text-xs shadow-2xs hover:border-indigo-300 transition-all"
-                              >
-                                {img.data &&
-                                img.data.startsWith("data:image/") ? (
-                                  <img
-                                    src={img.data}
-                                    alt={img.name}
-                                    className="h-10 w-10 object-cover rounded-lg border border-slate-100 dark:border-slate-700"
-                                  />
-                                ) : (
-                                  <div className="h-10 w-10 rounded-lg bg-rose-50 dark:bg-rose-950 flex items-center justify-center text-rose-600">
-                                    <FileText className="h-5 w-5" />
-                                  </div>
-                                )}
-                                <div className="min-w-0 pr-1">
-                                  <p className="max-w-[130px] truncate text-slate-800 dark:text-slate-200 font-semibold text-[11px]">
-                                    {img.name}
-                                  </p>
-                                  <span className="text-[10px] text-slate-400">
-                                    {img.mimeType.includes("pdf")
-                                      ? "PDF Doc"
-                                      : "Page Sheet"}
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => removeUploadedImage(idx)}
-                                  aria-label={`Remove ${img.name}`}
-                                  className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
                   )}
-                </div>
 
-                {/* Full Error Message with Copy & Retry */}
-                {errorMsg && (
-                  <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                      <span className="whitespace-pre-wrap break-words leading-relaxed select-text">
-                        {errorMsg}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
+                  {/* Action Trigger with Stop and Evaluate buttons */}
+                  <div className="pt-2 flex items-center justify-end gap-2.5">
+                    {isLoading && (
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(errorMsg);
-                          setCopiedError(true);
-                          setTimeout(() => setCopiedError(false), 1800);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-rose-950 hover:bg-rose-100/70 text-rose-700 dark:text-rose-200 font-semibold text-xs cursor-pointer transition-colors"
-                        title="Copy full error details"
-                        aria-label="Copy full error details"
+                        onClick={handleStopEvaluation}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-2xs"
+                        title="Stop and abort evaluation"
                       >
-                        {copiedError ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span>{copiedError ? "Copied" : "Copy"}</span>
+                        <Square className="h-3.5 w-3.5 fill-current" />
+                        <span>Stop</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleEvaluate}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-xs transition-colors"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Retry</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Action Trigger with Stop and Evaluate buttons */}
-                <div className="pt-2 flex items-center justify-end gap-2.5">
-                  {isLoading && (
+                    )}
                     <button
                       type="button"
-                      onClick={handleStopEvaluation}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-2xs"
-                      title="Stop and abort evaluation"
+                      disabled={isLoading}
+                      onClick={handleEvaluate}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer disabled:opacity-50"
                     >
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                      <span>Stop</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={handleEvaluate}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {isLoading ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Evaluating Strict UPSC Criteria...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Award className="h-4 w-4" />
-                        <span>Evaluate Mains Answer</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ── 3. EVALUATION RESULTS CONTAINER ── */}
-            {!isComparingAttempts && evaluation && (
-              <div className="space-y-5 animate-in fade-in duration-300">
-                {/* Score Hero Banner */}
-                <div className="rounded-xl sm:rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-50/70 via-white to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 p-3.5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 w-full min-w-0 overflow-hidden">
-                  <div className="space-y-2.5 flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
-                        UPSC Examiner Evaluation
-                      </span>
-                      <span
-                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg uppercase shadow-2xs border ${
-                          evaluation.percentage >= 50
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
-                            : evaluation.percentage >= 35
-                              ? "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800"
-                              : "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800"
-                        }`}
-                      >
-                        {evaluation.percentage >= 50
-                          ? "Topper Tier"
-                          : evaluation.percentage >= 35
-                            ? "Average Attempt"
-                            : "Below Average"}
-                      </span>
-                      <span className="text-xs text-slate-400 font-mono">
-                        • Attempt {activeAttemptIndex + 1}
-                      </span>
-                      {evaluation.evaluatedByProvider && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                          <Sparkles className="h-2.5 w-2.5 text-indigo-500" />
-                          <span>
-                            {evaluation.evaluatedByProvider === "gemini"
-                              ? "Google Gemini"
-                              : evaluation.evaluatedByProvider === "groq"
-                                ? "Groq Cloud"
-                                : evaluation.evaluatedByProvider === "openai"
-                                  ? "OpenAI"
-                                  : evaluation.evaluatedByProvider ===
-                                      "anthropic"
-                                    ? "Claude AI"
-                                    : "Free AI Tier"}
-                          </span>
-                        </span>
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Evaluating Strict UPSC Criteria...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Award className="h-4 w-4" />
+                          <span>Evaluate Mains Answer</span>
+                        </>
                       )}
-                    </div>
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                    <div className="flex items-center gap-2.5 flex-wrap pt-0.5">
-                      <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                        <span className="text-slate-500 font-medium text-xs">
-                          Directive:
+              {/* ── 3. EVALUATION RESULTS CONTAINER ── */}
+              {!isComparingAttempts && evaluation && (
+                <div className="space-y-5 animate-in fade-in duration-300">
+                  {/* Score Hero Banner */}
+                  <div className="rounded-xl sm:rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-50/70 via-white to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 p-3.5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 w-full min-w-0 overflow-hidden">
+                    <div className="space-y-2.5 flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+                          UPSC Examiner Evaluation
                         </span>
-                        <span className="text-indigo-600 dark:text-indigo-400 uppercase tracking-wide">
-                          {evaluation.directive}
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg uppercase shadow-2xs border ${
+                            evaluation.percentage >= 50
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                              : evaluation.percentage >= 35
+                                ? "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800"
+                                : "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800"
+                          }`}
+                        >
+                          {evaluation.percentage >= 50
+                            ? "Topper Tier"
+                            : evaluation.percentage >= 35
+                              ? "Average Attempt"
+                              : "Below Average"}
                         </span>
-                      </div>
-
-                      {/* Attempted Answer Word Count Pill */}
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold shadow-2xs">
-                        <PenLine className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                        <span className="text-slate-500 dark:text-slate-400">
-                          Attempted:
+                        <span className="text-xs text-slate-400 font-mono">
+                          • Attempt {activeAttemptIndex + 1}
                         </span>
-                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {actualWordCount > 0
-                            ? `${actualWordCount} words`
-                            : uploadedImages.length > 0
-                              ? "Handwritten"
-                              : "0 words"}
-                        </span>
-                        <span className="text-slate-400 font-normal">
-                          / {targetWords} target
-                        </span>
-                        {actualWordCount > 0 && (
-                          <span
-                            className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-md ${
-                              wordCompliance >= 75 && wordCompliance <= 125
-                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                                : wordCompliance < 75
-                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
-                                  : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
-                            }`}
-                          >
-                            {wordCompliance}%
+                        {evaluation.evaluatedByProvider && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            <Sparkles className="h-2.5 w-2.5 text-indigo-500" />
+                            <span>
+                              {evaluation.evaluatedByProvider === "gemini"
+                                ? "Google Gemini"
+                                : evaluation.evaluatedByProvider === "groq"
+                                  ? "Groq Cloud"
+                                  : evaluation.evaluatedByProvider === "openai"
+                                    ? "OpenAI"
+                                    : evaluation.evaluatedByProvider ===
+                                        "anthropic"
+                                      ? "Claude AI"
+                                      : "Free AI Tier"}
+                            </span>
                           </span>
                         )}
                       </div>
-                    </div>
 
-                    {/* Examiner One-Line Verdict Quote */}
-                    {evaluation.verdict && (
-                      <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-2xs">
-                        <span className="text-base shrink-0 select-none">
-                          🖋️
-                        </span>
-                        <div className="space-y-0.5 min-w-0">
-                          <span className="font-bold text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 block font-mono">
-                            Examiner One-Line Verdict
+                      <div className="flex items-center gap-2.5 flex-wrap pt-0.5">
+                        <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <span className="text-slate-500 font-medium text-xs">
+                            Directive:
                           </span>
-                          <p className="font-semibold italic leading-relaxed text-xs text-amber-900 dark:text-amber-100">
-                            &ldquo;{evaluation.verdict}&rdquo;
-                          </p>
+                          <span className="text-indigo-600 dark:text-indigo-400 uppercase tracking-wide">
+                            {evaluation.directive}
+                          </span>
+                        </div>
+
+                        {/* Attempted Answer Word Count Pill */}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold shadow-2xs">
+                          <PenLine className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Attempted:
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {actualWordCount > 0
+                              ? `${actualWordCount} words`
+                              : uploadedImages.length > 0
+                                ? "Handwritten"
+                                : "0 words"}
+                          </span>
+                          <span className="text-slate-400 font-normal">
+                            / {targetWords} target
+                          </span>
+                          {actualWordCount > 0 && (
+                            <span
+                              className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-md ${
+                                wordCompliance >= 75 && wordCompliance <= 125
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                                  : wordCompliance < 75
+                                    ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                                    : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                              }`}
+                            >
+                              {wordCompliance}%
+                            </span>
+                          )}
                         </div>
                       </div>
-                    )}
 
-                    {evaluation.directiveAnalysis && (
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-0.5">
-                        {evaluation.directiveAnalysis}
-                      </p>
-                    )}
-                  </div>
+                      {/* Examiner One-Line Verdict Quote */}
+                      {evaluation.verdict && (
+                        <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-2xs">
+                          <span className="text-base shrink-0 select-none">
+                            🖋️
+                          </span>
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="font-bold text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 block font-mono">
+                              Examiner One-Line Verdict
+                            </span>
+                            <p className="font-semibold italic leading-relaxed text-xs text-amber-900 dark:text-amber-100">
+                              &ldquo;{evaluation.verdict}&rdquo;
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
-                  <div className="w-full sm:w-auto flex items-center justify-between sm:block text-right bg-white dark:bg-slate-800 px-5 py-3.5 rounded-2xl border border-indigo-100 dark:border-slate-700 shadow-2xs shrink-0">
-                    <div className="text-left sm:text-right">
-                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                        Marks Awarded
-                      </span>
-                      <span className="text-[11px] font-mono text-emerald-600 font-bold block sm:hidden">
+                      {evaluation.directiveAnalysis && (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-0.5">
+                          {evaluation.directiveAnalysis}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="w-full sm:w-auto flex items-center justify-between sm:block text-right bg-white dark:bg-slate-800 px-5 py-3.5 rounded-2xl border border-indigo-100 dark:border-slate-700 shadow-2xs shrink-0">
+                      <div className="text-left sm:text-right">
+                        <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                          Marks Awarded
+                        </span>
+                        <span className="text-[11px] font-mono text-emerald-600 font-bold block sm:hidden">
+                          {evaluation.percentage}% Score
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-end gap-1">
+                        <span className="text-3xl sm:text-4xl font-black text-indigo-600 dark:text-indigo-400">
+                          {evaluation.marksAwarded}
+                        </span>
+                        <span className="text-slate-400 font-bold text-sm">
+                          / {evaluation.maxMarks}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-emerald-600 font-bold hidden sm:block">
                         {evaluation.percentage}% Score
                       </span>
                     </div>
-                    <div className="flex items-baseline justify-end gap-1">
-                      <span className="text-3xl sm:text-4xl font-black text-indigo-600 dark:text-indigo-400">
-                        {evaluation.marksAwarded}
-                      </span>
-                      <span className="text-slate-400 font-bold text-sm">
-                        / {evaluation.maxMarks}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono text-emerald-600 font-bold hidden sm:block">
-                      {evaluation.percentage}% Score
-                    </span>
                   </div>
-                </div>
 
-                {/* Navigation Tabs */}
-                <div className="flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5 sm:p-1 gap-1 text-xs shadow-2xs w-full max-w-full min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("feedback")}
-                    className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
-                      activeTab === "feedback"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    }`}
-                  >
-                    <FileText className="h-3 sm:h-3.5 w-3 sm:w-3.5" />
-                    <span>Feedback</span>
-                  </button>
+                  {/* Navigation Tabs */}
+                  <div className="flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5 sm:p-1 gap-1 text-xs shadow-2xs w-full max-w-full min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("feedback")}
+                      className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
+                        activeTab === "feedback"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <FileText className="h-3 sm:h-3.5 w-3 sm:w-3.5" />
+                      <span>Feedback</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("approach")}
-                    className={`flex-1 min-w-[62px] sm:min-w-[125px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
-                      activeTab === "approach"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    }`}
-                  >
-                    <Layers className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-indigo-400" />
-                    <span className="hidden sm:inline">Approach Breakdown</span>
-                    <span className="sm:hidden">Approach</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("model")}
-                    className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
-                      activeTab === "model"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    }`}
-                  >
-                    <Sparkles className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Model Answer</span>
-                    <span className="sm:hidden">Model</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("attempt")}
-                    className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
-                      activeTab === "attempt"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    }`}
-                  >
-                    <PenLine className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-emerald-400" />
-                    <span className="hidden sm:inline">Your Attempt</span>
-                    <span className="sm:hidden">Attempt</span>
-                    {actualWordCount > 0 && (
-                      <span
-                        className={`text-[9px] sm:text-[10px] font-mono px-1 sm:px-1.5 py-0.2 rounded font-bold ${
-                          activeTab === "attempt"
-                            ? "bg-white/20 text-white"
-                            : "bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800"
-                        }`}
-                      >
-                        {actualWordCount}w
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("approach")}
+                      className={`flex-1 min-w-[62px] sm:min-w-[125px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
+                        activeTab === "approach"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <Layers className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-indigo-400" />
+                      <span className="hidden sm:inline">
+                        Approach Breakdown
                       </span>
-                    )}
-                  </button>
+                      <span className="sm:hidden">Approach</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("chat")}
-                    className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
-                      activeTab === "chat"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    }`}
-                  >
-                    <MessageSquare className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-sky-400" />
-                    <span className="hidden sm:inline">Ask Examiner</span>
-                    <span className="sm:hidden">Chat</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("model")}
+                      className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
+                        activeTab === "model"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <Sparkles className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">Model Answer</span>
+                      <span className="sm:hidden">Model</span>
+                    </button>
 
-                {/* Tab 1: Detailed Rubric & Breakdown */}
-                {activeTab === "feedback" && (
-                  <div className="space-y-4">
-                    {/* UPSC Benchmark & Pacing Dissections */}
-                    <MainsDissectionsPanel evaluation={evaluation} />
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("attempt")}
+                      className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
+                        activeTab === "attempt"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <PenLine className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-emerald-400" />
+                      <span className="hidden sm:inline">Your Attempt</span>
+                      <span className="sm:hidden">Attempt</span>
+                      {actualWordCount > 0 && (
+                        <span
+                          className={`text-[9px] sm:text-[10px] font-mono px-1 sm:px-1.5 py-0.2 rounded font-bold ${
+                            activeTab === "attempt"
+                              ? "bg-white/20 text-white"
+                              : "bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800"
+                          }`}
+                        >
+                          {actualWordCount}w
+                        </span>
+                      )}
+                    </button>
 
-                    {/* 4 Core Dimensions Scored Strictly /10 */}
-                    {(() => {
-                      const fallbackDim =
-                        Math.round(
-                          (evaluation.marksAwarded /
-                            Math.max(1, evaluation.maxMarks)) *
-                            100,
-                        ) / 10;
-                      const normDim = (
-                        raw: number | undefined,
-                        fb = fallbackDim,
-                      ) => {
-                        if (raw === undefined || !Number.isFinite(raw))
-                          return Math.min(10, Math.max(0, fb));
-                        const scaled = raw > 10 ? raw / 10 : raw;
-                        return Math.min(
-                          10,
-                          Math.max(0, Math.round(scaled * 10) / 10),
-                        );
-                      };
-                      const contentFb = evaluation.rubric?.bodyContent?.score
-                        ? Math.round(
-                            (evaluation.rubric.bodyContent.score /
-                              Math.max(1, evaluation.rubric.bodyContent.max)) *
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("chat")}
+                      className={`flex-1 min-w-[62px] sm:min-w-[120px] py-1.5 sm:py-2 px-1 sm:px-3 rounded-lg font-bold text-[11px] sm:text-xs transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
+                        activeTab === "chat"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <MessageSquare className="h-3 sm:h-3.5 w-3 sm:w-3.5 text-sky-400" />
+                      <span className="hidden sm:inline">Ask Examiner</span>
+                      <span className="sm:hidden">Chat</span>
+                    </button>
+                  </div>
+
+                  {/* Tab 1: Detailed Rubric & Breakdown */}
+                  {activeTab === "feedback" && (
+                    <div className="space-y-4">
+                      {/* UPSC Benchmark & Pacing Dissections */}
+                      <MainsDissectionsPanel evaluation={evaluation} />
+
+                      {/* 4 Core Dimensions Scored Strictly /10 */}
+                      {(() => {
+                        const fallbackDim =
+                          Math.round(
+                            (evaluation.marksAwarded /
+                              Math.max(1, evaluation.maxMarks)) *
                               100,
-                          ) / 10
-                        : fallbackDim;
-                      const structureFb = evaluation.rubric
-                        ?.structurePresentation?.score
-                        ? Math.round(
-                            (evaluation.rubric.structurePresentation.score /
-                              Math.max(
-                                1,
-                                evaluation.rubric.structurePresentation.max,
-                              )) *
-                              100,
-                          ) / 10
-                        : fallbackDim;
+                          ) / 10;
+                        const normDim = (
+                          raw: number | undefined,
+                          fb = fallbackDim,
+                        ) => {
+                          if (raw === undefined || !Number.isFinite(raw))
+                            return Math.min(10, Math.max(0, fb));
+                          const scaled = raw > 10 ? raw / 10 : raw;
+                          return Math.min(
+                            10,
+                            Math.max(0, Math.round(scaled * 10) / 10),
+                          );
+                        };
+                        const contentFb = evaluation.rubric?.bodyContent?.score
+                          ? Math.round(
+                              (evaluation.rubric.bodyContent.score /
+                                Math.max(
+                                  1,
+                                  evaluation.rubric.bodyContent.max,
+                                )) *
+                                100,
+                            ) / 10
+                          : fallbackDim;
+                        const structureFb = evaluation.rubric
+                          ?.structurePresentation?.score
+                          ? Math.round(
+                              (evaluation.rubric.structurePresentation.score /
+                                Math.max(
+                                  1,
+                                  evaluation.rubric.structurePresentation.max,
+                                )) *
+                                100,
+                            ) / 10
+                          : fallbackDim;
 
-                      const dimCards = [
-                        {
-                          title: "1. Demand & Directive Compliance",
-                          score: normDim(evaluation.dimensions?.demand?.score),
-                          comment:
-                            evaluation.dimensions?.demand?.comment ||
-                            evaluation.directiveAnalysis ||
-                            "Demand and directive compliance addressed.",
-                        },
-                        {
-                          title: "2. Content & Citation Depth",
-                          score: normDim(
-                            evaluation.dimensions?.content?.score,
-                            contentFb,
-                          ),
-                          comment:
-                            evaluation.dimensions?.content?.comment ||
-                            evaluation.rubric?.bodyContent?.comment ||
-                            "Coverage of core analytical dimensions, judgments, and empirical data.",
-                        },
-                        {
-                          title: "3. Structure & Keyword Headings",
-                          score: normDim(
-                            evaluation.dimensions?.structure?.score,
-                            structureFb,
-                          ),
-                          comment:
-                            evaluation.dimensions?.structure?.comment ||
-                            evaluation.rubric?.structurePresentation?.comment ||
-                            "Intro, keyword headings, numbered arguments, counterview, and verdict.",
-                        },
-                        {
-                          title: "4. Presentation & Time Writability",
-                          score: normDim(
-                            evaluation.dimensions?.presentation?.score,
-                          ),
-                          comment:
-                            evaluation.dimensions?.presentation?.comment ||
-                            `Word limit compliance and realistic writability in ${evaluation.timeLimitMinutes || (evaluation.maxMarks === 10 ? 7 : 11)} minutes.`,
-                        },
-                      ];
+                        const dimCards = [
+                          {
+                            title: "1. Demand & Directive Compliance",
+                            score: normDim(
+                              evaluation.dimensions?.demand?.score,
+                            ),
+                            comment:
+                              evaluation.dimensions?.demand?.comment ||
+                              evaluation.directiveAnalysis ||
+                              "Demand and directive compliance addressed.",
+                          },
+                          {
+                            title: "2. Content & Citation Depth",
+                            score: normDim(
+                              evaluation.dimensions?.content?.score,
+                              contentFb,
+                            ),
+                            comment:
+                              evaluation.dimensions?.content?.comment ||
+                              evaluation.rubric?.bodyContent?.comment ||
+                              "Coverage of core analytical dimensions, judgments, and empirical data.",
+                          },
+                          {
+                            title: "3. Structure & Keyword Headings",
+                            score: normDim(
+                              evaluation.dimensions?.structure?.score,
+                              structureFb,
+                            ),
+                            comment:
+                              evaluation.dimensions?.structure?.comment ||
+                              evaluation.rubric?.structurePresentation
+                                ?.comment ||
+                              "Intro, keyword headings, numbered arguments, counterview, and verdict.",
+                          },
+                          {
+                            title: "4. Presentation & Time Writability",
+                            score: normDim(
+                              evaluation.dimensions?.presentation?.score,
+                            ),
+                            comment:
+                              evaluation.dimensions?.presentation?.comment ||
+                              `Word limit compliance and realistic writability in ${evaluation.timeLimitMinutes || (evaluation.maxMarks === 10 ? 7 : 11)} minutes.`,
+                          },
+                        ];
 
-                      return (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {dimCards.map((dim) => (
-                            <div
-                              key={dim.title}
-                              className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2.5 flex flex-col justify-between"
-                            >
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-xs text-slate-800 dark:text-slate-200 uppercase tracking-wide">
-                                    {dim.title}
-                                  </span>
-                                  <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 shrink-0">
-                                    {dim.score}{" "}
-                                    <span className="text-slate-400 font-normal">
-                                      / 10
+                        return (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {dimCards.map((dim) => (
+                              <div
+                                key={dim.title}
+                                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2.5 flex flex-col justify-between"
+                              >
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-xs text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                                      {dim.title}
                                     </span>
-                                  </span>
+                                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 shrink-0">
+                                      {dim.score}{" "}
+                                      <span className="text-slate-400 font-normal">
+                                        / 10
+                                      </span>
+                                    </span>
+                                  </div>
+                                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ${
+                                        dim.score >= 6
+                                          ? "bg-emerald-500"
+                                          : dim.score >= 4
+                                            ? "bg-indigo-500"
+                                            : "bg-amber-500"
+                                      }`}
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, (dim.score / 10) * 100))}%`,
+                                      }}
+                                    />
+                                  </div>
                                 </div>
-                                <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full transition-all duration-300 ${
-                                      dim.score >= 6
-                                        ? "bg-emerald-500"
-                                        : dim.score >= 4
-                                          ? "bg-indigo-500"
-                                          : "bg-amber-500"
-                                    }`}
-                                    style={{
-                                      width: `${Math.min(100, Math.max(0, (dim.score / 10) * 100))}%`,
-                                    }}
-                                  />
+                                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                                  {dim.comment}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Examiner Marked Copy & Line-by-Line Script Audit */}
+                      {evaluation.markedCopy &&
+                        evaluation.markedCopy.length > 0 &&
+                        (() => {
+                          const NEGATIVE_AUDIT_RE =
+                            /\b(irrelevant|off[- ]topic|not\s+relevant|wrong|incorrect|inaccurate|error|misspelled|confuses|contradicts|false|missing|flawed|unsubstantiated|superficial|vague|out\s+of\s+context|misplaced|incorrectly)\b/i;
+                          const VERIFY_AUDIT_RE =
+                            /\b(verify|unverified|check\s+fact|double[- ]check)\b/i;
+                          const resolveAuditType = (item: {
+                            type?: string;
+                            note?: string;
+                          }): "correct" | "incorrect" | "verify" | "note" => {
+                            const comment = (item.note || "").trim();
+                            if (NEGATIVE_AUDIT_RE.test(comment))
+                              return "incorrect";
+                            if (VERIFY_AUDIT_RE.test(comment)) return "verify";
+                            if (
+                              item.type === "correct" ||
+                              item.type === "incorrect" ||
+                              item.type === "verify"
+                            ) {
+                              return item.type;
+                            }
+                            return "note";
+                          };
+                          const typedAnnotations = evaluation.markedCopy.map(
+                            (item) => ({
+                              ...item,
+                              resolvedType: resolveAuditType(item),
+                            }),
+                          );
+                          const correctCount = typedAnnotations.filter(
+                            (m) => m.resolvedType === "correct",
+                          ).length;
+                          const incorrectCount = typedAnnotations.filter(
+                            (m) => m.resolvedType === "incorrect",
+                          ).length;
+                          const verifyCount = typedAnnotations.filter(
+                            (m) => m.resolvedType === "verify",
+                          ).length;
+
+                          return (
+                            <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                                <div className="flex items-center gap-2">
+                                  <FileCheck className="h-4 w-4 text-indigo-600" />
+                                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                                    Examiner Script Audit (Line-by-Line Marked
+                                    Copy)
+                                  </h4>
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+                                    {typedAnnotations.length} Annotations
+                                  </span>
+                                  {correctCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                      {correctCount} Accurate
+                                    </span>
+                                  )}
+                                  {incorrectCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 font-semibold">
+                                      {incorrectCount} Wrong/Errors
+                                    </span>
+                                  )}
+                                  {verifyCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 font-semibold">
+                                      {verifyCount} Unverified
+                                    </span>
+                                  )}
                                 </div>
                               </div>
-                              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                                {dim.comment}
-                              </p>
+                              <div className="space-y-3">
+                                {typedAnnotations.map((item, idx) => {
+                                  const isCorrect =
+                                    item.resolvedType === "correct";
+                                  const isIncorrect =
+                                    item.resolvedType === "incorrect";
+                                  const isVerify =
+                                    item.resolvedType === "verify";
+
+                                  const cardBorder = isCorrect
+                                    ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/60"
+                                    : isIncorrect
+                                      ? "bg-rose-50/40 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/60"
+                                      : isVerify
+                                        ? "bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60"
+                                        : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/60";
+
+                                  const quoteBorder = isCorrect
+                                    ? "border-emerald-500"
+                                    : isIncorrect
+                                      ? "border-rose-500"
+                                      : isVerify
+                                        ? "border-amber-500"
+                                        : "border-indigo-400";
+
+                                  const badgeStyle = isCorrect
+                                    ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300"
+                                    : isIncorrect
+                                      ? "bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300"
+                                      : isVerify
+                                        ? "bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300"
+                                        : "bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300";
+
+                                  const badgeText = isCorrect
+                                    ? "✓ Accurate & Fits"
+                                    : isIncorrect
+                                      ? "✗ Wrong / Off-Topic"
+                                      : isVerify
+                                        ? "⚠️ Verify Fact"
+                                        : "Examiner Note";
+
+                                  const noteColor = isCorrect
+                                    ? "text-emerald-800 dark:text-emerald-300 font-semibold"
+                                    : isIncorrect
+                                      ? "text-rose-700 dark:text-rose-300 font-semibold"
+                                      : isVerify
+                                        ? "text-amber-800 dark:text-amber-300 font-semibold"
+                                        : "text-slate-700 dark:text-slate-300 font-semibold";
+
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className={`p-3.5 rounded-xl border space-y-2 text-xs transition-colors ${cardBorder}`}
+                                    >
+                                      <div
+                                        className={`text-slate-800 dark:text-slate-200 font-serif italic pl-3 border-l-2 leading-relaxed text-xs sm:text-[13px] ${quoteBorder}`}
+                                      >
+                                        &ldquo;{item.quote}&rdquo;
+                                      </div>
+                                      <div className="flex items-start gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/40">
+                                        <span
+                                          className={`text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${badgeStyle}`}
+                                        >
+                                          {badgeText}
+                                        </span>
+                                        <span
+                                          className={`leading-relaxed ${noteColor}`}
+                                        >
+                                          {item.note}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                      {/* Strengths, Flaws, and Missing Dimensions Grid */}
+                      {(() => {
+                        const validStrengths = (
+                          evaluation.strengths || []
+                        ).filter(
+                          (str) =>
+                            Boolean(str && str.trim()) &&
+                            !str
+                              .toLowerCase()
+                              .includes("directly attempted the core prompt"),
+                        );
+                        const hasStrengths = validStrengths.length > 0;
+
+                        return (
+                          <div
+                            className={`grid grid-cols-1 ${hasStrengths ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3`}
+                          >
+                            {/* 1. What Worked (Strengths that earned marks) */}
+                            {hasStrengths && (
+                              <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/40 space-y-2 flex flex-col justify-between">
+                                <div className="space-y-2">
+                                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                    <span>What Worked (Keep This Up)</span>
+                                  </h4>
+                                  <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
+                                    {validStrengths.map((str, idx) => (
+                                      <li
+                                        key={idx}
+                                        className="leading-relaxed font-medium"
+                                      >
+                                        {str}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                                <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono font-medium pt-1">
+                                  ✓ Earned marks; retain in future answers
+                                </span>
+                              </div>
+                            )}
+
+                            {/* 2. Specific Flaws (Blunt) */}
+                            <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/40 space-y-2 flex flex-col justify-between">
+                              <div className="space-y-2">
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                                  <AlertTriangle className="h-4 w-4 text-rose-600" />
+                                  <span>This Answer&apos;s Specific Flaws</span>
+                                </h4>
+                                <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
+                                  {evaluation.weaknesses &&
+                                  evaluation.weaknesses.length > 0 ? (
+                                    evaluation.weaknesses.map((w, idx) => (
+                                      <li
+                                        key={idx}
+                                        className="leading-relaxed font-medium"
+                                      >
+                                        {w}
+                                      </li>
+                                    ))
+                                  ) : (
+                                    <li className="text-slate-400">
+                                      None flagged.
+                                    </li>
+                                  )}
+                                </ul>
+                              </div>
+                              <span className="text-[10px] text-rose-700 dark:text-rose-400 font-mono font-medium pt-1">
+                                ✗ Flaws to eliminate
+                              </span>
+                            </div>
+
+                            {/* 3. Missing Dimensions & Citations */}
+                            <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/40 space-y-2 flex flex-col justify-between">
+                              <div className="space-y-2">
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                  <BookOpen className="h-4 w-4 text-amber-600" />
+                                  <span>Missing Dimensions & Citations</span>
+                                </h4>
+                                <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
+                                  {evaluation.missingDimensions &&
+                                  evaluation.missingDimensions.length > 0 ? (
+                                    evaluation.missingDimensions.map(
+                                      (dim, idx) => (
+                                        <li
+                                          key={idx}
+                                          className="leading-relaxed"
+                                        >
+                                          {dim}
+                                        </li>
+                                      ),
+                                    )
+                                  ) : (
+                                    <li className="text-slate-400">
+                                      None flagged.
+                                    </li>
+                                  )}
+                                </ul>
+                              </div>
+                              <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono font-medium pt-1">
+                                + High-yield value addition
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Actionable Roadmap & Drawn Micro-Diagram */}
+                      <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-3">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                          <Award className="h-4 w-4 text-indigo-600" />
+                          <span>Actionable Roadmap for Next Attempt</span>
+                        </h4>
+                        <div className="space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
+                          {evaluation.actionableRoadmap.map((act, idx) => (
+                            <div key={idx} className="flex items-start gap-2">
+                              <span className="font-bold font-mono text-indigo-700 dark:text-indigo-300">
+                                {idx + 1}.
+                              </span>
+                              <span className="leading-relaxed">{act}</span>
                             </div>
                           ))}
                         </div>
-                      );
-                    })()}
 
-                    {/* Examiner Marked Copy & Line-by-Line Script Audit */}
-                    {evaluation.markedCopy &&
-                      evaluation.markedCopy.length > 0 &&
-                      (() => {
-                        const NEGATIVE_AUDIT_RE =
-                          /\b(irrelevant|off[- ]topic|not\s+relevant|wrong|incorrect|inaccurate|error|misspelled|confuses|contradicts|false|missing|flawed|unsubstantiated|superficial|vague|out\s+of\s+context|misplaced|incorrectly)\b/i;
-                        const VERIFY_AUDIT_RE =
-                          /\b(verify|unverified|check\s+fact|double[- ]check)\b/i;
-                        const resolveAuditType = (item: {
-                          type?: string;
-                          note?: string;
-                        }): "correct" | "incorrect" | "verify" | "note" => {
-                          const comment = (item.note || "").trim();
-                          if (NEGATIVE_AUDIT_RE.test(comment))
-                            return "incorrect";
-                          if (VERIFY_AUDIT_RE.test(comment)) return "verify";
-                          if (
-                            item.type === "correct" ||
-                            item.type === "incorrect" ||
-                            item.type === "verify"
-                          ) {
-                            return item.type;
-                          }
-                          return "note";
-                        };
-                        const typedAnnotations = evaluation.markedCopy.map(
-                          (item) => ({
-                            ...item,
-                            resolvedType: resolveAuditType(item),
-                          }),
-                        );
-                        const correctCount = typedAnnotations.filter(
-                          (m) => m.resolvedType === "correct",
-                        ).length;
-                        const incorrectCount = typedAnnotations.filter(
-                          (m) => m.resolvedType === "incorrect",
-                        ).length;
-                        const verifyCount = typedAnnotations.filter(
-                          (m) => m.resolvedType === "verify",
-                        ).length;
+                        {/* Examiner-Approved Micro-Diagram: Visual Flowchart or clean Schema */}
+                        <MainsDiagramRenderer
+                          diagramIdea={evaluation.diagramIdea}
+                        />
+                      </div>
+                    </div>
+                  )}
 
-                        return (
-                          <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                              <div className="flex items-center gap-2">
-                                <FileCheck className="h-4 w-4 text-indigo-600" />
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                                  Examiner Script Audit (Line-by-Line Marked
-                                  Copy)
-                                </h4>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
-                                  {typedAnnotations.length} Annotations
-                                </span>
-                                {correctCount > 0 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-semibold">
-                                    {correctCount} Accurate
-                                  </span>
+                  {/* Tab 2: Candidate Attempted Answer */}
+                  {activeTab === "attempt" && (
+                    <div className="p-5 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-4">
+                      {/* Top Bar with Word Count & Stats */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <PenLine className="h-4 w-4 text-indigo-600" />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                            Candidate Attempted Answer
+                          </h4>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold text-indigo-800 dark:text-indigo-300">
+                            <span>Word Count:</span>
+                            <span className="font-mono font-bold">
+                              {actualWordCount > 0
+                                ? `${actualWordCount} words`
+                                : "Handwritten"}
+                            </span>
+                            <span className="text-slate-400 font-normal">
+                              / {targetWords} words target
+                            </span>
+                            {actualWordCount > 0 && (
+                              <span className="text-[10px] font-mono px-1 rounded bg-indigo-100 dark:bg-indigo-900 font-bold">
+                                {wordCompliance}%
+                              </span>
+                            )}
+                          </div>
+
+                          {actualWordCount > 0 && (
+                            <span
+                              className={`text-xs px-2 py-0.5 rounded-lg font-semibold ${
+                                wordCompliance >= 75 && wordCompliance <= 125
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                                  : wordCompliance < 75
+                                    ? "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
+                                    : "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800"
+                              }`}
+                            >
+                              {wordCompliance >= 75 && wordCompliance <= 125
+                                ? "✓ Optimal Word Limit"
+                                : wordCompliance < 75
+                                  ? "⚠️ Under Word Limit"
+                                  : "⚠️ Over Word Limit"}
+                            </span>
+                          )}
+
+                          {(answerText ||
+                            (evaluation.studentAnswer &&
+                              !evaluation.studentAnswer.startsWith(
+                                "(Answer submitted via",
+                              ))) && (
+                            <button
+                              type="button"
+                              onClick={handleCopyAttemptedAnswer}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                            >
+                              {copiedAttempt ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" />
+                                  <span>Copy Answer</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Submitted Answer Content */}
+                      <div className="space-y-4">
+                        {/* Case A: Typed answer or extracted OCR text exists */}
+                        {answerText ||
+                        (evaluation.studentAnswer &&
+                          !evaluation.studentAnswer.startsWith(
+                            "(Answer submitted via",
+                          )) ? (
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 p-4 sm:p-5 space-y-3">
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-700/60 pb-2.5">
+                              <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                                {uploadedImages.length > 0
+                                  ? "Extracted OCR Transcript (Handwritten)"
+                                  : "Candidate Answer Text"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={handleCopyAttemptedAnswer}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
+                                title="Copy extracted text to clipboard"
+                              >
+                                {copiedAttempt ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3 text-slate-500" />
+                                    <span>Copy Text</span>
+                                  </>
                                 )}
-                                {incorrectCount > 0 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 font-semibold">
-                                    {incorrectCount} Wrong/Errors
-                                  </span>
-                                )}
-                                {verifyCount > 0 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 font-semibold">
-                                    {verifyCount} Unverified
-                                  </span>
-                                )}
-                              </div>
+                              </button>
                             </div>
-                            <div className="space-y-3">
-                              {typedAnnotations.map((item, idx) => {
-                                const isCorrect =
-                                  item.resolvedType === "correct";
-                                const isIncorrect =
-                                  item.resolvedType === "incorrect";
-                                const isVerify = item.resolvedType === "verify";
+                            <p className="whitespace-pre-wrap text-xs sm:text-sm font-sans leading-relaxed text-slate-800 dark:text-slate-200">
+                              {answerText || evaluation.studentAnswer}
+                            </p>
+                          </div>
+                        ) : uploadedImages.length > 0 ? (
+                          /* Case B: Uploaded sheets exist but verbatim OCR was unextractable */
+                          <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-2">
+                            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-semibold text-xs sm:text-sm">
+                              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                              <span>Verbatim OCR Text Not Extracted</span>
+                            </div>
+                            <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                              {evaluation.ocrWarning ||
+                                "The handwriting, scan resolution, or contrast in the uploaded sheet was not clear enough for high-fidelity verbatim text extraction. However, the UPSC examiner evaluated the conceptual content, structure, and points directly from your attached image pages below."}
+                            </p>
+                          </div>
+                        ) : null}
 
-                                const cardBorder = isCorrect
-                                  ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/60"
-                                  : isIncorrect
-                                    ? "bg-rose-50/40 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/60"
-                                    : isVerify
-                                      ? "bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60"
-                                      : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/60";
-
-                                const quoteBorder = isCorrect
-                                  ? "border-emerald-500"
-                                  : isIncorrect
-                                    ? "border-rose-500"
-                                    : isVerify
-                                      ? "border-amber-500"
-                                      : "border-indigo-400";
-
-                                const badgeStyle = isCorrect
-                                  ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300"
-                                  : isIncorrect
-                                    ? "bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300"
-                                    : isVerify
-                                      ? "bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300"
-                                      : "bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300";
-
-                                const badgeText = isCorrect
-                                  ? "✓ Accurate & Fits"
-                                  : isIncorrect
-                                    ? "✗ Wrong / Off-Topic"
-                                    : isVerify
-                                      ? "⚠️ Verify Fact"
-                                      : "Examiner Note";
-
-                                const noteColor = isCorrect
-                                  ? "text-emerald-800 dark:text-emerald-300 font-semibold"
-                                  : isIncorrect
-                                    ? "text-rose-700 dark:text-rose-300 font-semibold"
-                                    : isVerify
-                                      ? "text-amber-800 dark:text-amber-300 font-semibold"
-                                      : "text-slate-700 dark:text-slate-300 font-semibold";
-
+                        {/* If uploaded images exist */}
+                        {uploadedImages.length > 0 && (
+                          <div className="space-y-2 pt-1">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                              Attached Answer Sheet Pages (
+                              {uploadedImages.length}
+                              ):
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                              {uploadedImages.map((img, i) => {
+                                const hasValidImage =
+                                  img.data &&
+                                  (img.data.startsWith("data:image/") ||
+                                    img.data.startsWith("http"));
                                 return (
                                   <div
-                                    key={idx}
-                                    className={`p-3.5 rounded-xl border space-y-2 text-xs transition-colors ${cardBorder}`}
+                                    key={i}
+                                    className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800"
                                   >
-                                    <div
-                                      className={`text-slate-800 dark:text-slate-200 font-serif italic pl-3 border-l-2 leading-relaxed text-xs sm:text-[13px] ${quoteBorder}`}
-                                    >
-                                      &ldquo;{item.quote}&rdquo;
-                                    </div>
-                                    <div className="flex items-start gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/40">
-                                      <span
-                                        className={`text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${badgeStyle}`}
-                                      >
-                                        {badgeText}
-                                      </span>
-                                      <span
-                                        className={`leading-relaxed ${noteColor}`}
-                                      >
-                                        {item.note}
-                                      </span>
+                                    {hasValidImage ? (
+                                      <img
+                                        src={img.data}
+                                        alt={`Page ${i + 1}`}
+                                        className="w-full h-48 object-cover cursor-pointer hover:opacity-95 transition-opacity"
+                                        onClick={() => {
+                                          try {
+                                            const win = window.open();
+                                            if (win) {
+                                              win.document.write(
+                                                `<title>Answer Sheet - Page ${i + 1}</title><body style="margin:0; background:#0f172a; display:flex; justify-content:center; align-items:center; min-height:100vh;"><img src="${img.data}" style="max-width:100%; max-height:100vh; object-fit:contain; box-shadow:0 10px 30px rgba(0,0,0,0.5);" /></body>`,
+                                              );
+                                            }
+                                          } catch (_) {}
+                                        }}
+                                      />
+                                    ) : (
+                                      <div className="w-full h-48 flex flex-col items-center justify-center p-4 bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400">
+                                        <FileText className="h-10 w-10 text-indigo-500 mb-2 stroke-[1.5]" />
+                                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                          Answer Sheet Page {i + 1}
+                                        </span>
+                                        <span className="text-[11px] text-slate-400 mt-0.5">
+                                          {img.name || "Handwritten submission"}
+                                        </span>
+                                      </div>
+                                    )}
+                                    <div className="p-2 text-[11px] font-medium text-slate-600 dark:text-slate-400 text-center border-t border-slate-200/60 dark:border-slate-700/60 bg-white/50 dark:bg-slate-900/40">
+                                      Page {i + 1}
                                     </div>
                                   </div>
                                 );
                               })}
                             </div>
                           </div>
-                        );
-                      })()}
-
-                    {/* Strengths, Flaws, and Missing Dimensions Grid */}
-                    {(() => {
-                      const validStrengths = (
-                        evaluation.strengths || []
-                      ).filter(
-                        (str) =>
-                          Boolean(str && str.trim()) &&
-                          !str
-                            .toLowerCase()
-                            .includes("directly attempted the core prompt"),
-                      );
-                      const hasStrengths = validStrengths.length > 0;
-
-                      return (
-                        <div
-                          className={`grid grid-cols-1 ${hasStrengths ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3`}
-                        >
-                          {/* 1. What Worked (Strengths that earned marks) */}
-                          {hasStrengths && (
-                            <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/40 space-y-2 flex flex-col justify-between">
-                              <div className="space-y-2">
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                                  <span>What Worked (Keep This Up)</span>
-                                </h4>
-                                <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
-                                  {validStrengths.map((str, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="leading-relaxed font-medium"
-                                    >
-                                      {str}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono font-medium pt-1">
-                                ✓ Earned marks; retain in future answers
-                              </span>
-                            </div>
-                          )}
-
-                          {/* 2. Specific Flaws (Blunt) */}
-                          <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/40 space-y-2 flex flex-col justify-between">
-                            <div className="space-y-2">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
-                                <AlertTriangle className="h-4 w-4 text-rose-600" />
-                                <span>This Answer&apos;s Specific Flaws</span>
-                              </h4>
-                              <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
-                                {evaluation.weaknesses &&
-                                evaluation.weaknesses.length > 0 ? (
-                                  evaluation.weaknesses.map((w, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="leading-relaxed font-medium"
-                                    >
-                                      {w}
-                                    </li>
-                                  ))
-                                ) : (
-                                  <li className="text-slate-400">
-                                    None flagged.
-                                  </li>
-                                )}
-                              </ul>
-                            </div>
-                            <span className="text-[10px] text-rose-700 dark:text-rose-400 font-mono font-medium pt-1">
-                              ✗ Flaws to eliminate
-                            </span>
-                          </div>
-
-                          {/* 3. Missing Dimensions & Citations */}
-                          <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/40 space-y-2 flex flex-col justify-between">
-                            <div className="space-y-2">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                                <BookOpen className="h-4 w-4 text-amber-600" />
-                                <span>Missing Dimensions & Citations</span>
-                              </h4>
-                              <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
-                                {evaluation.missingDimensions &&
-                                evaluation.missingDimensions.length > 0 ? (
-                                  evaluation.missingDimensions.map(
-                                    (dim, idx) => (
-                                      <li key={idx} className="leading-relaxed">
-                                        {dim}
-                                      </li>
-                                    ),
-                                  )
-                                ) : (
-                                  <li className="text-slate-400">
-                                    None flagged.
-                                  </li>
-                                )}
-                              </ul>
-                            </div>
-                            <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono font-medium pt-1">
-                              + High-yield value addition
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Actionable Roadmap & Drawn Micro-Diagram */}
-                    <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-3">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
-                        <Award className="h-4 w-4 text-indigo-600" />
-                        <span>Actionable Roadmap for Next Attempt</span>
-                      </h4>
-                      <div className="space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
-                        {evaluation.actionableRoadmap.map((act, idx) => (
-                          <div key={idx} className="flex items-start gap-2">
-                            <span className="font-bold font-mono text-indigo-700 dark:text-indigo-300">
-                              {idx + 1}.
-                            </span>
-                            <span className="leading-relaxed">{act}</span>
-                          </div>
-                        ))}
+                        )}
                       </div>
-
-                      {/* Examiner-Approved Micro-Diagram: Visual Flowchart or clean Schema */}
-                      <MainsDiagramRenderer
-                        diagramIdea={evaluation.diagramIdea}
-                      />
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Tab 2: Candidate Attempted Answer */}
-                {activeTab === "attempt" && (
-                  <div className="p-5 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-4">
-                    {/* Top Bar with Word Count & Stats */}
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2">
-                        <PenLine className="h-4 w-4 text-indigo-600" />
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                          Candidate Attempted Answer
-                        </h4>
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold text-indigo-800 dark:text-indigo-300">
-                          <span>Word Count:</span>
-                          <span className="font-mono font-bold">
-                            {actualWordCount > 0
-                              ? `${actualWordCount} words`
-                              : "Handwritten"}
-                          </span>
-                          <span className="text-slate-400 font-normal">
-                            / {targetWords} words target
-                          </span>
-                          {actualWordCount > 0 && (
-                            <span className="text-[10px] font-mono px-1 rounded bg-indigo-100 dark:bg-indigo-900 font-bold">
-                              {wordCompliance}%
+                  {/* Tab: Approach Breakdown (What Earns Marks & Why) */}
+                  {activeTab === "approach" && approachData && (
+                    <div className="space-y-4 animate-in fade-in duration-200">
+                      {/* Top Header Card */}
+                      <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-50/70 via-white to-purple-50/40 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/20 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1.5 rounded-lg bg-indigo-600 text-white">
+                              <Layers className="h-4 w-4" />
                             </span>
-                          )}
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                              Examiner's Approach Breakdown: What Earns Marks &
+                              Why
+                            </h4>
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-400">
+                            Pedagogical guide: operative directive dissection,
+                            dimensional angles, scoring secrets, and high-yield
+                            citations.
+                          </p>
                         </div>
 
-                        {actualWordCount > 0 && (
-                          <span
-                            className={`text-xs px-2 py-0.5 rounded-lg font-semibold ${
-                              wordCompliance >= 75 && wordCompliance <= 125
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
-                                : wordCompliance < 75
-                                  ? "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
-                                  : "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800"
-                            }`}
-                          >
-                            {wordCompliance >= 75 && wordCompliance <= 125
-                              ? "✓ Optimal Word Limit"
-                              : wordCompliance < 75
-                                ? "⚠️ Under Word Limit"
-                                : "⚠️ Over Word Limit"}
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold shrink-0">
+                          <Compass className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                          <span>
+                            Directive:{" "}
+                            <strong className="text-indigo-700 dark:text-indigo-300 font-bold">
+                              {evaluation.directive || "Standard Demand"}
+                            </strong>
                           </span>
+                        </div>
+                      </div>
+
+                      {/* 1. What Earns Marks and Why */}
+                      <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                          <Lightbulb className="h-4 w-4 text-amber-500" />
+                          <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                            What Earns Marks in This Question & Why (Examiner
+                            Scoring Levers)
+                          </h5>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                          {approachData.whatEarnsMarks.map((item, i) => (
+                            <div
+                              key={i}
+                              className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-start gap-2.5"
+                            >
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 font-mono">
+                                {i + 1}
+                              </span>
+                              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                                {item}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 2. Step-by-Step Structural Blueprint */}
+                      <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-4">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                          <Target className="h-4 w-4 text-indigo-600" />
+                          <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                            Structural Blueprint & Sample Approach
+                          </h5>
+                        </div>
+
+                        {/* Intro Strategy */}
+                        <div className="p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                              <span>1. Introduction Strategy (≤20 Words)</span>
+                            </span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-800 font-bold text-indigo-600 border border-indigo-200 dark:border-indigo-800">
+                              Hook & Context
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {
+                              approachData.structuralApproach
+                                .introductionStrategy
+                            }
+                          </p>
+                        </div>
+
+                        {/* Multidimensional Body Dimensions */}
+                        <div className="space-y-2.5">
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
+                            2. Multi-Dimensional Body Analysis (Sample Angles &
+                            Arguments)
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {approachData.structuralApproach.bodyDimensions.map(
+                              (dim, i) => (
+                                <div
+                                  key={i}
+                                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-2 flex flex-col justify-between"
+                                >
+                                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-700/60 pb-1.5 block">
+                                    {dim.dimension}
+                                  </span>
+                                  <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-disc list-inside flex-1">
+                                    {(dim.samplePoints || []).map(
+                                      (pt, pIdx) => (
+                                        <li
+                                          key={pIdx}
+                                          className="leading-relaxed"
+                                        >
+                                          {pt}
+                                        </li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Counterview & Synthesis */}
+                        {approachData.structuralApproach
+                          .counterviewStrategy && (
+                          <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-1">
+                            <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                              <span>
+                                3. Counter-Perspective & Critical Balance
+                              </span>
+                            </span>
+                            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {
+                                approachData.structuralApproach
+                                  .counterviewStrategy
+                              }
+                            </p>
+                          </div>
                         )}
 
-                        {(answerText ||
-                          (evaluation.studentAnswer &&
-                            !evaluation.studentAnswer.startsWith(
-                              "(Answer submitted via",
-                            ))) && (
+                        {/* Conclusion Strategy */}
+                        <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-1">
+                          <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                            <span>4. Way Forward & Visionary Conclusion</span>
+                          </span>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {approachData.structuralApproach.conclusionStrategy}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* 3. High-Yield Value Additions (Citations & Evidence) */}
+                      {approachData.sampleValueAdditions &&
+                        approachData.sampleValueAdditions.length > 0 && (
+                          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
+                            <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                              <Award className="h-4 w-4 text-indigo-600" />
+                              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                                High-Yield Citations & Value Additions for This
+                                Question
+                              </h5>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              {approachData.sampleValueAdditions.map(
+                                (val, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-1.5"
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                        {val.type}
+                                      </span>
+                                      <span className="text-[10px] font-bold text-emerald-600">
+                                        +1.0 to 1.5 Marks
+                                      </span>
+                                    </div>
+                                    <h6 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                      {val.content}
+                                    </h6>
+                                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                                      <em>Why it earns marks:</em>{" "}
+                                      {val.whyItEarnsMarks}
+                                    </p>
+                                  </div>
+                                ),
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                      {/* 4. Visual / Diagram Idea if present */}
+                      {evaluation.diagramIdea && (
+                        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="h-4 w-4 text-amber-500" />
+                              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                                30-Second Exam Hall Diagram / Conceptual Matrix
+                              </h5>
+                            </div>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold">
+                              Quick Visual
+                            </span>
+                          </div>
+                          <pre className="font-mono text-xs bg-slate-950 text-emerald-400 p-4 rounded-xl overflow-x-auto leading-relaxed border border-slate-800">
+                            {evaluation.diagramIdea}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Tab: Model Answer */}
+                  {activeTab === "model" && (
+                    <div className="p-5 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-4 animate-in fade-in duration-200">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-1.5 rounded-lg bg-amber-500 text-white shadow-2xs">
+                            <Sparkles className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                                Model Answer
+                              </h4>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Complete, high-scoring exam answer as written on
+                              the UPSC Mains answer booklet.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                            <span>{modelAnswerWordCount} words</span>
+                            <span className="text-slate-400">
+                              / {targetWords} target
+                            </span>
+                          </div>
+
                           <button
                             type="button"
-                            onClick={handleCopyAttemptedAnswer}
+                            onClick={handleCopyModelAnswer}
                             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                           >
-                            {copiedAttempt ? (
+                            {copiedModel ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-emerald-600" />
                                 <span>Copied</span>
@@ -3652,518 +3685,158 @@ EXAMINER RESPONSE REQUIREMENTS:
                             ) : (
                               <>
                                 <Copy className="h-3.5 w-3.5" />
-                                <span>Copy Answer</span>
+                                <span>Copy Model Answer</span>
                               </>
                             )}
                           </button>
-                        )}
+                        </div>
                       </div>
+
+                      {/* UPSC Answer Script Simulation Container */}
+                      <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-4 sm:p-6 pl-5 sm:pl-8 border-l-4 border-l-indigo-500 shadow-2xs">
+                        <div className="prose dark:prose-invert max-w-none text-xs sm:text-sm leading-relaxed font-sans">
+                          <RevisionMarkdownRenderer
+                            content={sanitizeModelAnswerText(
+                              evaluation.modelAnswer,
+                            )}
+                          />
+                        </div>
+                      </div>
+
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 italic text-center">
+                        💡 Explanations of what earns marks, dimensional
+                        strategy, and citations are located in the "Approach
+                        Breakdown" tab.
+                      </p>
                     </div>
+                  )}
 
-                    {/* Submitted Answer Content */}
-                    <div className="space-y-4">
-                      {/* Case A: Typed answer or extracted OCR text exists */}
-                      {answerText ||
-                      (evaluation.studentAnswer &&
-                        !evaluation.studentAnswer.startsWith(
-                          "(Answer submitted via",
-                        )) ? (
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 p-4 sm:p-5 space-y-3">
-                          <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-700/60 pb-2.5">
-                            <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-                              <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-                              {uploadedImages.length > 0
-                                ? "Extracted OCR Transcript (Handwritten)"
-                                : "Candidate Answer Text"}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={handleCopyAttemptedAnswer}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
-                              title="Copy extracted text to clipboard"
-                            >
-                              {copiedAttempt ? (
-                                <>
-                                  <Check className="h-3 w-3 text-emerald-600" />
-                                  <span>Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3 text-slate-500" />
-                                  <span>Copy Text</span>
-                                </>
-                              )}
-                            </button>
+                  {/* Tab: Interactive Follow-up Chat with Examiner */}
+                  {activeTab === "chat" && (
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-4 animate-in fade-in duration-200">
+                      {/* Examiner Consultation Header */}
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-1.5 rounded-lg bg-sky-600 text-white shadow-2xs">
+                            <MessageSquare className="h-4 w-4" />
                           </div>
-                          <p className="whitespace-pre-wrap text-xs sm:text-sm font-sans leading-relaxed text-slate-800 dark:text-slate-200">
-                            {answerText || evaluation.studentAnswer}
-                          </p>
-                        </div>
-                      ) : uploadedImages.length > 0 ? (
-                        /* Case B: Uploaded sheets exist but verbatim OCR was unextractable */
-                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-2">
-                          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-semibold text-xs sm:text-sm">
-                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                            <span>Verbatim OCR Text Not Extracted</span>
-                          </div>
-                          <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-                            {evaluation.ocrWarning ||
-                              "The handwriting, scan resolution, or contrast in the uploaded sheet was not clear enough for high-fidelity verbatim text extraction. However, the UPSC examiner evaluated the conceptual content, structure, and points directly from your attached image pages below."}
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {/* If uploaded images exist */}
-                      {uploadedImages.length > 0 && (
-                        <div className="space-y-2 pt-1">
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Attached Answer Sheet Pages ({uploadedImages.length}
-                            ):
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                            {uploadedImages.map((img, i) => {
-                              const hasValidImage =
-                                img.data &&
-                                (img.data.startsWith("data:image/") ||
-                                  img.data.startsWith("http"));
-                              return (
-                                <div
-                                  key={i}
-                                  className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800"
-                                >
-                                  {hasValidImage ? (
-                                    <img
-                                      src={img.data}
-                                      alt={`Page ${i + 1}`}
-                                      className="w-full h-48 object-cover cursor-pointer hover:opacity-95 transition-opacity"
-                                      onClick={() => {
-                                        try {
-                                          const win = window.open();
-                                          if (win) {
-                                            win.document.write(
-                                              `<title>Answer Sheet - Page ${i + 1}</title><body style="margin:0; background:#0f172a; display:flex; justify-content:center; align-items:center; min-height:100vh;"><img src="${img.data}" style="max-width:100%; max-height:100vh; object-fit:contain; box-shadow:0 10px 30px rgba(0,0,0,0.5);" /></body>`,
-                                            );
-                                          }
-                                        } catch (_) {}
-                                      }}
-                                    />
-                                  ) : (
-                                    <div className="w-full h-48 flex flex-col items-center justify-center p-4 bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400">
-                                      <FileText className="h-10 w-10 text-indigo-500 mb-2 stroke-[1.5]" />
-                                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                                        Answer Sheet Page {i + 1}
-                                      </span>
-                                      <span className="text-[11px] text-slate-400 mt-0.5">
-                                        {img.name || "Handwritten submission"}
-                                      </span>
-                                    </div>
-                                  )}
-                                  <div className="p-2 text-[11px] font-medium text-slate-600 dark:text-slate-400 text-center border-t border-slate-200/60 dark:border-slate-700/60 bg-white/50 dark:bg-slate-900/40">
-                                    Page {i + 1}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab: Approach Breakdown (What Earns Marks & Why) */}
-                {activeTab === "approach" && approachData && (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    {/* Top Header Card */}
-                    <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-50/70 via-white to-purple-50/40 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/20 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="p-1.5 rounded-lg bg-indigo-600 text-white">
-                            <Layers className="h-4 w-4" />
-                          </span>
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                            Examiner's Approach Breakdown: What Earns Marks &
-                            Why
-                          </h4>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400">
-                          Pedagogical guide: operative directive dissection,
-                          dimensional angles, scoring secrets, and high-yield
-                          citations.
-                        </p>
-                      </div>
-
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold shrink-0">
-                        <Compass className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <span>
-                          Directive:{" "}
-                          <strong className="text-indigo-700 dark:text-indigo-300 font-bold">
-                            {evaluation.directive || "Standard Demand"}
-                          </strong>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 1. What Earns Marks and Why */}
-                    <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
-                      <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                        <Lightbulb className="h-4 w-4 text-amber-500" />
-                        <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                          What Earns Marks in This Question & Why (Examiner
-                          Scoring Levers)
-                        </h5>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                        {approachData.whatEarnsMarks.map((item, i) => (
-                          <div
-                            key={i}
-                            className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-start gap-2.5"
-                          >
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 font-mono">
-                              {i + 1}
-                            </span>
-                            <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                              {item}
+                          <div>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                              <span>Examiner Consultation & Guidance</span>
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold">
+                                Active
+                              </span>
+                            </h4>
+                            <p className="text-[11px] text-slate-500">
+                              Ask for alternative introductions, specific
+                              committee cites, or how to address the directive
+                              better.
                             </p>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* 2. Step-by-Step Structural Blueprint */}
-                    <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-4">
-                      <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                        <Target className="h-4 w-4 text-indigo-600" />
-                        <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                          Structural Blueprint & Sample Approach
-                        </h5>
-                      </div>
-
-                      {/* Intro Strategy */}
-                      <div className="p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
-                            <span>1. Introduction Strategy (≤20 Words)</span>
-                          </span>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-800 font-bold text-indigo-600 border border-indigo-200 dark:border-indigo-800">
-                            Hook & Context
-                          </span>
                         </div>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {approachData.structuralApproach.introductionStrategy}
-                        </p>
-                      </div>
 
-                      {/* Multidimensional Body Dimensions */}
-                      <div className="space-y-2.5">
-                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
-                          2. Multi-Dimensional Body Analysis (Sample Angles &
-                          Arguments)
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {approachData.structuralApproach.bodyDimensions.map(
-                            (dim, i) => (
-                              <div
-                                key={i}
-                                className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-2 flex flex-col justify-between"
-                              >
-                                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-700/60 pb-1.5 block">
-                                  {dim.dimension}
-                                </span>
-                                <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-disc list-inside flex-1">
-                                  {(dim.samplePoints || []).map((pt, pIdx) => (
-                                    <li key={pIdx} className="leading-relaxed">
-                                      {pt}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            ),
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-md">
+                            Score: {evaluation.marksAwarded} /{" "}
+                            {evaluation.maxMarks}
+                          </span>
+                          {chatMessages.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleClearChat}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                              title="Clear chat history"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Clear Chat</span>
+                            </button>
                           )}
                         </div>
                       </div>
 
-                      {/* Counterview & Synthesis */}
-                      {approachData.structuralApproach.counterviewStrategy && (
-                        <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-1">
-                          <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                            <span>
-                              3. Counter-Perspective & Critical Balance
-                            </span>
-                          </span>
-                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {
-                              approachData.structuralApproach
-                                .counterviewStrategy
-                            }
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Conclusion Strategy */}
-                      <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-1">
-                        <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                          <span>4. Way Forward & Visionary Conclusion</span>
+                      {/* Interactive Quick-Prompt Suggestion Pills */}
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Quick Questions for Examiner:
                         </span>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {approachData.structuralApproach.conclusionStrategy}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* 3. High-Yield Value Additions (Citations & Evidence) */}
-                    {approachData.sampleValueAdditions &&
-                      approachData.sampleValueAdditions.length > 0 && (
-                        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-3">
-                          <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                            <Award className="h-4 w-4 text-indigo-600" />
-                            <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                              High-Yield Citations & Value Additions for This
-                              Question
-                            </h5>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            {approachData.sampleValueAdditions.map(
-                              (val, idx) => (
-                                <div
-                                  key={idx}
-                                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                                      {val.type}
-                                    </span>
-                                    <span className="text-[10px] font-bold text-emerald-600">
-                                      +1.0 to 1.5 Marks
-                                    </span>
-                                  </div>
-                                  <h6 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                                    {val.content}
-                                  </h6>
-                                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                                    <em>Why it earns marks:</em>{" "}
-                                    {val.whyItEarnsMarks}
-                                  </p>
-                                </div>
-                              ),
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                    {/* 4. Visual / Diagram Idea if present */}
-                    {evaluation.diagramIdea && (
-                      <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2.5">
-                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                          <div className="flex items-center gap-2">
-                            <Sparkles className="h-4 w-4 text-amber-500" />
-                            <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                              30-Second Exam Hall Diagram / Conceptual Matrix
-                            </h5>
-                          </div>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold">
-                            Quick Visual
-                          </span>
-                        </div>
-                        <pre className="font-mono text-xs bg-slate-950 text-emerald-400 p-4 rounded-xl overflow-x-auto leading-relaxed border border-slate-800">
-                          {evaluation.diagramIdea}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Tab: Model Answer */}
-                {activeTab === "model" && (
-                  <div className="p-5 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-4 animate-in fade-in duration-200">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="p-1.5 rounded-lg bg-amber-500 text-white shadow-2xs">
-                          <Sparkles className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                              Model Answer
-                            </h4>
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Complete, high-scoring exam answer as written on the
-                            UPSC Mains answer booklet.
-                          </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickExaminerPrompts.map((item, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={isChatLoading}
+                              onClick={() => handleSendFollowUp(item.query)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950 hover:text-indigo-600 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/60 transition-colors cursor-pointer disabled:opacity-50 text-left"
+                            >
+                              {item.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
-                          <span>{modelAnswerWordCount} words</span>
-                          <span className="text-slate-400">
-                            / {targetWords} target
-                          </span>
-                        </div>
+                      {/* Chat Messages */}
+                      <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                        {chatMessages.length === 0 ? (
+                          <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-1.5 text-xs text-slate-500">
+                            <p className="font-semibold text-slate-700 dark:text-slate-300">
+                              No questions asked yet.
+                            </p>
+                            <p>
+                              Click any quick suggestion above or type below to
+                              consult the examiner on how to improve this
+                              answer.
+                            </p>
+                          </div>
+                        ) : (
+                          chatMessages.map((msg, idx) => (
+                            <div
+                              key={idx}
+                              className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
+                                msg.role === "user"
+                                  ? "bg-indigo-600 text-white ml-auto max-w-xl"
+                                  : "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 mr-auto max-w-2xl border border-slate-200 dark:border-slate-700"
+                              }`}
+                            >
+                              <RevisionMarkdownRenderer content={msg.content} />
+                            </div>
+                          ))
+                        )}
+                        {isChatLoading && (
+                          <div className="flex items-center gap-2 text-xs text-slate-500 p-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                            <span>Examiner is reviewing your query...</span>
+                          </div>
+                        )}
+                      </div>
 
+                      {/* Chat Input */}
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <input
+                          type="text"
+                          value={followUpPrompt}
+                          onChange={(e) => setFollowUpPrompt(e.target.value)}
+                          onKeyDown={(e) =>
+                            e.key === "Enter" && handleSendFollowUp()
+                          }
+                          placeholder="e.g. How can I shorten my introduction while keeping the data point?"
+                          className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium outline-none focus:border-indigo-500 bg-slate-50 dark:bg-slate-800"
+                        />
                         <button
                           type="button"
-                          onClick={handleCopyModelAnswer}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          disabled={isChatLoading || !followUpPrompt.trim()}
+                          onClick={() => handleSendFollowUp()}
+                          className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer transition-colors"
                         >
-                          {copiedModel ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              <span>Copy Model Answer</span>
-                            </>
-                          )}
+                          <Send className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
-
-                    {/* UPSC Answer Script Simulation Container */}
-                    <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-4 sm:p-6 pl-5 sm:pl-8 border-l-4 border-l-indigo-500 shadow-2xs">
-                      <div className="prose dark:prose-invert max-w-none text-xs sm:text-sm leading-relaxed font-sans">
-                        <RevisionMarkdownRenderer
-                          content={sanitizeModelAnswerText(
-                            evaluation.modelAnswer,
-                          )}
-                        />
-                      </div>
-                    </div>
-
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 italic text-center">
-                      💡 Explanations of what earns marks, dimensional strategy,
-                      and citations are located in the "Approach Breakdown" tab.
-                    </p>
-                  </div>
-                )}
-
-                {/* Tab: Interactive Follow-up Chat with Examiner */}
-                {activeTab === "chat" && (
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-4 animate-in fade-in duration-200">
-                    {/* Examiner Consultation Header */}
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="p-1.5 rounded-lg bg-sky-600 text-white shadow-2xs">
-                          <MessageSquare className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                            <span>Examiner Consultation & Guidance</span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold">
-                              Active
-                            </span>
-                          </h4>
-                          <p className="text-[11px] text-slate-500">
-                            Ask for alternative introductions, specific
-                            committee cites, or how to address the directive
-                            better.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-md">
-                          Score: {evaluation.marksAwarded} /{" "}
-                          {evaluation.maxMarks}
-                        </span>
-                        {chatMessages.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={handleClearChat}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Clear chat history"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            <span>Clear Chat</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Interactive Quick-Prompt Suggestion Pills */}
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Quick Questions for Examiner:
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {quickExaminerPrompts.map((item, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            disabled={isChatLoading}
-                            onClick={() => handleSendFollowUp(item.query)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950 hover:text-indigo-600 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/60 transition-colors cursor-pointer disabled:opacity-50 text-left"
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Chat Messages */}
-                    <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                      {chatMessages.length === 0 ? (
-                        <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-1.5 text-xs text-slate-500">
-                          <p className="font-semibold text-slate-700 dark:text-slate-300">
-                            No questions asked yet.
-                          </p>
-                          <p>
-                            Click any quick suggestion above or type below to
-                            consult the examiner on how to improve this answer.
-                          </p>
-                        </div>
-                      ) : (
-                        chatMessages.map((msg, idx) => (
-                          <div
-                            key={idx}
-                            className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
-                              msg.role === "user"
-                                ? "bg-indigo-600 text-white ml-auto max-w-xl"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 mr-auto max-w-2xl border border-slate-200 dark:border-slate-700"
-                            }`}
-                          >
-                            <RevisionMarkdownRenderer content={msg.content} />
-                          </div>
-                        ))
-                      )}
-                      {isChatLoading && (
-                        <div className="flex items-center gap-2 text-xs text-slate-500 p-2">
-                          <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                          <span>Examiner is reviewing your query...</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Chat Input */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <input
-                        type="text"
-                        value={followUpPrompt}
-                        onChange={(e) => setFollowUpPrompt(e.target.value)}
-                        onKeyDown={(e) =>
-                          e.key === "Enter" && handleSendFollowUp()
-                        }
-                        placeholder="e.g. How can I shorten my introduction while keeping the data point?"
-                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium outline-none focus:border-indigo-500 bg-slate-50 dark:bg-slate-800"
-                      />
-                      <button
-                        type="button"
-                        disabled={isChatLoading || !followUpPrompt.trim()}
-                        onClick={() => handleSendFollowUp()}
-                        className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer transition-colors"
-                      >
-                        <Send className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </main>
 
       <RevisionSettingsModal

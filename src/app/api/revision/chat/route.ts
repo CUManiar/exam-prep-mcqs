@@ -457,6 +457,22 @@ export async function POST(req: NextRequest) {
           );
           break;
         }
+
+        case "custom": {
+          const baseUrl = (
+            providerConfig?.customEndpoint?.trim() ||
+            "https://openrouter.ai/api/v1"
+          ).replace(/\/+$/, "");
+          const customModels = [providerConfig?.model?.trim() || "gpt-4o-mini"];
+          result = await callOpenAICompatible(
+            baseUrl,
+            userApiKey,
+            customModels,
+            systemPrompt,
+            messages,
+          );
+          break;
+        }
       }
 
       if (result.text) {

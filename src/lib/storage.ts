@@ -474,6 +474,38 @@ export function removeLocalCustomPaper(
   }
 }
 
+function getDeletedPapersStorageKey(userId?: string | null): string {
+  const effective = userId !== undefined ? userId : activeStorageUserId;
+  return effective ? `upsc_deleted_papers_${effective}` : "upsc_deleted_papers";
+}
+
+export function getDeletedPaperIds(userId?: string | null): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(getDeletedPapersStorageKey(userId));
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function recordDeletedPaperId(
+  paperId: string,
+  userId?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = getDeletedPaperIds(userId);
+    existing.add(paperId);
+    localStorage.setItem(
+      getDeletedPapersStorageKey(userId),
+      JSON.stringify(Array.from(existing).slice(-200)),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 // Update paper rules (Server + local)
 export async function updatePaperOnServer(
   paperId: string,

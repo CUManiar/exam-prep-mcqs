@@ -9,9 +9,15 @@ export async function POST(req: NextRequest) {
     const {
       provider,
       apiKey,
+      customEndpoint,
+      model,
+      customName,
     }: {
       provider?: RevisionProvider;
       apiKey?: string;
+      customEndpoint?: string;
+      model?: string;
+      customName?: string;
     } = body;
 
     const key = apiKey?.trim();
@@ -271,6 +277,45 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           valid: false,
           error: `Failed to reach Anthropic: ${err.message}`,
+        });
+      }
+    }
+
+    // ── 5. CUSTOM / GENERAL OPENAI-COMPATIBLE VALIDATION ──
+    if (provider === "custom") {
+      const baseUrl = (
+        customEndpoint?.trim() || "https://openrouter.ai/api/v1"
+      ).replace(/\/+$/, "");
+      try {
+        const res = await fetch(`${baseUrl}/models`, {
+          headers: {
+            Authorization: `Bearer ${key}`,
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const firstModel =
+            model?.trim() || data?.data?.[0]?.id || "custom-model";
+          return NextResponse.json({
+            valid: true,
+            model: firstModel,
+            customName: customName?.trim() || "Custom",
+          });
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        const errMsg =
+          errData.error?.message ||
+          (res.status === 401 || res.status === 403
+            ? "Invalid API key for this custom provider."
+            : `Custom provider error (HTTP ${res.status}): ${res.statusText}`);
+        return NextResponse.json({ valid: false, error: errMsg });
+      } catch (err: any) {
+        return NextResponse.json({
+          valid: false,
+          error: `Failed to reach ${baseUrl}: ${err.message}`,
         });
       }
     }

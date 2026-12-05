@@ -8,10 +8,12 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  BookOpenCheck,
   Clock3,
   FileCheck2,
   FileText,
   Flame,
+  LayoutDashboard,
   RotateCcw,
   Sparkles,
   Target,
@@ -268,7 +270,7 @@ export function DashboardView({
           {
             label: "Average accuracy",
             value: averageAccuracy === null ? "—" : `${averageAccuracy}%`,
-            sublabel: "Across objective mocks",
+            sublabel: `Mean accuracy (${officialMocks.length} official ${officialMocks.length === 1 ? "mock" : "mocks"})`,
             icon: BarChart3,
             iconClass: "text-emerald-600",
             iconBgClass: "bg-emerald-50 ring-emerald-100",
@@ -440,36 +442,73 @@ export function DashboardView({
 
       {analyticsMode === "objective" ? (
         <>
-          {/* Clean Workspace Tabs to prevent vertical congestion */}
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div
-              role="tablist"
-              aria-label="Dashboard sections"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-semibold"
-            >
-              {(
-                [
-                  { id: "overview", label: "Overview" },
-                  { id: "daily-prep", label: "Daily Prep & Recall" },
-                  { id: "diagnostics", label: "Analytics & Insights" },
-                ] as const
-              ).map((tab) => (
+          {/* Clear Section Navigation Cards */}
+          <div
+            role="tablist"
+            aria-label="Dashboard sections"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+          >
+            {(
+              [
+                {
+                  id: "overview",
+                  label: "Overview",
+                  desc: "Readiness breakdown, trends & history",
+                  icon: LayoutDashboard,
+                },
+                {
+                  id: "daily-prep",
+                  label: "Daily Prep & Recall",
+                  desc: "Reading log, CA quiz & wrong-answer SRS",
+                  icon: BookOpenCheck,
+                },
+                {
+                  id: "diagnostics",
+                  label: "Analytics & Insights",
+                  desc: "Diagnostics, strike calendar & pacing",
+                  icon: BarChart3,
+                },
+              ] as const
+            ).map((tab) => {
+              const TabIcon = tab.icon;
+              const isActive = dashboardSection === tab.id;
+              return (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
-                  aria-selected={dashboardSection === tab.id}
+                  aria-selected={isActive}
                   onClick={() => setDashboardSection(tab.id)}
-                  className={`cursor-pointer rounded-lg px-3 py-1.5 transition-all ${
-                    dashboardSection === tab.id
-                      ? "bg-white text-indigo-700 shadow-xs font-bold"
-                      : "text-slate-600 hover:text-slate-900"
+                  className={`cursor-pointer flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
+                    isActive
+                      ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/15 shadow-2xs"
+                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
                   }`}
                 >
-                  {tab.label}
+                  <span
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
+                      isActive
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    <TabIcon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <span
+                      className={`block text-xs sm:text-sm font-bold ${
+                        isActive ? "text-indigo-900" : "text-slate-900"
+                      }`}
+                    >
+                      {tab.label}
+                    </span>
+                    <span className="block text-[11px] text-slate-500 truncate">
+                      {tab.desc}
+                    </span>
+                  </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
 
           {dashboardSection === "overview" && (

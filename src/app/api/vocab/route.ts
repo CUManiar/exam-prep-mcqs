@@ -489,6 +489,19 @@ async function executePrompt(
         temperature,
       );
     }
+    if (provider === "custom") {
+      const baseUrl = (
+        providerConfig?.customEndpoint?.trim() || "https://openrouter.ai/api/v1"
+      ).replace(/\/+$/, "");
+      const candidates = [providerConfig?.model?.trim() || "gpt-4o-mini"];
+      return await callOpenAICompatibleWithFallback(
+        baseUrl,
+        userApiKey,
+        candidates,
+        prompt,
+        temperature,
+      );
+    }
   }
 
   // 2. Server-side Google/Gemini Key
@@ -587,7 +600,7 @@ Respond ONLY with a JSON object in this exact format:
   "word": "${word.trim()}",
   "partOfSpeech": "noun | verb | adjective | adverb",
   "phonetic": "Clear syllable pronunciation guide, e.g. 'hi-JEM-uh-nee' or 'uh-FEM-er-ul'",
-  "meaning": "One crisp, intuitive, plain-language sentence explaining what the word means.",
+  "meaning": "Start with a 2-5 word simple everyday meaning, then a dash and a plain, relatable explanation as if explaining to a friend (e.g. 'Bubbly energy or fizz — like a freshly opened soda fizzing up, or a person or room buzzing with lively excitement.').",
   "memoryHook": "A vivid, concrete visual scene, wordplay, or sound-alike story that locks the meaning in memory.",
   "rootBreakdown": "Concise etymology or word parts, e.g. 'Greek ephēmeros (epi = on + hēmera = day → lasting only a day)'",
   "example": "A natural, authentic sentence demonstrating how the word is actually used in a high-scoring editorial or GS essay.",
@@ -745,6 +758,74 @@ Respond ONLY with a JSON object in this exact format:
   "isNatural": true,
   "feedback": "Great usage! You used it accurately to convey...",
   "improvedSentence": "A refined version of their sentence with enhanced vocabulary or phrasing."
+}`;
+
+      const raw = await executePrompt(prompt, providerConfig);
+      const parsed = parseJsonFromText(raw);
+      return NextResponse.json({ success: true, data: parsed });
+    }
+
+    // 4. ACTION: EVALUATE MASTERY CHECK (Cross-check meaning, example sentences, synonyms, antonyms)
+    if (action === "evaluate_mastery_check") {
+      const {
+        meaningAnswer = "",
+        exampleSentence = "",
+        exampleSentences = [],
+        synonymAntonymAnswer = "",
+        synonymsAnswer = "",
+        antonymsAnswer = "",
+        cardMeaning = "",
+      } = body;
+
+      const sentencesList = Array.isArray(exampleSentences)
+        ? exampleSentences.map((s: any) => String(s).trim()).filter(Boolean)
+        : [];
+      const formattedSentences =
+        sentencesList.length > 0
+          ? sentencesList
+              .map((s: string, i: number) => `${i + 1}. ${s}`)
+              .join("\n")
+          : String(exampleSentence).trim();
+
+      const synStr = String(synonymsAnswer).trim();
+      const antStr = String(antonymsAnswer).trim();
+      const formattedSynAnt =
+        synStr || antStr
+          ? `Synonyms: ${synStr || "None"} | Antonyms: ${antStr || "None"}`
+          : String(synonymAntonymAnswer).trim();
+
+      if (
+        !word ||
+        (!String(meaningAnswer).trim() &&
+          !formattedSentences &&
+          !formattedSynAnt)
+      ) {
+        return NextResponse.json(
+          { error: "Please fill in your responses before submitting." },
+          { status: 400 },
+        );
+      }
+
+      const prompt = `Evaluate whether a student has truly mastered the vocabulary word "${word.trim()}"${cardMeaning ? ` (Reference meaning: ${String(cardMeaning).trim()})` : ""}.
+
+Student's responses:
+1. Meaning in own words: "${String(meaningAnswer).trim()}"
+2. Original example sentences:
+${formattedSentences}
+3. Synonyms & Antonyms: "${formattedSynAnt}"
+
+Assess strictly but fairly:
+- Did they state the core meaning accurately?
+- Did they use the word naturally and contextually across their example sentences?
+- Did they provide valid synonyms and antonyms?
+Set "passed": true ONLY if all parts demonstrate genuine understanding (scorePct >= 70).
+
+Respond ONLY with a JSON object in this exact format:
+{
+  "passed": true,
+  "scorePct": 85,
+  "feedback": "Concise 2-3 sentence evaluation covering meaning, sentence usage, synonyms, and antonyms.",
+  "corrections": "Optional tip if anything was imprecise or missing."
 }`;
 
       const raw = await executePrompt(prompt, providerConfig);
