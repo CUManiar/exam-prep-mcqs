@@ -239,7 +239,7 @@ export function ProfileSettingsModal({
                 role="tab"
                 aria-selected={activeTab === "ai"}
                 onClick={() => setActiveTab("ai")}
-                className={`relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                className={`order-first sm:order-none relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === "ai"
                     ? "bg-white text-slate-900 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"

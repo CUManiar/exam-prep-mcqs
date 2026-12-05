@@ -20,10 +20,15 @@ import {
   loadStudyLogs,
   matchReadingToSyllabus,
   ReadingLogEntry,
+  saveReadingLogs,
   toggleReadingPinToMistakes,
   toggleReadingRecalled,
   toLocalDateKey,
 } from "../../lib/studyTracker";
+import {
+  fetchUserReadingLogsFromSupabase,
+  upsertUserReadingLogToSupabase,
+} from "../../lib/supabase";
 import { useApp } from "../../context/AppContext";
 
 interface StudyHoursWidgetProps {
@@ -38,7 +43,25 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   const [pinToMistakes, setPinToMistakes] = useState<boolean>(false);
 
   useEffect(() => {
-    setReadingLogs(loadReadingLogs(currentUser?.id));
+    const local = loadReadingLogs(currentUser?.id);
+    setReadingLogs(local);
+    if (!currentUser?.id) return;
+    let cancelled = false;
+    fetchUserReadingLogsFromSupabase(currentUser.id).then((remote) => {
+      if (cancelled || remote.length === 0) return;
+      const mergedMap = new Map<string, ReadingLogEntry>();
+      for (const item of [...remote, ...local]) {
+        if (!mergedMap.has(item.id)) mergedMap.set(item.id, item);
+      }
+      const merged = Array.from(mergedMap.values()).sort((a, b) =>
+        a.createdAt < b.createdAt ? 1 : -1,
+      );
+      saveReadingLogs(merged, currentUser.id);
+      setReadingLogs(merged);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [currentUser?.id]);
 
   const stats = useMemo(
@@ -75,6 +98,9 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
       currentUser?.id,
     );
     setReadingLogs(updated);
+    if (currentUser?.id && updated[0]) {
+      void upsertUserReadingLogToSupabase(currentUser.id, updated[0]);
+    }
     setWhatRead("");
     setRecallNote("");
     setPinToMistakes(false);

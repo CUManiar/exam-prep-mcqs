@@ -142,11 +142,99 @@ export function addVocabCard(
   return { card: newCard, ok: true };
 }
 
+export interface VocabMasteryEligibility {
+  eligible: boolean;
+  daysElapsed: number;
+  daysRemaining: number;
+  needsPractice: boolean;
+  reason?: string;
+}
+
+/**
+ * A word cannot be marked mastered until the 7th day after addition
+ * AND it has been cross-checked via at least 1 recall/practice review.
+ */
+export function getVocabMasteryEligibility(
+  card: VocabCard,
+  now = new Date(),
+): VocabMasteryEligibility {
+  const baseDate = card.createdAt || card.dateAdded;
+  const createdMs = baseDate ? new Date(baseDate).getTime() : now.getTime();
+  const daysElapsed = Number.isNaN(createdMs)
+    ? 0
+    : Math.max(0, Math.floor((now.getTime() - createdMs) / 86_400_000));
+  const daysRemaining = Math.max(0, 7 - daysElapsed);
+  const needsPractice = (card.srs?.reps ?? 0) < 1;
+
+  if (daysRemaining > 0) {
+    return {
+      eligible: false,
+      daysElapsed,
+      daysRemaining,
+      needsPractice,
+      reason: `Unlocks in ${daysRemaining}d (day 7 after addition)`,
+    };
+  }
+  if (needsPractice) {
+    return {
+      eligible: false,
+      daysElapsed,
+      daysRemaining: 0,
+      needsPractice: true,
+      reason: "Cross-check recall in Practice before marking mastered",
+    };
+  }
+  return {
+    eligible: true,
+    daysElapsed,
+    daysRemaining: 0,
+    needsPractice: false,
+  };
+}
+
 export function toggleVocabMastery(id: string, userId?: string): VocabCard[] {
   const cards = getStoredVocabCards(userId);
+  const target = cards.find((c) => c.id === id);
+  if (target && !target.mastered) {
+    const check = getVocabMasteryEligibility(target);
+    if (!check.eligible) {
+      return cards;
+    }
+  }
   const updated = cards.map((c) =>
     c.id === id ? { ...c, mastered: !c.mastered } : c,
   );
+  saveStoredVocabCards(updated, userId);
+  return updated;
+}
+
+/** Called after passing the AI mastery cross-check (on/after day 7). */
+export function markVocabMasteredVerified(
+  id: string,
+  userId?: string,
+): VocabCard[] {
+  const cards = getStoredVocabCards(userId);
+  const updated = cards.map((c) => {
+    if (c.id !== id) return c;
+    const check = getVocabMasteryEligibility(c);
+    if (check.daysRemaining > 0) return c;
+    const existingSrs = c.srs || {
+      intervalDays: 7,
+      easeFactor: 2.5,
+      reps: 1,
+      lapses: 0,
+      nextReviewDate: getTodayString(),
+    };
+    return {
+      ...c,
+      mastered: true,
+      srs: {
+        ...existingSrs,
+        reps: Math.max(1, existingSrs.reps),
+        lastReviewedAt: new Date().toISOString(),
+      },
+    };
+  });
   saveStoredVocabCards(updated, userId);
   return updated;
 }

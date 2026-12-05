@@ -9,13 +9,20 @@ import {
   Clock,
   Play,
   RotateCcw,
+  Shuffle,
 } from "lucide-react";
 import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import {
   getSrsQueue,
+  loadSrsStates,
   recordSrsGrade,
+  saveSrsStates,
   SrsQuality,
 } from "../../lib/spacedRepetition";
+import {
+  fetchUserSrsCardsFromSupabase,
+  upsertUserSrsCardToSupabase,
+} from "../../lib/supabase";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
 import { useApp } from "../../context/AppContext";
 import { HtmlExplanation } from "../HtmlExplanation";
@@ -24,6 +31,15 @@ interface SpacedRepetitionWidgetProps {
   attempts: Attempt[];
   papers: QuestionPaper[];
   onStartExam: (paper: QuestionPaper, mode: "practice" | "mock") => void;
+}
+
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 export function SpacedRepetitionWidget({
@@ -37,25 +53,44 @@ export function SpacedRepetitionWidget({
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    if (!currentUser?.id) return;
+    let cancelled = false;
+    fetchUserSrsCardsFromSupabase(currentUser.id).then((remote) => {
+      if (cancelled || Object.keys(remote).length === 0) return;
+      const local = loadSrsStates(currentUser.id);
+      saveSrsStates({ ...local, ...remote }, currentUser.id);
+      setRefreshTick((t) => t + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<string | null>(null);
   const [isRevealed, setIsRevealed] = useState(false);
 
-  const { due, upcomingCount } = useMemo(
-    () =>
-      mounted
-        ? getSrsQueue(attempts, papers, currentUser?.id)
-        : { due: [], upcomingCount: 0 },
+  const { due, upcomingCount } = useMemo(() => {
+    if (!mounted) return { due: [], upcomingCount: 0 };
+    const res = getSrsQueue(attempts, papers, currentUser?.id);
+    return {
+      due: shuffleArray(res.due),
+      upcomingCount: res.upcomingCount,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [attempts, papers, currentUser?.id, refreshTick, mounted],
-  );
+  }, [attempts, papers, currentUser?.id, refreshTick, mounted]);
 
   const currentItem = due[activeIndex] || due[0] || null;
 
   const handleGrade = (quality: SrsQuality) => {
     if (!currentItem) return;
-    recordSrsGrade(currentItem.key, quality, currentUser?.id);
+    const updatedState = recordSrsGrade(
+      currentItem.key,
+      quality,
+      currentUser?.id,
+    );
+    if (currentUser?.id) {
+      void upsertUserSrsCardToSupabase(currentUser.id, updatedState);
+    }
     setSelectedOpt(null);
     setIsRevealed(false);
     setActiveIndex(0);
@@ -64,7 +99,7 @@ export function SpacedRepetitionWidget({
 
   const handleLaunchDueQuiz = () => {
     if (due.length === 0) return;
-    const batch = due.slice(0, 25);
+    const batch = shuffleArray(due).slice(0, 25);
     const paperId = `retest-srs-${Date.now()}`;
     const answerKey: Record<number, string> = {};
     const explanations: Record<number, string> = {};
@@ -171,19 +206,35 @@ export function SpacedRepetitionWidget({
                 Card {activeIndex + 1} of {due.length}
               </span>
               {due.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedOpt(null);
-                    setIsRevealed(false);
-                    setActiveIndex((idx) => (idx + 1) % due.length);
-                  }}
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  title="Next card"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedOpt(null);
+                      setIsRevealed(false);
+                      setActiveIndex((idx) => (idx + 1) % due.length);
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    title="Next card"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedOpt(null);
+                      setIsRevealed(false);
+                      setActiveIndex(0);
+                      setRefreshTick((t) => t + 1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    title="Shuffle due cards"
+                  >
+                    <Shuffle className="h-3 w-3" />
+                    <span>Shuffle</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

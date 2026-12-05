@@ -5,11 +5,14 @@ import { VocabCard } from "../../lib/vocabTypes";
 import {
   getMemoryStrength,
   getTodayString,
+  getVocabMasteryEligibility,
   isCardDue,
+  markVocabMasteredVerified,
 } from "../../lib/vocabStorage";
 import { speakVocabWord } from "../../lib/vocabSpeech";
 import { getRevisionConfig } from "../../lib/revisionAi";
 import { VocabInfographicModal } from "./VocabInfographicModal";
+import { VocabMasteryCheckModal } from "./VocabMasteryCheckModal";
 import {
   CheckCircle2,
   Trash2,
@@ -47,6 +50,7 @@ export function VocabFlashcard({
 }: VocabFlashcardProps) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [showInfographic, setShowInfographic] = useState(false);
+  const [showMasteryModal, setShowMasteryModal] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [copiedPhrase, setCopiedPhrase] = useState(false);
 
@@ -359,17 +363,53 @@ export function VocabFlashcard({
 
             <footer className="px-4 py-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => onToggleMastery(card.id)}
-                  className={`min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer ${
-                    card.mastered
-                      ? "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
-                      : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                  }`}
-                >
-                  {card.mastered ? "Mark Learning" : "Mark Mastered"}
-                </button>
+                {(() => {
+                  const masteryCheck = getVocabMasteryEligibility(card);
+                  if (card.mastered) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onToggleMastery(card.id)}
+                        className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                      >
+                        Mark Learning
+                      </button>
+                    );
+                  }
+                  if (masteryCheck.daysRemaining > 0) {
+                    return (
+                      <button
+                        type="button"
+                        disabled
+                        title={masteryCheck.reason}
+                        className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800/60 dark:text-slate-500 dark:border-slate-800 cursor-not-allowed"
+                      >
+                        Master in {masteryCheck.daysRemaining}d
+                      </button>
+                    );
+                  }
+                  if (masteryCheck.needsPractice) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setShowMasteryModal(true)}
+                        title={masteryCheck.reason}
+                        className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                      >
+                        Cross-check to Master
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onToggleMastery(card.id)}
+                      className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                    >
+                      Mark Mastered
+                    </button>
+                  );
+                })()}
 
                 {onPractice && (
                   <button
@@ -402,10 +442,22 @@ export function VocabFlashcard({
         isOpen={showInfographic}
         onClose={() => setShowInfographic(false)}
         onToggleMastery={onToggleMastery}
+        onVerifiedMastery={(id) => onUpdateCard?.(id, { mastered: true })}
         onStartPractice={onPractice}
         onEnrichCard={onUpdateCard ? handleEnrichCard : undefined}
         enriching={enriching}
       />
+
+      {showMasteryModal && (
+        <VocabMasteryCheckModal
+          card={card}
+          onClose={() => setShowMasteryModal(false)}
+          onPassed={() => {
+            markVocabMasteredVerified(card.id);
+            onUpdateCard?.(card.id, { mastered: true });
+          }}
+        />
+      )}
     </>
   );
 }

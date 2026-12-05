@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { VocabCard } from "../../lib/vocabTypes";
+import {
+  getVocabMasteryEligibility,
+  markVocabMasteredVerified,
+} from "../../lib/vocabStorage";
+import { VocabMasteryCheckModal } from "./VocabMasteryCheckModal";
 import { getMemoryStrength } from "../../lib/vocabStorage";
 import { speakVocabWord } from "../../lib/vocabSpeech";
 import {
@@ -25,6 +30,7 @@ interface VocabInfographicModalProps {
   isOpen: boolean;
   onClose: () => void;
   onToggleMastery: (id: string) => void;
+  onVerifiedMastery?: (id: string) => void;
   onStartPractice?: (word: string) => void;
   onEnrichCard?: () => void;
   enriching?: boolean;
@@ -35,6 +41,7 @@ export function VocabInfographicModal({
   isOpen,
   onClose,
   onToggleMastery,
+  onVerifiedMastery,
   onStartPractice,
   onEnrichCard,
   enriching = false,
@@ -42,6 +49,7 @@ export function VocabInfographicModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const [copiedCol, setCopiedCol] = useState<string | null>(null);
+  const [showMasteryModal, setShowMasteryModal] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -320,17 +328,53 @@ export function VocabInfographicModal({
         {/* Action Buttons */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => onToggleMastery(card.id)}
-              className={`flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                card.mastered
-                  ? "bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200"
-                  : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs"
-              }`}
-            >
-              {card.mastered ? "Mark Learning" : "Mark Mastered ✓"}
-            </button>
+            {(() => {
+              const masteryCheck = getVocabMasteryEligibility(card);
+              if (card.mastered) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onToggleMastery(card.id)}
+                    className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    Mark Learning
+                  </button>
+                );
+              }
+              if (masteryCheck.daysRemaining > 0) {
+                return (
+                  <button
+                    type="button"
+                    disabled
+                    title={masteryCheck.reason}
+                    className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800/60 dark:text-slate-500 dark:border-slate-800 cursor-not-allowed"
+                  >
+                    Master in {masteryCheck.daysRemaining}d
+                  </button>
+                );
+              }
+              if (masteryCheck.needsPractice) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setShowMasteryModal(true)}
+                    title={masteryCheck.reason}
+                    className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-amber-500 text-white hover:bg-amber-600 shadow-xs"
+                  >
+                    Cross-check to Master
+                  </button>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => onToggleMastery(card.id)}
+                  className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs"
+                >
+                  Mark Mastered ✓
+                </button>
+              );
+            })()}
 
             <button
               type="button"
@@ -356,6 +400,17 @@ export function VocabInfographicModal({
           )}
         </div>
       </div>
+
+      {showMasteryModal && (
+        <VocabMasteryCheckModal
+          card={card}
+          onClose={() => setShowMasteryModal(false)}
+          onPassed={() => {
+            markVocabMasteredVerified(card.id);
+            onVerifiedMastery?.(card.id);
+          }}
+        />
+      )}
     </dialog>
   );
 }
