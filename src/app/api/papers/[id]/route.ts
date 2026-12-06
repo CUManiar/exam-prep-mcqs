@@ -19,6 +19,28 @@ import {
   unauthorizedResponse,
 } from "@/lib/apiSecurity";
 
+async function getPaperRouteSupabaseClient(req: NextRequest) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl) return null;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const authHeader = req.headers.get("authorization") || "";
+  const { createClient } = await import("@supabase/supabase-js");
+
+  if (serviceKey) {
+    return createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+  }
+  if (anonKey && authHeader) {
+    return createClient(supabaseUrl, anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: authHeader } },
+    });
+  }
+  return null;
+}
+
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -42,11 +64,65 @@ export async function DELETE(
       "papers.json",
       {},
     );
+    const supabase = await getPaperRouteSupabaseClient(req);
+    let dbPaper: Record<string, any> | null = null;
+    if (supabase) {
+      const dbQuery = supabase
+        .from("custom_papers")
+        .select("id, user_id, qp_url, ak_url, exs_url")
+        .or(`id.eq.${id},id.eq.${cleanId},id.ilike.${cleanId}`);
+      if (!isAdmin) {
+        dbQuery.eq("user_id", user.id);
+      }
+      const { data: dbRows } = await dbQuery.limit(1);
+      if (dbRows && dbRows.length > 0) {
+        dbPaper = {
+          id: dbRows[0].id,
+          userId: dbRows[0].user_id,
+          qpUrl: dbRows[0].qp_url,
+          akUrl: dbRows[0].ak_url,
+          exsUrl: dbRows[0].exs_url,
+        };
+      }
+    }
+
     const targetPaper =
       customMeta[cleanId] ||
       customMeta[id] ||
+      dbPaper ||
       (await getOwnedCustomPaperFromSupabase(cleanId, user.id));
-    if (!isAdmin && (!targetPaper?.userId || targetPaper.userId !== user.id)) {
+    if (!targetPaper) {
+      // If running locally in PROD mode without local metadata, forward to PROD to verify & delete
+      if (isProdEnv() && !process.env.VERCEL && !getBlobToken()) {
+        try {
+          const prodRes = await fetch(
+            `${getProdApiUrl()}/api/papers/${cleanId}`,
+            {
+              method: "DELETE",
+              redirect: "follow",
+              headers: {
+                Authorization: req.headers.get("authorization") || "",
+              },
+            },
+          );
+          if (prodRes.ok) {
+            return NextResponse.json({
+              ok: true,
+              deletedId: cleanId,
+              hardDeleted: true,
+            });
+          }
+        } catch (err) {
+          console.warn("Failed forwarding paper DELETE to PROD:", err);
+        }
+      }
+      return NextResponse.json(
+        { ok: false, error: "Question paper not found." },
+        { status: 404 },
+      );
+    }
+
+    if (!isAdmin && (!targetPaper.userId || targetPaper.userId !== user.id)) {
       return NextResponse.json(
         {
           ok: false,
@@ -71,22 +147,17 @@ export async function DELETE(
     }
 
     // 1. HARD DELETE from Supabase custom_papers table and Supabase storage bucket
-    if (
-      process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-    ) {
+    if (supabase) {
       try {
-        const { createClient } = await import("@supabase/supabase-js");
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL,
-          process.env.SUPABASE_SERVICE_ROLE_KEY,
-        );
-
         // Find all matching rows in custom_papers table
-        const { data: rows } = await supabase
+        const selectQuery = supabase
           .from("custom_papers")
           .select("*")
           .or(`id.eq.${id},id.eq.${cleanId},id.ilike.${cleanId}`);
+        if (!isAdmin) {
+          selectQuery.eq("user_id", user.id);
+        }
+        const { data: rows } = await selectQuery;
 
         if (rows && rows.length > 0) {
           for (const row of rows) {
@@ -109,10 +180,14 @@ export async function DELETE(
           }
 
           // Permanently delete the database record
-          await supabase
+          const deleteQuery = supabase
             .from("custom_papers")
             .delete()
             .or(`id.eq.${id},id.eq.${cleanId},id.ilike.${cleanId}`);
+          if (!isAdmin) {
+            deleteQuery.eq("user_id", user.id);
+          }
+          await deleteQuery;
         }
       } catch (sbErr) {
         console.warn("Supabase paper deletion error:", sbErr);

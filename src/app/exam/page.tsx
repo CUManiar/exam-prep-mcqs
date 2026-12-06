@@ -14,6 +14,8 @@ import {
   parseQuestionnaireMarkdown,
   parseMarkdownHeader,
 } from "../../lib/markdownPaperParser";
+import { fetchCustomPaperByIdFromSupabase } from "../../lib/supabase";
+import { QuestionPaper } from "../../lib/types";
 import { Lock } from "lucide-react";
 
 function ExamSessionLoadingBuffer({
@@ -88,9 +90,13 @@ function ExamSessionContent() {
     isPro,
     openProUpgradeModal,
     notifyExamReady,
+    currentUser,
   } = useApp();
 
   const [mounted, setMounted] = useState<boolean>(false);
+  const [hydratedPaper, setHydratedPaper] = useState<QuestionPaper | null>(
+    null,
+  );
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -104,8 +110,32 @@ function ExamSessionContent() {
     effectiveActiveDraft?.mode ||
     "mock";
 
+  useEffect(() => {
+    if (!paperId || !currentUser?.id) return;
+    const base = papers.find((p) => p.id === paperId);
+    const needsFull =
+      base?.isCustom &&
+      !base.markdownContent &&
+      (!base.parsedQuestions || base.parsedQuestions.length === 0);
+    if (!base || needsFull) {
+      if (hydratedPaper?.id === paperId) return;
+      let cancelled = false;
+      fetchCustomPaperByIdFromSupabase(paperId, currentUser.id).then((full) => {
+        if (!cancelled && full) {
+          setHydratedPaper(full);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [paperId, currentUser?.id, papers, hydratedPaper?.id]);
+
   const paper = useMemo(() => {
-    let resolved = papers.find((p) => p.id === paperId);
+    let resolved =
+      (hydratedPaper && hydratedPaper.id === paperId
+        ? hydratedPaper
+        : undefined) || papers.find((p) => p.id === paperId);
     if (!resolved && paperId && mounted) {
       resolved =
         getEphemeralPracticePaper(paperId) ??

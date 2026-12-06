@@ -26,6 +26,28 @@ export async function fetchUserAttemptsFromSupabase(
   }
 }
 
+export async function fetchUserAttemptByIdFromSupabase(
+  attemptId: string,
+  userId: string,
+): Promise<Attempt | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("attempts")
+      .select("payload")
+      .eq("id", attemptId)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data.payload as Attempt;
+  } catch (err) {
+    console.error("[supabase] fetchUserAttemptByIdFromSupabase failed:", err);
+    return null;
+  }
+}
+
 export async function saveUserAttemptToSupabase(
   attempt: Attempt,
   userId: string,

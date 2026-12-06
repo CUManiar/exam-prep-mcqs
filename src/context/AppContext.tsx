@@ -406,7 +406,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 }),
                 fetchUserDraftFromSupabase(user.id),
                 getAllPapers(Boolean(options?.forceLoading), user.id),
-                fetchUserCustomPapersFromSupabase(user.id),
+                fetchUserCustomPapersFromSupabase(user.id, {
+                  includeContent: false,
+                }),
                 getUserProfile(user.id),
               ]);
               const deletedIds = getDeletedAttemptIds(user.id);
@@ -499,11 +501,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               );
               const localMarkdownToSync = localCustom.filter((localPaper) => {
                 if (!localPaper.markdownContent) return false;
-                const remotePaper = remoteCustomById.get(localPaper.id);
-                return (
-                  !remotePaper?.markdownContent ||
-                  !remotePaper.parsedQuestions?.length
-                );
+                return !remoteCustomById.has(localPaper.id);
               });
               if (localMarkdownToSync.length > 0) {
                 void Promise.all(
@@ -595,6 +593,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ...mergedUserCustom,
                 ...loadedPapers.filter(
                   (p) =>
+                    !deletedPaperIds.has(p.id) &&
                     !mergedUserCustom.some((cp) => cp.id === p.id) &&
                     (!isUserUploadedPaper(p) || p.userId === user.id),
                 ),
@@ -1091,8 +1090,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             clearPapersCache();
           } catch (err) {
             console.error("Failed to hard delete paper:", err);
-          } finally {
-            await loadAllData();
           }
         },
       });
