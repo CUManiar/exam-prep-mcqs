@@ -233,7 +233,14 @@ export async function deleteUserCustomPaperFromSupabase(
       .delete()
       .eq("id", paperId)
       .eq("user_id", userId);
-    return !error;
+    if (error) {
+      console.error(
+        "[supabase] deleteUserCustomPaperFromSupabase error:",
+        error,
+      );
+      return false;
+    }
+    return true;
   } catch (err) {
     console.warn("Failed deleting user custom paper from Supabase:", err);
     return false;
