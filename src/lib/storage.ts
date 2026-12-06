@@ -251,15 +251,31 @@ export async function loadAttemptsFromServer(): Promise<Attempt[]> {
   return getAttempts();
 }
 
+function tryWriteAttemptsCache(mockAttempts: Attempt[]): void {
+  const candidates = [
+    mockAttempts,
+    mockAttempts.slice(0, 10),
+    mockAttempts.slice(0, 5),
+    mockAttempts.slice(0, 1),
+  ];
+  for (const slice of candidates) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(slice));
+      return;
+    } catch {
+      // Quota exceeded; try a smaller recent slice
+    }
+  }
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ATTEMPTS);
+  } catch {}
+}
+
 // Batch-mirror authenticated attempts to localStorage without firing server writes
 export function saveAttemptsBatch(attempts: Attempt[]): void {
   if (typeof window === "undefined") return;
-  try {
-    const mockAttempts = attempts.filter((a) => a.mode === "mock");
-    localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(mockAttempts));
-  } catch (err) {
-    console.error("Failed to batch save attempts:", err);
-  }
+  const mockAttempts = attempts.filter((a) => a.mode === "mock");
+  tryWriteAttemptsCache(mockAttempts);
 }
 
 // Persist attempt: writes to server immediately ("Write is done, is done") + mirrors to localStorage
@@ -278,7 +294,7 @@ export function saveAttempt(attempt: Attempt): void {
     } else {
       list.unshift(attempt);
     }
-    localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+    tryWriteAttemptsCache(list);
 
     // Server-side permanent write
     getAuthHeaders()
@@ -307,7 +323,7 @@ export function updateAttempt(
     if (idx >= 0) {
       const updated = updater(list[idx]);
       list[idx] = updated;
-      localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+      tryWriteAttemptsCache(list);
 
       // Server-side update
       getAuthHeaders()
@@ -337,7 +353,7 @@ export function deleteAttempt(attemptId: string, userId?: string | null): void {
   try {
     recordDeletedAttemptId(attemptId, userId);
     const list = getAttempts().filter((a) => a.id !== attemptId);
-    localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+    tryWriteAttemptsCache(list);
 
     const guestReview = getGuestReviewAttempt();
     if (guestReview?.id === attemptId) {

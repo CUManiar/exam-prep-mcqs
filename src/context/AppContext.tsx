@@ -414,7 +414,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 (a) => !deletedIds.has(a.id),
               );
               setAttempts(filteredAttempts);
-              saveAttemptsBatch(filteredAttempts);
+              // Supabase is the source of truth for authenticated users; clear stale local attempts cache
+              try {
+                localStorage.removeItem("exam_prep_attempts_v2");
+              } catch {}
               // Retry cloud deletion for any tombstoned attempts still present on server
               userAttempts
                 .filter((a) => deletedIds.has(a.id))
@@ -549,16 +552,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         ...match,
                         ...ucp,
                         parsedQuestions:
-                          match.parsedQuestions &&
-                          match.parsedQuestions.length > 0
-                            ? match.parsedQuestions
-                            : ucp.parsedQuestions,
+                          ucp.parsedQuestions && ucp.parsedQuestions.length > 0
+                            ? ucp.parsedQuestions
+                            : match.parsedQuestions,
                         markdownContent:
-                          match.markdownContent || ucp.markdownContent,
+                          ucp.markdownContent || match.markdownContent,
                         instructions:
-                          match.instructions && match.instructions.length > 0
-                            ? match.instructions
-                            : ucp.instructions,
+                          ucp.instructions && ucp.instructions.length > 0
+                            ? ucp.instructions
+                            : match.instructions,
                         answerKey: resolvedAnswerKey,
                         explanations: resolvedExplanations,
                         correctMarks: resolvedCorrectMarks,
@@ -569,8 +571,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   return mergedPaper;
                 });
 
-              // Keep local storage synchronized with fresh server data in a single batch write
-              saveCustomPapersBatch(mergedUserCustom, user.id);
+              // Once all local markdown papers are in Supabase, clear stale localStorage custom papers cache
+              if (
+                activeUserCustomPapers.length > 0 &&
+                localMarkdownToSync.length === 0
+              ) {
+                try {
+                  localStorage.removeItem(
+                    `exam_prep_custom_papers_v2_${user.id}`,
+                  );
+                } catch {}
+              }
 
               // Also add any local custom papers not yet returned by Supabase
               for (const lc of localCustom) {
@@ -900,7 +911,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (currentUser && !isAiGeneratedSessionOnly) {
       void saveUserAttemptToSupabase(updated, currentUser.id).then((ok) => {
         if (!ok) {
-          console.warn("Failed to sync updated attempt to Supabase:", updated.id);
+          console.warn(
+            "Failed to sync updated attempt to Supabase:",
+            updated.id,
+          );
         }
       });
     }

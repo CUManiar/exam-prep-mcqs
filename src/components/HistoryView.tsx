@@ -911,8 +911,7 @@ export function HistoryView({
                   group.attempts.find((a) => a.id === activeAttemptId) ||
                   group.latestAttempt;
                 const totalPaperAttempts = group.attempts.length;
-                const matchedPaper =
-                  group.paper || paperMap.get(group.paperId);
+                const matchedPaper = group.paper || paperMap.get(group.paperId);
                 const paperDeleted =
                   !matchedPaper && !hiddenPaperIds.includes(group.paperId);
 

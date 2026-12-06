@@ -51,11 +51,7 @@ export function AttemptReviewView({
   onSwitchAttempt,
 }: AttemptReviewViewProps) {
   const router = useRouter();
-  const {
-    handleStartExam,
-    attempts: allAttempts = [],
-    loadAllData,
-  } = useApp();
+  const { handleStartExam, attempts: allAttempts = [], loadAllData } = useApp();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefreshReview = async () => {
