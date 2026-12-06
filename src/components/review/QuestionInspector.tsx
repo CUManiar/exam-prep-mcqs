@@ -805,7 +805,10 @@ export function QuestionInspector({
                       </span>
                     )}
                   </div>
-                  {question.evaluationComment}
+                  <HtmlExplanation
+                    text={question.evaluationComment}
+                    className="text-xs text-slate-900 leading-relaxed"
+                  />
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">

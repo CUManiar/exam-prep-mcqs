@@ -1060,11 +1060,27 @@ export function ExamSessionView({
         return;
       }
 
-      if (showShortcutsModal || showFinishConfirm || solutionModalOpen) {
+      if (
+        showShortcutsModal ||
+        showFinishConfirm ||
+        solutionModalOpen ||
+        (isSubjective && showSubjectiveIntroModal)
+      ) {
         return;
       }
 
-      if (currentQuestion === null) return;
+      if (currentQuestion === null) {
+        if (
+          (e.key === "Enter" || e.key === "Return") &&
+          !e.altKey &&
+          !e.shiftKey &&
+          !(target && target.closest("button, a, select"))
+        ) {
+          e.preventDefault();
+          navigateToQuestion(1);
+        }
+        return;
+      }
 
       // Focus on scratch book - s
       if (key === "S" && !e.altKey) {
@@ -1168,6 +1184,8 @@ export function ExamSessionView({
     showShortcutsModal,
     showFinishConfirm,
     solutionModalOpen,
+    isSubjective,
+    showSubjectiveIntroModal,
     isClozeQuestion,
     handleSelectOption,
     navigateToQuestion,
@@ -2290,10 +2308,13 @@ export function ExamSessionView({
                 <div className="flex items-center gap-3 pt-1">
                   <button
                     onClick={() => navigateToQuestion(1)}
-                    className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 transition-all flex items-center justify-center gap-2"
+                    className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Begin</span>
                     <ArrowRight className="h-4 w-4" />
+                    <kbd className="hidden sm:inline-block rounded bg-indigo-500/80 border border-indigo-400/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-50">
+                      Enter
+                    </kbd>
                   </button>
                 </div>
               </div>

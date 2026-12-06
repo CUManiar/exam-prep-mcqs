@@ -726,9 +726,10 @@ export function QuestionPalette({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                      {expandedQuestion.evaluationComment}
-                    </p>
+                    <HtmlExplanation
+                      text={expandedQuestion.evaluationComment}
+                      className="text-xs text-slate-800 leading-relaxed"
+                    />
                   </div>
                 )}
             </>

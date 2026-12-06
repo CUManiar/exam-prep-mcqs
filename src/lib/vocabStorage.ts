@@ -1,5 +1,8 @@
 import { ReviewRating, VocabCard, VocabSRS } from "./vocabTypes";
-import { saveUserVocabCardsToSupabase, getUserProfile } from "./supabase";
+import {
+  saveUserVocabCardsToSupabase,
+  fetchUserVocabCardsFromSupabase,
+} from "./supabase";
 
 const VOCAB_STORAGE_KEY = "exam_prep_vocab_cards_v1";
 
@@ -376,10 +379,7 @@ export async function syncVocabCardsWithSupabase(
   userId: string,
 ): Promise<VocabCard[]> {
   try {
-    const profile = await getUserProfile(userId);
-    const remoteCards = Array.isArray(profile?.vocab_cards)
-      ? profile.vocab_cards
-      : [];
+    const remoteCards = await fetchUserVocabCardsFromSupabase(userId);
 
     if (remoteCards.length > 0) {
       if (typeof window !== "undefined") {

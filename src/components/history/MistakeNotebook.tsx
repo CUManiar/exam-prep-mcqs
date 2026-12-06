@@ -292,7 +292,10 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
                   <strong className="text-sky-900 uppercase text-[10px] tracking-wider block mb-0.5">
                     Evaluator Feedback
                   </strong>
-                  {m.evaluationComment}
+                  <HtmlExplanation
+                    text={m.evaluationComment}
+                    className="text-xs text-slate-800 leading-relaxed"
+                  />
                 </div>
               )}
 
