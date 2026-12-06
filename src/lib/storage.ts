@@ -251,6 +251,33 @@ export async function loadAttemptsFromServer(): Promise<Attempt[]> {
   return getAttempts();
 }
 
+function tryWriteAttemptsCache(mockAttempts: Attempt[]): void {
+  const candidates = [
+    mockAttempts,
+    mockAttempts.slice(0, 10),
+    mockAttempts.slice(0, 5),
+    mockAttempts.slice(0, 1),
+  ];
+  for (const slice of candidates) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(slice));
+      return;
+    } catch {
+      // Quota exceeded; try a smaller recent slice
+    }
+  }
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ATTEMPTS);
+  } catch {}
+}
+
+// Batch-mirror authenticated attempts to localStorage without firing server writes
+export function saveAttemptsBatch(attempts: Attempt[]): void {
+  if (typeof window === "undefined") return;
+  const mockAttempts = attempts.filter((a) => a.mode === "mock");
+  tryWriteAttemptsCache(mockAttempts);
+}
+
 // Persist attempt: writes to server immediately ("Write is done, is done") + mirrors to localStorage
 export function saveAttempt(attempt: Attempt): void {
   if (typeof window === "undefined") return;
@@ -267,7 +294,7 @@ export function saveAttempt(attempt: Attempt): void {
     } else {
       list.unshift(attempt);
     }
-    localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+    tryWriteAttemptsCache(list);
 
     // Server-side permanent write
     getAuthHeaders()
@@ -296,7 +323,7 @@ export function updateAttempt(
     if (idx >= 0) {
       const updated = updater(list[idx]);
       list[idx] = updated;
-      localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+      tryWriteAttemptsCache(list);
 
       // Server-side update
       getAuthHeaders()
@@ -326,7 +353,7 @@ export function deleteAttempt(attemptId: string, userId?: string | null): void {
   try {
     recordDeletedAttemptId(attemptId, userId);
     const list = getAttempts().filter((a) => a.id !== attemptId);
-    localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(list));
+    tryWriteAttemptsCache(list);
 
     const guestReview = getGuestReviewAttempt();
     if (guestReview?.id === attemptId) {
@@ -407,6 +434,33 @@ export function getCustomPapers(userId?: string | null): QuestionPaper[] {
     });
   } catch {
     return [];
+  }
+}
+
+export function saveCustomPapersBatch(
+  papers: QuestionPaper[],
+  userId?: string | null,
+): void {
+  if (typeof window === "undefined" || papers.length === 0) return;
+  try {
+    const effective = userId !== undefined ? userId : activeStorageUserId;
+    const key = getCustomPapersStorageKey(effective);
+    const list = getCustomPapers(effective);
+    const byId = new Map(list.map((p) => [p.id, p]));
+    for (const paper of papers) {
+      byId.set(paper.id, paper);
+    }
+    const merged = Array.from(byId.values());
+    try {
+      localStorage.setItem(key, JSON.stringify(merged));
+    } catch {
+      const pruned = merged.filter(
+        (p, i) => i === 0 || !p.id.startsWith("retest-"),
+      );
+      localStorage.setItem(key, JSON.stringify(pruned));
+    }
+  } catch (err) {
+    console.error("Failed to batch save custom papers:", err);
   }
 }
 
@@ -718,86 +772,60 @@ export async function getAllPapers(
       }
     });
 
-    // Ensure ALL papers have their answer keys populated
-    await Promise.all(
-      papers.map(async (p) => {
-        // If already populated, check if we need to parse explanations if missing
-        if (p.answerKey && Object.keys(p.answerKey).length > 0) {
-          if (!p.explanations || Object.keys(p.explanations).length === 0) {
-            if (p.answerKeyText) {
-              const detailed = parseAnswerKeyDetailed(p.answerKeyText);
-              if (Object.keys(detailed.explanations).length > 0) {
-                p.explanations = detailed.explanations;
-              }
-            } else if (p.akUrl) {
-              try {
-                const res = await fetch(p.akUrl);
-                if (res.ok) {
-                  const text = await res.text();
-                  p.answerKeyText = text;
-                  const detailed = parseAnswerKeyDetailed(text);
-                  if (Object.keys(detailed.explanations).length > 0) {
-                    p.explanations = detailed.explanations;
-                  }
-                }
-              } catch {}
-            }
-          }
-          return;
-        }
-
-        // Check built-in defaults match
-        const matchingDefault = INITIAL_PAPERS.find((init) => init.id === p.id);
+    // Synchronously populate any missing answer keys/explanations from built-in defaults or inline answerKeyText.
+    // External akUrl files are fetched lazily when an exam/review/solution actually opens that paper.
+    for (const p of papers) {
+      if (p.answerKey && Object.keys(p.answerKey).length > 0) {
         if (
-          matchingDefault &&
-          Object.keys(matchingDefault.answerKey || {}).length > 0
+          (!p.explanations || Object.keys(p.explanations).length === 0) &&
+          p.answerKeyText
         ) {
-          p.answerKey = { ...matchingDefault.answerKey };
-          if (matchingDefault.explanations) {
-            p.explanations = { ...matchingDefault.explanations };
-          }
-          return;
-        }
-
-        // Parse from answerKeyText if available
-        if (p.answerKeyText) {
           const detailed = parseAnswerKeyDetailed(p.answerKeyText);
-          p.answerKey = detailed.answers;
           if (Object.keys(detailed.explanations).length > 0) {
-            p.explanations = {
-              ...(p.explanations || {}),
-              ...detailed.explanations,
-            };
+            p.explanations = detailed.explanations;
           }
-          return;
         }
+        continue;
+      }
 
-        // Fetch from akUrl if available
-        if (p.akUrl) {
-          try {
-            const res = await fetch(p.akUrl);
-            if (res.ok) {
-              const text = await res.text();
-              p.answerKeyText = text;
-              const detailed = parseAnswerKeyDetailed(text);
-              p.answerKey = detailed.answers;
-              if (Object.keys(detailed.explanations).length > 0) {
-                p.explanations = {
-                  ...(p.explanations || {}),
-                  ...detailed.explanations,
-                };
-              }
-            }
-          } catch (fetchErr) {
-            console.warn(`Failed to fetch akUrl for paper ${p.id}:`, fetchErr);
-          }
+      const matchingDefault = INITIAL_PAPERS.find((init) => init.id === p.id);
+      if (
+        matchingDefault &&
+        Object.keys(matchingDefault.answerKey || {}).length > 0
+      ) {
+        p.answerKey = { ...matchingDefault.answerKey };
+        if (matchingDefault.explanations) {
+          p.explanations = { ...matchingDefault.explanations };
         }
-      }),
-    );
+        continue;
+      }
+
+      if (p.answerKeyText) {
+        const detailed = parseAnswerKeyDetailed(p.answerKeyText);
+        p.answerKey = detailed.answers;
+        if (Object.keys(detailed.explanations).length > 0) {
+          p.explanations = {
+            ...(p.explanations || {}),
+            ...detailed.explanations,
+          };
+        }
+      }
+    }
 
     if (typeof window !== "undefined") {
-      const customs = papers.filter((p: QuestionPaper) => p.isCustom);
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_PAPERS, JSON.stringify(customs));
+      try {
+        if (effectiveUserId) {
+          localStorage.removeItem(STORAGE_KEYS.CUSTOM_PAPERS);
+        } else {
+          const customs = papers.filter((p: QuestionPaper) => p.isCustom);
+          localStorage.setItem(
+            STORAGE_KEYS.CUSTOM_PAPERS,
+            JSON.stringify(customs),
+          );
+        }
+      } catch {
+        // Ignore QuotaExceededError; inMemoryPapersCache holds all papers
+      }
     }
 
     inMemoryPapersCache = papers;

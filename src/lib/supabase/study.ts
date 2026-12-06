@@ -73,6 +73,24 @@ export async function saveUserSyllabusMarkdownToSupabase(
   return !error;
 }
 
+export async function fetchUserVocabCardsFromSupabase(
+  userId: string,
+): Promise<VocabCard[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase
+      .from("vocab_cards")
+      .select("payload")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false });
+    if (error || !data) return [];
+    return data.map((row) => row.payload as VocabCard);
+  } catch {
+    return [];
+  }
+}
+
 export async function saveUserVocabCardsToSupabase(
   userId: string,
   cards: VocabCard[],

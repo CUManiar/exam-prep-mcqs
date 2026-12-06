@@ -83,9 +83,7 @@ function toPaperStream(code: MainsPyqPaperCode): PaperStream {
   }
 }
 
-export function MainsPyqGenerator({
-  onStartPractice,
-}: MainsPyqGeneratorProps) {
+export function MainsPyqGenerator({ onStartPractice }: MainsPyqGeneratorProps) {
   const router = useRouter();
   const { handlePaperUploaded, currentUser } = useApp();
 
@@ -167,9 +165,7 @@ export function MainsPyqGenerator({
       }
       setGeneratedQuestions(data.questions);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to generate PYQs.",
-      );
+      setError(err instanceof Error ? err.message : "Failed to generate PYQs.");
     } finally {
       setIsGenerating(false);
     }
@@ -257,9 +253,7 @@ export function MainsPyqGenerator({
       setCreatedMockPaper(newPaper);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to convert to mock test.",
+        err instanceof Error ? err.message : "Failed to convert to mock test.",
       );
     } finally {
       setIsConvertingMock(false);

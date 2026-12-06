@@ -25,6 +25,7 @@ import {
 import {
   getAttempts,
   saveAttempt,
+  saveAttemptsBatch,
   updateAttempt,
   deleteAttempt,
   getAllPapers,
@@ -43,6 +44,7 @@ import {
   saveCustomSyllabusMarkdown,
   removeLocalCustomPaper,
   saveCustomPaper,
+  saveCustomPapersBatch,
   saveEphemeralPracticePaper,
   getCustomPapers,
   getGuestReviewAttempt,
@@ -61,7 +63,6 @@ import {
 import { ConfirmationModal } from "../components/ConfirmationModal";
 import { ProUpgradeModal } from "../components/ProUpgradeModal";
 import { AuthModal } from "../components/AuthModal";
-import { syncVocabCardsWithSupabase } from "../lib/vocabStorage";
 import {
   isPaperFree,
   isUserUploadedPaper,
@@ -404,7 +405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   return getAttempts();
                 }),
                 fetchUserDraftFromSupabase(user.id),
-                getAllPapers(true, user.id),
+                getAllPapers(Boolean(options?.forceLoading), user.id),
                 fetchUserCustomPapersFromSupabase(user.id),
                 getUserProfile(user.id),
               ]);
@@ -413,6 +414,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 (a) => !deletedIds.has(a.id),
               );
               setAttempts(filteredAttempts);
+              // Supabase is the source of truth for authenticated users; clear stale local attempts cache
+              try {
+                localStorage.removeItem("exam_prep_attempts_v2");
+              } catch {}
               // Retry cloud deletion for any tombstoned attempts still present on server
               userAttempts
                 .filter((a) => deletedIds.has(a.id))
@@ -469,11 +474,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   getCustomSyllabusMarkdown(user.id),
               );
 
-              // Sync vocab cards between local storage and Supabase cloud profile
-              syncVocabCardsWithSupabase(user.id).catch((err) =>
-                console.warn("Background vocab sync on auth load failed:", err),
-              );
-
               const deletedPaperIds = getDeletedPaperIds(user.id);
               const activeUserCustomPapers = userCustomPapers.filter(
                 (p) => !deletedPaperIds.has(p.id),
@@ -506,10 +506,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 );
               });
               if (localMarkdownToSync.length > 0) {
-                await Promise.all(
+                void Promise.all(
                   localMarkdownToSync.map((paper) =>
                     saveUserCustomPaperToSupabase(paper, user.id),
                   ),
+                ).catch((err) =>
+                  console.warn("Background custom paper backfill failed:", err),
                 );
               }
 
@@ -550,16 +552,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         ...match,
                         ...ucp,
                         parsedQuestions:
-                          match.parsedQuestions &&
-                          match.parsedQuestions.length > 0
-                            ? match.parsedQuestions
-                            : ucp.parsedQuestions,
+                          ucp.parsedQuestions && ucp.parsedQuestions.length > 0
+                            ? ucp.parsedQuestions
+                            : match.parsedQuestions,
                         markdownContent:
-                          match.markdownContent || ucp.markdownContent,
+                          ucp.markdownContent || match.markdownContent,
                         instructions:
-                          match.instructions && match.instructions.length > 0
-                            ? match.instructions
-                            : ucp.instructions,
+                          ucp.instructions && ucp.instructions.length > 0
+                            ? ucp.instructions
+                            : match.instructions,
                         answerKey: resolvedAnswerKey,
                         explanations: resolvedExplanations,
                         correctMarks: resolvedCorrectMarks,
@@ -567,10 +568,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       }
                     : ucp;
 
-                  // Keep local storage synchronized with fresh server data
-                  saveCustomPaper(mergedPaper, user.id);
                   return mergedPaper;
                 });
+
+              // Once all local markdown papers are in Supabase, clear stale localStorage custom papers cache
+              if (
+                activeUserCustomPapers.length > 0 &&
+                localMarkdownToSync.length === 0
+              ) {
+                try {
+                  localStorage.removeItem(
+                    `exam_prep_custom_papers_v2_${user.id}`,
+                  );
+                } catch {}
+              }
 
               // Also add any local custom papers not yet returned by Supabase
               for (const lc of localCustom) {
@@ -737,16 +748,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setActiveStorageUserId(newUserId);
       clearPapersCache();
       setCurrentUser(user);
-      if (user) {
-        const profile = await getUserProfile(user.id);
-        if (profile?.is_pro) {
-          setUserPro(true);
-          setIsPro(true);
-        } else {
-          setUserPro(false);
-          setIsPro(false);
-        }
-      } else {
+      if (!user) {
         setUserPro(false);
         setIsPro(false);
       }
@@ -896,7 +898,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // 2. Persist to storage (never store AI-generated CA quizzes in Supabase DB)
     if (!isAiGeneratedSessionOnly) {
-      updateAttempt(updated.id, () => updated);
+      const updatedLocal = updateAttempt(updated.id, () => updated);
+      if (!updatedLocal && updated.mode === "mock") {
+        saveAttempt(updated);
+      }
     }
     if (updated.mode !== "mock" || isAiGeneratedSessionOnly) {
       saveGuestReviewAttempt(updated);
@@ -904,7 +909,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // 3. Sync to Supabase if authenticated
     if (currentUser && !isAiGeneratedSessionOnly) {
-      saveUserAttemptToSupabase(updated, currentUser.id);
+      void saveUserAttemptToSupabase(updated, currentUser.id).then((ok) => {
+        if (!ok) {
+          console.warn(
+            "Failed to sync updated attempt to Supabase:",
+            updated.id,
+          );
+        }
+      });
     }
   };
 

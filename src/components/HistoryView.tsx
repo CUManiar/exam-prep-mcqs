@@ -196,7 +196,7 @@ export function HistoryView({
 
     sorted.forEach((att) => {
       const existing = map.get(att.paperId);
-      const matchedPaper = papers.find((p) => p.id === att.paperId);
+      const matchedPaper = paperMap.get(att.paperId);
       if (!existing) {
         map.set(att.paperId, {
           paperId: att.paperId,
@@ -911,8 +911,7 @@ export function HistoryView({
                   group.attempts.find((a) => a.id === activeAttemptId) ||
                   group.latestAttempt;
                 const totalPaperAttempts = group.attempts.length;
-                const matchedPaper =
-                  group.paper || papers.find((p) => p.id === group.paperId);
+                const matchedPaper = group.paper || paperMap.get(group.paperId);
                 const paperDeleted =
                   !matchedPaper && !hiddenPaperIds.includes(group.paperId);
 

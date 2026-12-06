@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { RevisionProviderConfig } from "../../../lib/types";
 import { getAuthenticatedUser } from "@/lib/apiSecurity";
 import {
-  getUserProfile,
+  fetchUserVocabCardsFromSupabase,
   saveUserVocabCardsToSupabase,
 } from "../../../lib/supabase";
 
@@ -533,10 +533,10 @@ export async function GET(req: NextRequest) {
         { status: 401 },
       );
     }
-    const profile = await getUserProfile(user.id);
+    const cards = await fetchUserVocabCardsFromSupabase(user.id);
     return NextResponse.json({
       ok: true,
-      cards: Array.isArray(profile?.vocab_cards) ? profile.vocab_cards : [],
+      cards,
     });
   } catch (err: any) {
     return NextResponse.json(

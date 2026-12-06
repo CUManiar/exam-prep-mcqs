@@ -19,6 +19,7 @@ import {
   Check,
   Sparkles,
   Target,
+  RefreshCw,
 } from "lucide-react";
 import { getAttempts, saveAttempt } from "../../lib/storage";
 import {
@@ -47,6 +48,8 @@ interface ReviewHeaderProps {
   onOpenSolutionModal?: () => void;
   onOpenSubmissionModal?: () => void;
   effectiveMaxScore: number;
+  onRefresh?: () => Promise<void> | void;
+  isRefreshing?: boolean;
 }
 
 export function ReviewHeader({
@@ -66,6 +69,8 @@ export function ReviewHeader({
   onOpenSolutionModal,
   onOpenSubmissionModal,
   effectiveMaxScore,
+  onRefresh,
+  isRefreshing = false,
 }: ReviewHeaderProps) {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
@@ -189,6 +194,24 @@ export function ReviewHeader({
 
       {/* Action Controls */}
       <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto pr-1 sm:pr-2">
+        {/* Sync / Refresh button */}
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-all cursor-pointer shadow-2xs shrink-0 disabled:opacity-60"
+            title="Sync latest attempt & paper data"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-indigo-600" : ""}`}
+            />
+            <span className="hidden md:inline">
+              {isRefreshing ? "Syncing..." : "Sync"}
+            </span>
+          </button>
+        )}
+
         {/* Paper split toggle (desktop & tablet) */}
         {canPreviewPaper && (
           <button

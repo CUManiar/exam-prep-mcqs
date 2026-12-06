@@ -28,20 +28,23 @@ export default function AttemptDetailPage({
 
   useEffect(() => {
     setHasMounted(true);
+    // Wait for initial cloud sync before falling back to localStorage so refresh always reflects synced data
     const found =
       attempts.find((a) => a.id === resolvedParams.id) ||
-      getAttempts().find((a) => a.id === resolvedParams.id) ||
-      (getGuestReviewAttempt()?.id === resolvedParams.id
-        ? getGuestReviewAttempt()
+      (!isLoading
+        ? getAttempts().find((a) => a.id === resolvedParams.id) ||
+          (getGuestReviewAttempt()?.id === resolvedParams.id
+            ? getGuestReviewAttempt()
+            : null)
         : null);
     if (found) {
       setActiveAttempt(found);
     }
-  }, [attempts, resolvedParams.id]);
+  }, [attempts, isLoading, resolvedParams.id]);
 
   const attempt = activeAttempt;
 
-  if (!hasMounted || (!attempt && isLoading)) {
+  if (!hasMounted || isLoading) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center space-y-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600" />

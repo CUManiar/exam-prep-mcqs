@@ -65,8 +65,13 @@ export async function saveUserAttemptToSupabase(
       payload: enrichedPayload,
     });
 
-    return !error;
-  } catch {
+    if (error) {
+      console.error("[supabase] saveUserAttemptToSupabase error:", error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[supabase] saveUserAttemptToSupabase failed:", err);
     return false;
   }
 }

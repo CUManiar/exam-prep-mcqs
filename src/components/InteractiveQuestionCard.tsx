@@ -272,6 +272,9 @@ export function InteractiveQuestionCard({
           >
             <span>Begin</span>
             <ArrowRight className="h-4 w-4" />
+            <kbd className="hidden sm:inline-block rounded bg-indigo-500/80 border border-indigo-400/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-50">
+              Enter
+            </kbd>
           </button>
         </div>
       </div>

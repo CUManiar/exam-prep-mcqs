@@ -796,8 +796,11 @@ export function MarkdownPaperReviewViewer({
                       </span>
                     </button>
                     {(expandedEvalMap[q.questionNo] ?? true) && (
-                      <div className="px-3 pb-3 pt-1 border-t border-sky-200/60 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                        {ans.evaluationComment.trim()}
+                      <div className="px-3 pb-3 pt-1 border-t border-sky-200/60">
+                        <HtmlExplanation
+                          text={ans.evaluationComment.trim()}
+                          className="text-xs text-slate-800 leading-relaxed"
+                        />
                       </div>
                     )}
                   </div>

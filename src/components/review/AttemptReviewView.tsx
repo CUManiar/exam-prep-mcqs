@@ -51,7 +51,18 @@ export function AttemptReviewView({
   onSwitchAttempt,
 }: AttemptReviewViewProps) {
   const router = useRouter();
-  const { handleStartExam, attempts: allAttempts = [] } = useApp();
+  const { handleStartExam, attempts: allAttempts = [], loadAllData } = useApp();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleRefreshReview = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await loadAllData();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   // Find all attempts for this same paper
   const relatedAttempts = useMemo(() => {
@@ -863,6 +874,8 @@ export function AttemptReviewView({
             : undefined
         }
         effectiveMaxScore={effectiveMaxScore}
+        onRefresh={handleRefreshReview}
+        isRefreshing={isRefreshing}
       />
 
       {/* Multi-Attempt History Switcher Strip */}

@@ -68,6 +68,19 @@ export async function getCurrentUser(): Promise<User | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
   try {
+    // Prefer non-expired local session to avoid an extra auth round-trip on every load
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      session?.user &&
+      session.expires_at &&
+      session.expires_at > nowSec + 60
+    ) {
+      return session.user;
+    }
+
     const {
       data: { user },
       error,
@@ -102,22 +115,22 @@ export async function getUserProfile(
   const supabase = getSupabaseClient();
   if (!supabase) return null;
   try {
-    const [{ data, error }, { data: syllabusRows }, { data: vocabRows }] =
-      await Promise.all([
-        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-        supabase
-          .from("syllabus_topics")
-          .select(
-            "id, parent_id, title, due_date, completed, sort_order, topic_key, updated_at",
-          )
-          .eq("user_id", userId)
-          .order("sort_order", { ascending: true }),
-        supabase
-          .from("vocab_cards")
-          .select("payload")
-          .eq("user_id", userId)
-          .order("updated_at", { ascending: false }),
-      ]);
+    const [{ data, error }, { data: syllabusRows }] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select(
+          "id, email, full_name, is_pro, pro_purchased_at, razorpay_payment_id, hidden_paper_ids, only_custom_papers, custom_syllabus_markdown",
+        )
+        .eq("id", userId)
+        .maybeSingle(),
+      supabase
+        .from("syllabus_topics")
+        .select(
+          "id, parent_id, title, due_date, completed, sort_order, topic_key, updated_at",
+        )
+        .eq("user_id", userId)
+        .order("sort_order", { ascending: true }),
+    ]);
 
     if (error || !data) return null;
     const profile = data as UserProfile;
@@ -134,10 +147,6 @@ export async function getUserProfile(
         createdAt: row.updated_at || new Date().toISOString(),
         updatedAt: row.updated_at || new Date().toISOString(),
       }));
-    }
-
-    if (Array.isArray(vocabRows) && vocabRows.length > 0) {
-      profile.vocab_cards = vocabRows.map((row) => row.payload as VocabCard);
     }
 
     return profile;

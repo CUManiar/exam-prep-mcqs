@@ -1,10 +1,5 @@
 export type MainsPyqPaperCode =
-  | "GS-1"
-  | "GS-2"
-  | "GS-3"
-  | "GS-4"
-  | "Optional"
-  | "Essay";
+  "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
 
 export interface MainsSyllabusTopic {
   id: string;
@@ -107,7 +102,8 @@ export const MAINS_SYLLABUS_TOPICS: Record<
     },
     {
       id: "gs1-world-history",
-      label: "World History (Industrial Revolution, World Wars, Decolonization)",
+      label:
+        "World History (Industrial Revolution, World Wars, Decolonization)",
       keywords: [
         "world history",
         "industrial revolution",
@@ -992,10 +988,7 @@ export function mapToSyllabusTopic(
     for (const kw of topic.keywords) {
       if (haystack.includes(kw)) {
         // Weight subject/subTopic matches higher than body text
-        const subHaystack = [
-          rawParts.subject || "",
-          rawParts.subTopic || "",
-        ]
+        const subHaystack = [rawParts.subject || "", rawParts.subTopic || ""]
           .join(" ")
           .toLowerCase();
         score += subHaystack.includes(kw) ? 3 : 1;

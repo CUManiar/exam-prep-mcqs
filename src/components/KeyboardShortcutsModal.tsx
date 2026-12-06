@@ -60,6 +60,10 @@ export function KeyboardShortcutsModal({
     {
       title: "Screen & Exam Control",
       items: [
+        {
+          keys: ["Enter"],
+          description: "Begin test from instructions screen",
+        },
         { keys: ["⌘+F"], description: "Enter full screen" },
         { keys: ["Esc"], description: "Exit full screen only" },
         {

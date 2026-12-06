@@ -86,8 +86,7 @@ export async function POST(req: NextRequest) {
         year: q.year,
         marks: q.marks ?? (paperType === "Optional" ? 15 : 10),
         wordLimit:
-          q.word_limit ??
-          (q.marks === 15 || q.marks === 20 ? 250 : 150),
+          q.word_limit ?? (q.marks === 15 || q.marks === 20 ? 250 : 150),
         subjectArea: q.subject_area,
         syllabusTopic: q.syllabus_topic,
         subTopic: q.sub_topic,
