@@ -813,8 +813,19 @@ export async function getAllPapers(
     }
 
     if (typeof window !== "undefined") {
-      const customs = papers.filter((p: QuestionPaper) => p.isCustom);
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_PAPERS, JSON.stringify(customs));
+      try {
+        if (effectiveUserId) {
+          localStorage.removeItem(STORAGE_KEYS.CUSTOM_PAPERS);
+        } else {
+          const customs = papers.filter((p: QuestionPaper) => p.isCustom);
+          localStorage.setItem(
+            STORAGE_KEYS.CUSTOM_PAPERS,
+            JSON.stringify(customs),
+          );
+        }
+      } catch {
+        // Ignore QuotaExceededError; inMemoryPapersCache holds all papers
+      }
     }
 
     inMemoryPapersCache = papers;

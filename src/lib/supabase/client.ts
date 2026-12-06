@@ -68,11 +68,18 @@ export async function getCurrentUser(): Promise<User | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
   try {
-    // Prefer local session first to avoid a blocking auth network round-trip on every load
+    // Prefer non-expired local session to avoid an extra auth round-trip on every load
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    if (session?.user) return session.user;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      session?.user &&
+      session.expires_at &&
+      session.expires_at > nowSec + 60
+    ) {
+      return session.user;
+    }
 
     const {
       data: { user },
