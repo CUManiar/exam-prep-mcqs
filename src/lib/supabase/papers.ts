@@ -64,102 +64,130 @@ export async function updateOnlyCustomPapersInSupabase(
   return !error;
 }
 
+const CUSTOM_PAPER_METADATA_COLUMNS =
+  "id,user_id,title,year,subject,stage,exam_type,paper_stream,optional_name,label,total_questions,total_marks,correct_marks,incorrect_marks,time_minutes,qp_url,ak_url,exs_url,answer_key,cutoff_enabled,cutoff_type,cutoff_value,instructions,created_at";
+
+function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
+  let paperLabel = row.label || row.title || "";
+  if (
+    !paperLabel ||
+    paperLabel.match(/^\d{4}\s*–\s*(GS\s*I|GS\s*II\s*CSAT|Mains.*)$/i)
+  ) {
+    const m = row.id.match(/^custom_[^_]+_\d{4}_(.+)$/);
+    if (m && m[1]) {
+      paperLabel = m[1]
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c: string) => c.toUpperCase());
+    } else {
+      paperLabel = row.label || row.title || `${row.year} – ${row.subject}`;
+    }
+  }
+  return {
+    id: row.id,
+    year: String(row.year),
+    category: (row.stage || "prelims") as any,
+    examType: (row.exam_type || "objective") as any,
+    subject: row.subject || "",
+    paperStream:
+      row.paper_stream ||
+      inferPaperStream({
+        category: row.stage,
+        examType: row.exam_type,
+        subject: row.subject,
+        title: paperLabel,
+      }).paperStream,
+    optionalName: row.optional_name || undefined,
+    label: paperLabel,
+    title: paperLabel,
+    totalQuestions: Number(row.total_questions) || 100,
+    totalMarks:
+      row.total_marks !== undefined &&
+      row.total_marks !== null &&
+      !isNaN(Number(row.total_marks)) &&
+      Number(row.total_marks) > 0
+        ? Number(row.total_marks)
+        : (Number(row.total_questions) || 0) *
+            (Number(row.correct_marks) || 1) || 100,
+    correctMarks:
+      row.correct_marks !== undefined &&
+      row.correct_marks !== null &&
+      !isNaN(Number(row.correct_marks))
+        ? Number(row.correct_marks)
+        : 2.0,
+    incorrectMarks:
+      row.incorrect_marks !== undefined &&
+      row.incorrect_marks !== null &&
+      !isNaN(Number(row.incorrect_marks))
+        ? Number(row.incorrect_marks)
+        : 0.667,
+    timeMinutes: Number(row.time_minutes) || 120,
+    qpUrl: row.qp_url,
+    akUrl: row.ak_url || undefined,
+    exsUrl: row.exs_url || undefined,
+    answerKey: row.answer_key || {},
+    answerKeyText: row.answer_key_text || undefined,
+    explanations: row.explanations || {},
+    markdownContent: row.markdown_content || row.markdownContent || undefined,
+    parsedQuestions: row.parsed_questions || row.parsedQuestions || undefined,
+    instructions: row.instructions || undefined,
+    cutoffEnabled:
+      row.cutoff_enabled === true ||
+      row.cutoff_enabled === "true" ||
+      row.cutoffEnabled === true ||
+      row.cutoffEnabled === "true",
+    cutoffType: row.cutoff_type === "marks" ? "marks" : "percentage",
+    cutoffValue:
+      row.cutoff_value !== null && row.cutoff_value !== undefined
+        ? Number(row.cutoff_value)
+        : undefined,
+    isCustom: true,
+    userId: row.user_id,
+    createdAt: row.created_at || undefined,
+  };
+}
+
 export async function fetchUserCustomPapersFromSupabase(
   userId: string,
+  options?: { includeContent?: boolean },
 ): Promise<QuestionPaper[]> {
   const supabase = getSupabaseClient();
   if (!supabase) return [];
   try {
+    const selectCols = options?.includeContent
+      ? "*"
+      : CUSTOM_PAPER_METADATA_COLUMNS;
     const { data, error } = await supabase
       .from("custom_papers")
-      .select("*")
+      .select(selectCols)
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
     if (error || !data) return [];
-    return data.map((row) => {
-      let paperLabel = row.label || row.title || "";
-      if (
-        !paperLabel ||
-        paperLabel.match(/^\d{4}\s*–\s*(GS\s*I|GS\s*II\s*CSAT|Mains.*)$/i)
-      ) {
-        const m = row.id.match(/^custom_[^_]+_\d{4}_(.+)$/);
-        if (m && m[1]) {
-          paperLabel = m[1]
-            .replace(/_/g, " ")
-            .replace(/\b\w/g, (c: string) => c.toUpperCase());
-        } else {
-          paperLabel = row.label || row.title || `${row.year} – ${row.subject}`;
-        }
-      }
-      return {
-        id: row.id,
-        year: String(row.year),
-        category: (row.stage || "prelims") as any,
-        examType: (row.exam_type || "objective") as any,
-        subject: row.subject || "",
-        paperStream:
-          row.paper_stream ||
-          inferPaperStream({
-            category: row.stage,
-            examType: row.exam_type,
-            subject: row.subject,
-            title: paperLabel,
-          }).paperStream,
-        optionalName: row.optional_name || undefined,
-        label: paperLabel,
-        title: paperLabel,
-        totalQuestions: Number(row.total_questions) || 100,
-        totalMarks:
-          row.total_marks !== undefined &&
-          row.total_marks !== null &&
-          !isNaN(Number(row.total_marks)) &&
-          Number(row.total_marks) > 0
-            ? Number(row.total_marks)
-            : (Number(row.total_questions) || 0) *
-                (Number(row.correct_marks) || 1) || 100,
-        correctMarks:
-          row.correct_marks !== undefined &&
-          row.correct_marks !== null &&
-          !isNaN(Number(row.correct_marks))
-            ? Number(row.correct_marks)
-            : 2.0,
-        incorrectMarks:
-          row.incorrect_marks !== undefined &&
-          row.incorrect_marks !== null &&
-          !isNaN(Number(row.incorrect_marks))
-            ? Number(row.incorrect_marks)
-            : 0.667,
-        timeMinutes: Number(row.time_minutes) || 120,
-        qpUrl: row.qp_url,
-        akUrl: row.ak_url || undefined,
-        exsUrl: row.exs_url || undefined,
-        answerKey: row.answer_key || {},
-        answerKeyText: row.answer_key_text || undefined,
-        explanations: row.explanations || {},
-        markdownContent:
-          row.markdown_content || row.markdownContent || undefined,
-        parsedQuestions:
-          row.parsed_questions || row.parsedQuestions || undefined,
-        instructions: row.instructions || undefined,
-        cutoffEnabled:
-          row.cutoff_enabled === true ||
-          row.cutoff_enabled === "true" ||
-          row.cutoffEnabled === true ||
-          row.cutoffEnabled === "true",
-        cutoffType: row.cutoff_type === "marks" ? "marks" : "percentage",
-        cutoffValue:
-          row.cutoff_value !== null && row.cutoff_value !== undefined
-            ? Number(row.cutoff_value)
-            : undefined,
-        isCustom: true,
-        userId: row.user_id,
-        createdAt: row.created_at || undefined,
-      };
-    });
+    return (data as Record<string, any>[]).map(mapCustomPaperRow);
   } catch (err) {
     console.warn("Failed fetching user custom papers from Supabase:", err);
     return [];
+  }
+}
+
+export async function fetchCustomPaperByIdFromSupabase(
+  paperId: string,
+  userId: string,
+): Promise<QuestionPaper | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("custom_papers")
+      .select("*")
+      .eq("id", paperId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapCustomPaperRow(data as Record<string, any>);
+  } catch (err) {
+    console.warn("Failed fetching custom paper by id from Supabase:", err);
+    return null;
   }
 }
 

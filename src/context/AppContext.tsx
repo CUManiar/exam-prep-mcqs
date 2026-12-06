@@ -406,7 +406,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 }),
                 fetchUserDraftFromSupabase(user.id),
                 getAllPapers(Boolean(options?.forceLoading), user.id),
-                fetchUserCustomPapersFromSupabase(user.id),
+                fetchUserCustomPapersFromSupabase(user.id, {
+                  includeContent: false,
+                }),
                 getUserProfile(user.id),
               ]);
               const deletedIds = getDeletedAttemptIds(user.id);
@@ -499,11 +501,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               );
               const localMarkdownToSync = localCustom.filter((localPaper) => {
                 if (!localPaper.markdownContent) return false;
-                const remotePaper = remoteCustomById.get(localPaper.id);
-                return (
-                  !remotePaper?.markdownContent ||
-                  !remotePaper.parsedQuestions?.length
-                );
+                return !remoteCustomById.has(localPaper.id);
               });
               if (localMarkdownToSync.length > 0) {
                 void Promise.all(
