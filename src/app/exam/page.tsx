@@ -97,6 +97,7 @@ function ExamSessionContent() {
   const [hydratedPaper, setHydratedPaper] = useState<QuestionPaper | null>(
     null,
   );
+  const [isHydratingPaper, setIsHydratingPaper] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -120,11 +121,16 @@ function ExamSessionContent() {
     if (!base || needsFull) {
       if (hydratedPaper?.id === paperId) return;
       let cancelled = false;
-      fetchCustomPaperByIdFromSupabase(paperId, currentUser.id).then((full) => {
-        if (!cancelled && full) {
-          setHydratedPaper(full);
-        }
-      });
+      setIsHydratingPaper(true);
+      fetchCustomPaperByIdFromSupabase(paperId, currentUser.id)
+        .then((full) => {
+          if (!cancelled && full) {
+            setHydratedPaper(full);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsHydratingPaper(false);
+        });
       return () => {
         cancelled = true;
       };
@@ -166,7 +172,7 @@ function ExamSessionContent() {
       }
     }
     return resolved;
-  }, [papers, paperId, mounted]);
+  }, [papers, hydratedPaper, paperId, mounted]);
 
   const [loadTimedOut, setLoadTimedOut] = useState(false);
 
@@ -182,12 +188,17 @@ function ExamSessionContent() {
   // and we're about to render the ExamSessionView. This guarantees the loader
   // stays visible for the entire hydration/data-fetch period.
   useEffect(() => {
-    if (paper && mounted) {
+    if (paper && mounted && !isHydratingPaper) {
       notifyExamReady();
     }
-  }, [!!paper, mounted, notifyExamReady]);
+  }, [!!paper, mounted, isHydratingPaper, notifyExamReady]);
 
-  if (!mounted || (isLoading && !paper) || (!paper && !loadTimedOut)) {
+  if (
+    !mounted ||
+    isHydratingPaper ||
+    (isLoading && !paper) ||
+    (!paper && !loadTimedOut)
+  ) {
     return <ExamSessionLoadingBuffer message="Loading Question Paper..." />;
   }
 
