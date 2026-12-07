@@ -492,29 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   !isEphemeralPracticePaper(p) &&
                   (!p.userId || p.userId === user.id),
               );
-              // Backfill Markdown papers created before remote content fields existed.
-              // This is the recovery path for the original browser's local copy.
-              const remoteCustomById = new Map(
-                activeUserCustomPapers
-                  .filter((p) => !isEphemeralPracticePaper(p))
-                  .map((paper) => [paper.id, paper]),
-              );
-              const localMarkdownToSync = localCustom.filter((localPaper) => {
-                if (!localPaper.markdownContent) return false;
-                return !remoteCustomById.has(localPaper.id);
-              });
-              if (localMarkdownToSync.length > 0) {
-                void Promise.all(
-                  localMarkdownToSync.map((paper) =>
-                    saveUserCustomPaperToSupabase(paper, user.id),
-                  ),
-                ).catch((err) =>
-                  console.warn("Background custom paper backfill failed:", err),
-                );
-              }
-
-              // Merge userCustomPapers from Supabase with localCustom so parsedQuestions, markdownContent, and instructions are preserved
-              // NOTE: ucp (server source of truth) takes precedence for answer keys, explanations, and scoring rules so updates reflect immediately.
+              // Merge userCustomPapers from Supabase (single source of truth for authenticated users)
               const mergedUserCustom = activeUserCustomPapers
                 .filter((ucp) => !isEphemeralPracticePaper(ucp))
                 .map((ucp) => {
@@ -569,23 +547,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   return mergedPaper;
                 });
 
-              // Once all local markdown papers are in Supabase, clear stale localStorage custom papers cache
-              if (
-                activeUserCustomPapers.length > 0 &&
-                localMarkdownToSync.length === 0
-              ) {
+              // Clear stale localStorage custom papers cache once authenticated papers load from Supabase
+              if (activeUserCustomPapers.length > 0) {
                 try {
                   localStorage.removeItem(
                     `exam_prep_custom_papers_v2_${user.id}`,
                   );
                 } catch {}
-              }
-
-              // Also add any local custom papers not yet returned by Supabase
-              for (const lc of localCustom) {
-                if (!mergedUserCustom.some((p) => p.id === lc.id)) {
-                  mergedUserCustom.push(lc);
-                }
               }
 
               // Merge global pre-defined papers and this user's own custom papers, deduplicating by ID
