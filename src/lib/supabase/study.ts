@@ -424,6 +424,24 @@ export async function upsertUserReadingLogToSupabase(
   }
 }
 
+export async function deleteUserReadingLogFromSupabase(
+  userId: string,
+  logId: string,
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId || !logId) return false;
+  try {
+    const { error } = await supabase
+      .from("daily_reading_logs")
+      .delete()
+      .eq("user_id", userId)
+      .eq("id", logId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export interface SupabaseSrsCardRow {
   key: string;
   intervalDays: number;

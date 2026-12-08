@@ -12,32 +12,19 @@ export interface ReadingLogEntry {
   createdAt: string;
 }
 
-function getReadingStorageKey(userId?: string | null): string {
-  return userId ? `upsc_reading_logs_${userId}` : "upsc_reading_logs";
-}
-
-export function loadReadingLogs(userId?: string | null): ReadingLogEntry[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(getReadingStorageKey(userId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveReadingLogs(
-  logs: ReadingLogEntry[],
-  userId?: string | null,
-): void {
+export function clearLegacyReadingLogsStorage(userId?: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(
-      getReadingStorageKey(userId),
-      JSON.stringify(logs.slice(0, 300)),
+    localStorage.removeItem(
+      userId ? `upsc_reading_logs_${userId}` : "upsc_reading_logs",
     );
+    localStorage.removeItem("upsc_reading_logs");
+    localStorage.removeItem(
+      userId ? `upsc_study_logs_${userId}` : "upsc_study_logs",
+    );
+    localStorage.removeItem("upsc_study_logs");
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage access errors
   }
 }
 
@@ -91,25 +78,21 @@ export function matchReadingToSyllabus(
   return scored.slice(0, 5).map((s) => s.title);
 }
 
-export function addReadingLog(
-  params: {
-    whatRead: string;
-    recallNote?: string;
-    matchedTopics: string[];
-    recallInDays: number;
-    pinToMistakes: boolean;
-  },
-  userId?: string | null,
-): ReadingLogEntry[] {
-  const existing = loadReadingLogs(userId);
+export function createReadingLogEntry(params: {
+  whatRead: string;
+  recallNote?: string;
+  matchedTopics: string[];
+  recallInDays: number;
+  pinToMistakes: boolean;
+}): ReadingLogEntry {
   const now = new Date();
   const due = new Date(
     now.getFullYear(),
     now.getMonth(),
     now.getDate() + Math.max(1, params.recallInDays),
   );
-  const entry: ReadingLogEntry = {
-    id: `read_${Date.now()}`,
+  return {
+    id: `read_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     date: toLocalDateKey(now),
     whatRead: params.whatRead.trim(),
     recallNote: params.recallNote?.trim() || undefined,
@@ -119,31 +102,6 @@ export function addReadingLog(
     pinToMistakes: params.pinToMistakes,
     createdAt: now.toISOString(),
   };
-  const updated = [entry, ...existing];
-  saveReadingLogs(updated, userId);
-  return updated;
-}
-
-export function toggleReadingRecalled(
-  id: string,
-  userId?: string | null,
-): ReadingLogEntry[] {
-  const updated = loadReadingLogs(userId).map((item) =>
-    item.id === id ? { ...item, recalled: !item.recalled } : item,
-  );
-  saveReadingLogs(updated, userId);
-  return updated;
-}
-
-export function toggleReadingPinToMistakes(
-  id: string,
-  userId?: string | null,
-): ReadingLogEntry[] {
-  const updated = loadReadingLogs(userId).map((item) =>
-    item.id === id ? { ...item, pinToMistakes: !item.pinToMistakes } : item,
-  );
-  saveReadingLogs(updated, userId);
-  return updated;
 }
 
 export interface RevisionBucket {
@@ -216,55 +174,17 @@ export interface StudyStatsSummary {
   last7Days: Array<{ date: string; label: string; minutes: number }>;
 }
 
-function getStorageKey(userId?: string | null): string {
-  return userId ? `upsc_study_logs_${userId}` : "upsc_study_logs";
-}
-
 export function toLocalDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate(),
   ).padStart(2, "0")}`;
 }
 
-export function loadStudyLogs(userId?: string | null): StudyLogEntry[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(getStorageKey(userId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function addStudyLog(
-  minutes: number,
-  note?: string,
-  userId?: string | null,
-): StudyLogEntry[] {
-  const existing = loadStudyLogs(userId);
-  const now = new Date();
-  const entry: StudyLogEntry = {
-    id: `study_${Date.now()}`,
-    date: toLocalDateKey(now),
-    minutes: Math.max(1, Math.round(minutes)),
-    note: note?.trim() || undefined,
-    createdAt: now.toISOString(),
-  };
-  const updated = [entry, ...existing].slice(0, 500);
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.setItem(getStorageKey(userId), JSON.stringify(updated));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-  return updated;
-}
-
 export function computeStudyStats(
   logs: StudyLogEntry[],
   attempts: Attempt[],
   now = new Date(),
+  readingLogs: ReadingLogEntry[] = [],
 ): StudyStatsSummary {
   const minutesByDate = new Map<string, number>();
 
@@ -273,6 +193,11 @@ export function computeStudyStats(
       log.date,
       (minutesByDate.get(log.date) || 0) + (log.minutes || 0),
     );
+  }
+
+  for (const r of readingLogs) {
+    if (!r.date) continue;
+    minutesByDate.set(r.date, (minutesByDate.get(r.date) || 0) + 15);
   }
 
   for (const att of attempts) {

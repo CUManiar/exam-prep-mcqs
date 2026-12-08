@@ -6,7 +6,8 @@ import { Attempt, ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { useApp } from "../../context/AppContext";
 import { saveEphemeralPracticePaper } from "../../lib/storage";
 import { HtmlExplanation } from "../HtmlExplanation";
-import { loadReadingLogs } from "../../lib/studyTracker";
+import { ReadingLogEntry } from "../../lib/studyTracker";
+import { fetchUserReadingLogsFromSupabase } from "../../lib/supabase";
 
 interface MistakeNotebookProps {
   attempts: Attempt[];
@@ -32,12 +33,27 @@ interface MistakeEntry {
 export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
   const { papers, handleStartExam, currentUser } = useApp();
   const [mounted, setMounted] = useState(false);
+  const [pinnedReadingLogs, setPinnedReadingLogs] = useState<ReadingLogEntry[]>(
+    [],
+  );
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    if (!currentUser?.id) {
+      setPinnedReadingLogs([]);
+      return;
+    }
+    let cancelled = false;
+    fetchUserReadingLogsFromSupabase(currentUser.id).then((logs) => {
+      if (cancelled) return;
+      setPinnedReadingLogs(logs.filter((r) => r.pinToMistakes));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   const mistakes = useMemo(() => {
     const paperMap = new Map(papers.map((p) => [p.id, p]));
@@ -46,7 +62,7 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
 
     // Include pinned reading-recall gaps from Daily Reading tracker
     if (mounted) {
-      for (const r of loadReadingLogs(currentUser?.id)) {
+      for (const r of pinnedReadingLogs) {
         if (!r.pinToMistakes) continue;
         list.push({
           id: `reading::${r.id}`,
@@ -115,7 +131,7 @@ export function MistakeNotebook({ attempts }: MistakeNotebookProps) {
       }
     }
     return list;
-  }, [attempts, papers, currentUser?.id, mounted]);
+  }, [attempts, papers, currentUser?.id, mounted, pinnedReadingLogs]);
 
   const subjects = useMemo(() => {
     const counts = new Map<string, number>();
