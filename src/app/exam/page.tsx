@@ -94,13 +94,11 @@ function ExamSessionContent() {
   } = useApp();
 
   const [mounted, setMounted] = useState<boolean>(false);
-  const [hydratedPaper, setHydratedPaper] = useState<QuestionPaper | null>(
-    null,
-  );
-  const [hydrationDoneForId, setHydrationDoneForId] = useState<string | null>(
-    null,
-  );
-  const [isHydratingPaper, setIsHydratingPaper] = useState(false);
+  const [hydrationState, setHydrationState] = useState<{
+    paperId: string;
+    paper: QuestionPaper | null;
+    done: boolean;
+  }>({ paperId: "", paper: null, done: false });
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -116,44 +114,44 @@ function ExamSessionContent() {
 
   const basePaper = papers.find((p) => p.id === paperId);
   const isCustomOrLocal = Boolean(
-    basePaper &&
-    (basePaper.isCustom ||
-      basePaper.userId ||
-      basePaper.id.startsWith("custom_") ||
-      basePaper.qpUrl?.startsWith("local://")),
-  );
-  const needsFullPaper = Boolean(
     paperId &&
-    currentUser?.id &&
-    hydrationDoneForId !== paperId &&
-    (!basePaper ||
-      (isCustomOrLocal &&
-        !basePaper.markdownContent &&
-        (!basePaper.parsedQuestions ||
-          basePaper.parsedQuestions.length === 0))),
+    (paperId.startsWith("custom_") ||
+      basePaper?.isCustom ||
+      basePaper?.userId ||
+      basePaper?.qpUrl?.startsWith("local://")),
+  );
+  const hasFullContent = Boolean(
+    basePaper &&
+    (basePaper.markdownContent ||
+      (basePaper.parsedQuestions && basePaper.parsedQuestions.length > 0)),
+  );
+  const isHydratedForCurrent =
+    hydrationState.done && hydrationState.paperId === paperId;
+  const needsFullPaper = Boolean(
+    paperId && isCustomOrLocal && !hasFullContent && !isHydratedForCurrent,
   );
 
   useEffect(() => {
     if (!paperId || !currentUser?.id || !needsFullPaper) return;
-    if (hydratedPaper?.id === paperId) return;
     let cancelled = false;
-    setIsHydratingPaper(true);
     fetchCustomPaperByIdFromSupabase(paperId, currentUser.id)
       .then((full) => {
-        if (!cancelled && full) {
-          setHydratedPaper(full);
+        if (!cancelled) {
+          setHydrationState({ paperId, paper: full, done: true });
         }
       })
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) {
-          setHydrationDoneForId(paperId);
-          setIsHydratingPaper(false);
+          setHydrationState({ paperId, paper: null, done: true });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [paperId, currentUser?.id, needsFullPaper, hydratedPaper?.id]);
+  }, [paperId, currentUser?.id, needsFullPaper]);
+
+  const hydratedPaper =
+    hydrationState.paperId === paperId ? hydrationState.paper : null;
 
   const paper = useMemo(() => {
     let resolved =
@@ -206,16 +204,30 @@ function ExamSessionContent() {
   // and we're about to render the ExamSessionView. This guarantees the loader
   // stays visible for the entire hydration/data-fetch period.
   useEffect(() => {
-    if (paper && mounted && !isHydratingPaper && !needsFullPaper) {
+    if (
+      paper &&
+      mounted &&
+      !needsFullPaper &&
+      !(isLoading && isCustomOrLocal && !hasFullContent && !hydratedPaper)
+    ) {
       notifyExamReady();
     }
-  }, [!!paper, mounted, isHydratingPaper, needsFullPaper, notifyExamReady]);
+  }, [
+    !!paper,
+    mounted,
+    needsFullPaper,
+    isLoading,
+    isCustomOrLocal,
+    hasFullContent,
+    !!hydratedPaper,
+    notifyExamReady,
+  ]);
 
   if (
     !mounted ||
-    isHydratingPaper ||
     needsFullPaper ||
-    (isLoading && !paper) ||
+    (isLoading &&
+      (!paper || (isCustomOrLocal && !hasFullContent && !hydratedPaper))) ||
     (!paper && !loadTimedOut)
   ) {
     return <ExamSessionLoadingBuffer message="Loading Question Paper..." />;
