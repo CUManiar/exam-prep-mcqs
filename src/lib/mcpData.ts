@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { Attempt, ParsedQuestion, QuestionPaper, SyllabusItem } from "./types";
 import { VocabCard } from "./vocabTypes";
+import { ReadingLogEntry } from "./studyTracker";
 import { migrateMainsSessionsToSingleQuestionBooklet } from "./mainsEvaluation";
 import {
   INITIAL_PAPERS,
@@ -16,6 +17,7 @@ const memoryOnlyCustomPapers = new Map<string, boolean>();
 const memorySyllabus = new Map<string, SyllabusItem[]>();
 const memorySyllabusMarkdown = new Map<string, string>();
 const memoryVocabCards = new Map<string, VocabCard[]>();
+const memoryReadingLogs = new Map<string, ReadingLogEntry[]>();
 
 function getAdminClient(): SupabaseClient | null {
   if (adminClient !== undefined) return adminClient;
@@ -1436,4 +1438,130 @@ export function aggregateMainsFeedback(
     },
     ...(includeQuestionList ? { questionsSummary } : {}),
   };
+}
+
+export async function getUserDailyReadingLogs(
+  userId: string,
+): Promise<ReadingLogEntry[]> {
+  const supabase = getAdminClient();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("daily_reading_logs")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (!error && data) {
+        return data.map((r) => ({
+          id: r.id,
+          date: r.log_date,
+          whatRead: r.what_read,
+          recallNote: r.recall_note ?? undefined,
+          matchedTopics: Array.isArray(r.matched_topics)
+            ? r.matched_topics
+            : [],
+          recallDueDate: r.recall_due_date,
+          recalled: Boolean(r.recalled),
+          pinToMistakes: Boolean(r.pin_to_mistakes),
+          createdAt: r.created_at,
+        }));
+      }
+    } catch (e) {
+      console.warn("Supabase daily reading logs fetch failed:", e);
+    }
+  }
+
+  const stored = await readJsonStore<Record<string, ReadingLogEntry[]>>(
+    "daily_reading_logs.json",
+    {},
+  );
+  if (Array.isArray(stored[userId])) {
+    return stored[userId];
+  }
+  return memoryReadingLogs.get(userId) || [];
+}
+
+export async function upsertUserDailyReadingLog(
+  userId: string,
+  entry: ReadingLogEntry,
+): Promise<boolean> {
+  const existing = await getUserDailyReadingLogs(userId);
+  const next = [entry, ...existing.filter((item) => item.id !== entry.id)].sort(
+    (a, b) => (a.createdAt < b.createdAt ? 1 : -1),
+  );
+  memoryReadingLogs.set(userId, next);
+
+  const supabase = getAdminClient();
+  if (supabase) {
+    try {
+      const { error } = await supabase.from("daily_reading_logs").upsert(
+        {
+          user_id: userId,
+          id: entry.id,
+          log_date: entry.date,
+          what_read: entry.whatRead,
+          recall_note: entry.recallNote || null,
+          matched_topics: entry.matchedTopics || [],
+          recall_due_date: entry.recallDueDate,
+          recalled: Boolean(entry.recalled),
+          pin_to_mistakes: Boolean(entry.pinToMistakes),
+          created_at: entry.createdAt,
+        },
+        { onConflict: "user_id,id" },
+      );
+      if (!error) return true;
+    } catch (e) {
+      console.warn("Supabase daily reading log upsert failed:", e);
+    }
+  }
+
+  try {
+    const stored = await readJsonStore<Record<string, ReadingLogEntry[]>>(
+      "daily_reading_logs.json",
+      {},
+    );
+    stored[userId] = next;
+    await writeJsonStore("daily_reading_logs.json", stored);
+    return true;
+  } catch (e) {
+    console.warn("JSON store daily reading log save failed:", e);
+  }
+  return true;
+}
+
+export async function deleteUserDailyReadingLog(
+  userId: string,
+  logId: string,
+): Promise<boolean> {
+  const existing = await getUserDailyReadingLogs(userId);
+  const next = existing.filter((item) => item.id !== logId);
+  memoryReadingLogs.set(userId, next);
+
+  const supabase = getAdminClient();
+  if (supabase) {
+    try {
+      const { error } = await supabase
+        .from("daily_reading_logs")
+        .delete()
+        .eq("user_id", userId)
+        .eq("id", logId);
+      if (!error) return true;
+    } catch (e) {
+      console.warn("Supabase daily reading log delete failed:", e);
+    }
+  }
+
+  try {
+    const stored = await readJsonStore<Record<string, ReadingLogEntry[]>>(
+      "daily_reading_logs.json",
+      {},
+    );
+    stored[userId] = next;
+    await writeJsonStore("daily_reading_logs.json", stored);
+    return true;
+  } catch (e) {
+    console.warn("JSON store daily reading log delete failed:", e);
+  }
+  return true;
 }
