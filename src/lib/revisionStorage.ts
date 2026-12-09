@@ -1,4 +1,5 @@
 import {
+  deleteUserRevisionSessionFromSupabase,
   saveUserRevisionSessionsToSupabase,
   fetchUserRevisionSessionsFromSupabase,
 } from "./supabase";
@@ -83,7 +84,24 @@ export async function loadRevisionSessions(
         try {
           localStorage.setItem(getStorageKey(userId), JSON.stringify(merged));
         } catch {}
+        const remoteMap = new Map(remote.map((r) => [r.id, r]));
+        const hasLocalAdditionsOrNewer = merged.some((m) => {
+          const r = remoteMap.get(m.id);
+          if (!r) return true;
+          return (
+            new Date(m.updatedAt || 0).getTime() >
+              new Date(r.updatedAt || 0).getTime() ||
+            m.messages.length > r.messages.length
+          );
+        });
+        if (hasLocalAdditionsOrNewer) {
+          void saveUserRevisionSessionsToSupabase(userId, merged);
+        }
         return merged;
+      }
+      // First-time cloud backfill when user already had local sessions
+      if (localSessions.length > 0) {
+        await saveUserRevisionSessionsToSupabase(userId, localSessions);
       }
     } catch (err) {
       console.warn("Failed fetching cloud revision sessions:", err);
@@ -91,6 +109,34 @@ export async function loadRevisionSessions(
   }
 
   return localSessions;
+}
+
+/**
+ * Deletes a revision session from local cache and Supabase cloud.
+ */
+export async function deleteRevisionSession(
+  sessionId: string,
+  remainingSessions: StoredSession[],
+  userId?: string,
+): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const key = getStorageKey(userId);
+    localStorage.setItem(key, JSON.stringify(remainingSessions));
+    if (userId) {
+      localStorage.setItem(
+        REVISION_STORAGE_KEY,
+        JSON.stringify(remainingSessions),
+      );
+    }
+  } catch {}
+  if (userId) {
+    try {
+      await deleteUserRevisionSessionFromSupabase(userId, sessionId);
+    } catch (err) {
+      console.warn("Cloud revision session delete failed:", err);
+    }
+  }
 }
 
 /**
