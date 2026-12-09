@@ -745,11 +745,9 @@ export function ProfileSettingsModal({
         currentConfig={aiConfig}
         onSave={(cfg) => {
           setAiConfig(cfg);
-          setShowAiModal(false);
         }}
         onClear={() => {
-          setAiConfig(null);
-          setShowAiModal(false);
+          setAiConfig(getRevisionConfig());
         }}
       />
     </>

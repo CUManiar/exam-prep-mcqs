@@ -9,6 +9,8 @@ export type { RevisionProvider, RevisionProviderConfig };
 
 const REVISION_CONFIG_KEY = "upsc_revision_llm_config";
 const REVISION_VAULT_KEY = "upsc_revision_keys_vault";
+const LAST_PROVIDER_KEY = "upsc_revision_last_provider";
+const CUSTOM_META_KEY = "upsc_revision_custom_meta";
 
 /** Provider display metadata for the settings UI */
 export const PROVIDER_INFO: Record<
@@ -74,25 +76,24 @@ export function getUpscRevisionSystemPrompt(context?: RevisionContext): string {
 
 const STORAGE_VAULT_SALT = "upsc_candidate_priv_vault_v1";
 
-/** Obfuscates API key and provider configuration so it is not stored as plain text */
-function obfuscateConfig(config: RevisionProviderConfig): string {
-  try {
-    const raw = JSON.stringify(config);
-    let str = "";
-    for (let i = 0; i < raw.length; i++) {
-      str += String.fromCharCode(
-        raw.charCodeAt(i) ^
-          STORAGE_VAULT_SALT.charCodeAt(i % STORAGE_VAULT_SALT.length),
-      );
-    }
-    return "sec_v1:" + btoa(encodeURIComponent(str));
-  } catch {
-    return btoa(JSON.stringify(config));
+/** Obfuscates any JSON-serializable payload so plain API keys are never stored in localStorage */
+function obfuscatePayload(payload: unknown): string {
+  const raw = JSON.stringify(payload);
+  let str = "";
+  for (let i = 0; i < raw.length; i++) {
+    str += String.fromCharCode(
+      raw.charCodeAt(i) ^
+        STORAGE_VAULT_SALT.charCodeAt(i % STORAGE_VAULT_SALT.length),
+    );
   }
+  return "sec_v1:" + btoa(encodeURIComponent(str));
 }
 
-/** Decodes obfuscated configuration from local storage */
-function deobfuscateConfig(data: string): RevisionProviderConfig | null {
+/** Decodes obfuscated payload from localStorage (supports legacy formats for seamless migration) */
+function deobfuscatePayload<T>(data: string): {
+  value: T | null;
+  wasLegacy: boolean;
+} {
   try {
     if (data.startsWith("sec_v1:")) {
       const b64 = data.slice(7);
@@ -104,13 +105,78 @@ function deobfuscateConfig(data: string): RevisionProviderConfig | null {
             STORAGE_VAULT_SALT.charCodeAt(i % STORAGE_VAULT_SALT.length),
         );
       }
-      return JSON.parse(raw);
+      return { value: JSON.parse(raw) as T, wasLegacy: false };
     }
-    // Backward compatibility for previously saved unencoded JSON
-    return JSON.parse(data);
+    // Migrate legacy unencrypted JSON or plain base64-encoded JSON
+    try {
+      return { value: JSON.parse(data) as T, wasLegacy: true };
+    } catch {
+      return { value: JSON.parse(atob(data)) as T, wasLegacy: true };
+    }
   } catch {
-    return null;
+    return { value: null, wasLegacy: false };
   }
+}
+
+function getCustomMetaFromStorage(): {
+  customName?: string;
+  customEndpoint?: string;
+  model?: string;
+} {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(CUSTOM_META_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return {
+      customName: parsed?.customName || undefined,
+      customEndpoint: parsed?.customEndpoint || undefined,
+      model: parsed?.model || undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function getLastSelectedProvider(): RevisionProvider {
+  if (typeof window === "undefined") return "gemini";
+  try {
+    const saved = localStorage.getItem(LAST_PROVIDER_KEY);
+    if (
+      saved === "gemini" ||
+      saved === "groq" ||
+      saved === "openai" ||
+      saved === "anthropic" ||
+      saved === "custom"
+    ) {
+      return saved;
+    }
+  } catch {}
+  return "gemini";
+}
+
+function setLastSelectedProvider(provider: RevisionProvider): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LAST_PROVIDER_KEY, provider);
+  } catch {}
+}
+
+function buildConfigForProvider(
+  provider: RevisionProvider,
+  apiKey: string,
+): RevisionProviderConfig {
+  if (provider === "custom") {
+    const meta = getCustomMetaFromStorage();
+    return {
+      provider: "custom",
+      apiKey,
+      customName: meta.customName || "Custom",
+      customEndpoint: meta.customEndpoint,
+      model: meta.model,
+    };
+  }
+  return { provider, apiKey };
 }
 
 export function getRevisionConfig(): RevisionProviderConfig | null {
@@ -119,41 +185,45 @@ export function getRevisionConfig(): RevisionProviderConfig | null {
     let config: RevisionProviderConfig | null = null;
     const raw = localStorage.getItem(REVISION_CONFIG_KEY);
     if (raw) {
-      config = deobfuscateConfig(raw);
+      const decoded = deobfuscatePayload<RevisionProviderConfig>(raw);
+      config = decoded.value;
+      if (config && decoded.wasLegacy) {
+        localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(config));
+      }
     }
 
     // If active config is valid and has an apiKey, return it immediately
     if (config?.apiKey?.trim() && config?.provider) {
+      setLastSelectedProvider(config.provider);
       return config;
     }
 
-    // Fallback: Check provider vault if active config has no key or is missing
-    const rawVault = localStorage.getItem(REVISION_VAULT_KEY);
-    if (rawVault) {
-      try {
-        const vault = JSON.parse(atob(rawVault));
-        if (vault && typeof vault === "object") {
-          const preferred = config?.provider || "gemini";
-          if (vault[preferred]?.trim()) {
-            return {
-              provider: preferred as RevisionProvider,
-              apiKey: vault[preferred].trim(),
-            };
-          }
-          if (vault.gemini?.trim()) {
-            return { provider: "gemini", apiKey: vault.gemini.trim() };
-          }
-          if (vault.openai?.trim()) {
-            return { provider: "openai", apiKey: vault.openai.trim() };
-          }
-          if (vault.anthropic?.trim()) {
-            return { provider: "anthropic", apiKey: vault.anthropic.trim() };
-          }
-          if (vault.groq?.trim()) {
-            return { provider: "groq", apiKey: vault.groq.trim() };
-          }
-        }
-      } catch {}
+    // Fallback: Hydrate from obfuscated vault using the last selected provider first
+    const vault = getProviderVault();
+    const preferred = config?.provider || getLastSelectedProvider();
+    if (vault[preferred]?.trim()) {
+      const hydrated = buildConfigForProvider(
+        preferred,
+        vault[preferred].trim(),
+      );
+      localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(hydrated));
+      return hydrated;
+    }
+
+    const fallbackOrder: RevisionProvider[] = [
+      "gemini",
+      "groq",
+      "openai",
+      "anthropic",
+      "custom",
+    ];
+    for (const p of fallbackOrder) {
+      if (vault[p]?.trim()) {
+        const hydrated = buildConfigForProvider(p, vault[p].trim());
+        localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(hydrated));
+        setLastSelectedProvider(p);
+        return hydrated;
+      }
     }
 
     return config;
@@ -167,20 +237,25 @@ export function getProviderVault(): Record<string, string> {
   try {
     const raw = localStorage.getItem(REVISION_VAULT_KEY);
     const vault: Record<string, string> = {};
+    let needsMigration = false;
     if (raw) {
-      try {
-        const parsed = JSON.parse(atob(raw));
-        if (parsed && typeof parsed === "object") {
-          Object.assign(vault, parsed);
-        }
-      } catch {}
+      const decoded = deobfuscatePayload<Record<string, string>>(raw);
+      if (decoded.value && typeof decoded.value === "object") {
+        Object.assign(vault, decoded.value);
+        needsMigration = decoded.wasLegacy;
+      }
     }
     const rawConfig = localStorage.getItem(REVISION_CONFIG_KEY);
     if (rawConfig) {
-      const active = deobfuscateConfig(rawConfig);
+      const decodedConfig =
+        deobfuscatePayload<RevisionProviderConfig>(rawConfig);
+      const active = decodedConfig.value;
       if (active?.provider && active?.apiKey) {
         vault[active.provider] = active.apiKey;
       }
+    }
+    if (needsMigration && Object.keys(vault).length > 0) {
+      localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
     }
     return vault;
   } catch {
@@ -193,7 +268,7 @@ export function saveProviderKey(provider: string, apiKey: string): void {
   try {
     const vault = getProviderVault();
     vault[provider] = apiKey;
-    localStorage.setItem(REVISION_VAULT_KEY, btoa(JSON.stringify(vault)));
+    localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
   } catch (e) {
     console.warn("Failed to save provider key to vault:", e);
   }
@@ -204,7 +279,7 @@ export function removeProviderKey(provider: string): void {
   try {
     const vault = getProviderVault();
     delete vault[provider];
-    localStorage.setItem(REVISION_VAULT_KEY, btoa(JSON.stringify(vault)));
+    localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
   } catch (e) {
     console.warn("Failed to remove provider key from vault:", e);
   }
@@ -214,13 +289,12 @@ export function switchActiveProvider(
   newProvider: RevisionProvider | string,
 ): RevisionProviderConfig | null {
   if (typeof window === "undefined") return null;
+  const target = newProvider as RevisionProvider;
+  setLastSelectedProvider(target);
   const vault = getProviderVault();
-  const key = vault[newProvider];
+  const key = vault[target];
   if (!key) return null;
-  const config: RevisionProviderConfig = {
-    provider: newProvider as RevisionProvider,
-    apiKey: key,
-  };
+  const config = buildConfigForProvider(target, key);
   saveRevisionConfig(config);
   return config;
 }
@@ -228,8 +302,9 @@ export function switchActiveProvider(
 export function saveRevisionConfig(config: RevisionProviderConfig): void {
   if (typeof window === "undefined") return;
   try {
-    const secured = obfuscateConfig(config);
+    const secured = obfuscatePayload(config);
     localStorage.setItem(REVISION_CONFIG_KEY, secured);
+    setLastSelectedProvider(config.provider);
     saveProviderKey(config.provider, config.apiKey);
     window.dispatchEvent(
       new CustomEvent("upsc-ai-config-changed", { detail: config }),
@@ -241,13 +316,92 @@ export function saveRevisionConfig(config: RevisionProviderConfig): void {
 
 export function clearRevisionConfig(providerToClear?: string): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(REVISION_CONFIG_KEY);
   if (providerToClear) {
     removeProviderKey(providerToClear);
+    const raw = localStorage.getItem(REVISION_CONFIG_KEY);
+    if (raw) {
+      const current = deobfuscatePayload<RevisionProviderConfig>(raw).value;
+      if (current?.provider === providerToClear) {
+        localStorage.removeItem(REVISION_CONFIG_KEY);
+      }
+    }
+  } else {
+    localStorage.removeItem(REVISION_CONFIG_KEY);
   }
   window.dispatchEvent(
-    new CustomEvent("upsc-ai-config-changed", { detail: null }),
+    new CustomEvent("upsc-ai-config-changed", { detail: getRevisionConfig() }),
   );
+}
+
+async function validateApiKeyDirectFallback(
+  provider: RevisionProvider,
+  key: string,
+  options?: { customEndpoint?: string; model?: string },
+): Promise<{ valid: boolean; error?: string; model?: string } | null> {
+  try {
+    if (provider === "gemini") {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
+        { signal: AbortSignal.timeout(12000) },
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return {
+          valid: false,
+          error:
+            err.error?.message ||
+            `Google Gemini error (HTTP ${res.status}): check your API key.`,
+        };
+      }
+      const data = await res.json().catch(() => ({}));
+      const usable = (data.models || [])
+        .filter((m: any) =>
+          m.supportedGenerationMethods?.includes("generateContent"),
+        )
+        .map((m: any) => String(m.name || "").replace(/^models\//, ""));
+      return {
+        valid: usable.length > 0,
+        model: usable[0] || "gemini-2.0-flash",
+        ...(usable.length === 0
+          ? { error: "No text-generation models enabled on this key." }
+          : {}),
+      };
+    }
+
+    if (provider === "groq" || provider === "openai" || provider === "custom") {
+      const base =
+        provider === "groq"
+          ? "https://api.groq.com/openai/v1"
+          : provider === "openai"
+            ? "https://api.openai.com/v1"
+            : (
+                options?.customEndpoint?.trim() ||
+                "https://openrouter.ai/api/v1"
+              ).replace(/\/+$/, "");
+      const res = await fetch(`${base}/models`, {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return {
+          valid: false,
+          error:
+            err.error?.message ||
+            `Provider returned HTTP ${res.status}: check your API key.`,
+        };
+      }
+      const data = await res.json().catch(() => ({}));
+      return {
+        valid: true,
+        model:
+          options?.model?.trim() || data?.data?.[0]?.id || "connected-model",
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export async function validateApiKey(
@@ -255,21 +409,23 @@ export async function validateApiKey(
   apiKey: string,
   options?: { customEndpoint?: string; model?: string; customName?: string },
 ): Promise<{ valid: boolean; error?: string; model?: string }> {
-  try {
-    if (!apiKey || !apiKey.trim()) {
-      return { valid: false, error: "API key cannot be empty." };
-    }
+  const key = apiKey?.trim();
+  if (!key) {
+    return { valid: false, error: "API key cannot be empty." };
+  }
 
+  try {
     const res = await fetch("/api/revision/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         provider,
-        apiKey: apiKey.trim(),
+        apiKey: key,
         customEndpoint: options?.customEndpoint?.trim() || undefined,
         model: options?.model?.trim() || undefined,
         customName: options?.customName?.trim() || undefined,
       }),
+      signal: AbortSignal.timeout(15000),
     });
 
     const data = await res.json().catch(() => ({}));
@@ -285,6 +441,10 @@ export async function validateApiKey(
       model: data.model,
     };
   } catch (err: any) {
+    // Fallback to direct browser validation when /api/revision/validate is unreachable
+    const fallback = await validateApiKeyDirectFallback(provider, key, options);
+    if (fallback) return fallback;
+
     return {
       valid: false,
       error:

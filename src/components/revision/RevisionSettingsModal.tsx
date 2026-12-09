@@ -19,10 +19,13 @@ import {
   RevisionProviderConfig,
   PROVIDER_INFO,
   clearRevisionConfig,
+  getLastSelectedProvider,
   getProviderVault,
+  getRevisionConfig,
   removeProviderKey,
   saveProviderKey,
   saveRevisionConfig,
+  switchActiveProvider,
   validateApiKey,
 } from "../../lib/revisionAi";
 import { RevisionProvider } from "../../lib/types";
@@ -111,17 +114,26 @@ export function RevisionSettingsModal({
       const storedVault = getProviderVault();
       setVault(storedVault);
 
-      const activeProvider = currentConfig?.provider || "gemini";
+      const resolvedConfig = currentConfig?.apiKey
+        ? currentConfig
+        : getRevisionConfig();
+      const activeProvider =
+        resolvedConfig?.provider || getLastSelectedProvider();
       setProvider(activeProvider);
 
-      const key = currentConfig?.apiKey || storedVault[activeProvider] || "";
+      const key =
+        (resolvedConfig?.provider === activeProvider
+          ? resolvedConfig.apiKey
+          : "") ||
+        storedVault[activeProvider] ||
+        "";
       setApiKey(key);
       const savedMeta = loadCustomMeta();
-      setCustomName(currentConfig?.customName || savedMeta.customName || "");
+      setCustomName(resolvedConfig?.customName || savedMeta.customName || "");
       setCustomEndpoint(
-        currentConfig?.customEndpoint || savedMeta.customEndpoint || "",
+        resolvedConfig?.customEndpoint || savedMeta.customEndpoint || "",
       );
-      setCustomModel(currentConfig?.model || savedMeta.model || "");
+      setCustomModel(resolvedConfig?.model || savedMeta.model || "");
       setShowKey(false);
       setTestResult(null);
     }
@@ -132,7 +144,7 @@ export function RevisionSettingsModal({
     setTestResult(null);
     setShowKey(false);
 
-    // Auto-fill from active config if matching, or from vault
+    // Auto-fill from active config if matching, or from obfuscated vault
     const savedKey =
       (currentConfig?.provider === newProvider ? currentConfig.apiKey : "") ||
       vault[newProvider] ||
@@ -140,23 +152,11 @@ export function RevisionSettingsModal({
 
     if (savedKey) {
       setApiKey(savedKey);
-      const meta = loadCustomMeta();
-      // If this provider already has a saved key, instantly activate it!
-      const newCfg: RevisionProviderConfig = {
-        provider: newProvider,
-        apiKey: savedKey,
-        ...(newProvider === "custom"
-          ? {
-              customName: customName.trim() || meta.customName || "Custom",
-              customEndpoint:
-                customEndpoint.trim() || meta.customEndpoint || undefined,
-              model: customModel.trim() || meta.model || undefined,
-            }
-          : {}),
-      };
-      saveRevisionConfig(newCfg);
-      setVault((prev) => ({ ...prev, [newProvider]: savedKey }));
-      onSave(newCfg);
+      const switched = switchActiveProvider(newProvider);
+      if (switched) {
+        setVault((prev) => ({ ...prev, [newProvider]: savedKey }));
+        onSave(switched);
+      }
     } else {
       setApiKey("");
     }
@@ -481,8 +481,8 @@ export function RevisionSettingsModal({
             <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                Keys are saved strictly in your local browser storage and never
-                sent elsewhere.
+                Keys are obfuscated in local browser storage (never stored in
+                plain text) and never sent elsewhere.
               </span>
             </div>
           </div>
