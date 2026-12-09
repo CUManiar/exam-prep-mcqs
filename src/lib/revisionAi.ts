@@ -333,6 +333,90 @@ export function clearRevisionConfig(providerToClear?: string): void {
   );
 }
 
+export function formatFriendlyAiError(
+  rawError?: string | null,
+  provider?: RevisionProvider | string,
+  status?: number,
+): string {
+  const providerLabel =
+    (provider && PROVIDER_INFO[provider]?.label) ||
+    (provider ? String(provider).toUpperCase() : "AI provider");
+  const msg = (rawError || "").trim();
+  const lower = msg.toLowerCase();
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    lower.includes("api key not valid") ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("invalid api key") ||
+    lower.includes("incorrect api key") ||
+    lower.includes("authentication failed") ||
+    lower.includes("unauthorized") ||
+    lower.includes("invalid x-api-key") ||
+    lower.includes("permission denied")
+  ) {
+    return `Your ${providerLabel} key didn't work or may have expired. Please double-check the key or paste a new one in AI Provider Settings.`;
+  }
+
+  if (
+    lower.includes("insufficient_quota") ||
+    lower.includes("billing") ||
+    lower.includes("credit") ||
+    lower.includes("exceeded your current quota") ||
+    lower.includes("payment required") ||
+    status === 402
+  ) {
+    return `Your ${providerLabel} account has run out of credits. Switch to a free option like Google Gemini or Groq in AI Provider Settings.`;
+  }
+
+  if (
+    status === 429 ||
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("quota")
+  ) {
+    return `${providerLabel} is busy or hit its free limit for this minute. Wait 30–60 seconds and try again, or switch providers.`;
+  }
+
+  if (
+    status === 404 ||
+    lower.includes("model_not_found") ||
+    lower.includes("not found") ||
+    lower.includes("does not exist")
+  ) {
+    return `The selected ${providerLabel} model isn't available for this key. Try another provider or check your Custom Model ID.`;
+  }
+
+  if (
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("aborted")
+  ) {
+    return `${providerLabel} took too long to reply. Please try again in a few seconds.`;
+  }
+
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("network") ||
+    lower.includes("econnrefused") ||
+    lower.includes("enotfound") ||
+    lower.includes("fetch failed")
+  ) {
+    return `Couldn't reach ${providerLabel}. Please check your internet connection and try again.`;
+  }
+
+  if (status && status >= 500) {
+    return `${providerLabel} is having a temporary hiccup right now. Please try again shortly or switch providers.`;
+  }
+
+  return (
+    msg ||
+    `Something went wrong with ${providerLabel}. Please try again or switch providers in AI Settings.`
+  );
+}
+
 async function validateApiKeyDirectFallback(
   provider: RevisionProvider,
   key: string,
@@ -348,9 +432,11 @@ async function validateApiKeyDirectFallback(
         const err = await res.json().catch(() => ({}));
         return {
           valid: false,
-          error:
-            err.error?.message ||
-            `Google Gemini error (HTTP ${res.status}): check your API key.`,
+          error: formatFriendlyAiError(
+            err.error?.message,
+            "gemini",
+            res.status,
+          ),
         };
       }
       const data = await res.json().catch(() => ({}));
@@ -386,9 +472,11 @@ async function validateApiKeyDirectFallback(
         const err = await res.json().catch(() => ({}));
         return {
           valid: false,
-          error:
-            err.error?.message ||
-            `Provider returned HTTP ${res.status}: check your API key.`,
+          error: formatFriendlyAiError(
+            err.error?.message,
+            provider,
+            res.status,
+          ),
         };
       }
       const data = await res.json().catch(() => ({}));
@@ -432,7 +520,11 @@ export async function validateApiKey(
     if (!res.ok || !data.valid) {
       return {
         valid: false,
-        error: data.error || `Validation failed with status ${res.status}.`,
+        error: formatFriendlyAiError(
+          data.error,
+          provider,
+          res.ok ? undefined : res.status,
+        ),
       };
     }
 
@@ -447,10 +539,10 @@ export async function validateApiKey(
 
     return {
       valid: false,
-      error:
-        err.name === "TimeoutError"
-          ? "Validation request timed out."
-          : err.message || "Failed to reach the validation server.",
+      error: formatFriendlyAiError(
+        err?.name === "TimeoutError" ? "Request timed out" : err?.message,
+        provider,
+      ),
     };
   }
 }

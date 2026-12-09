@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RevisionProvider } from "../../../../lib/types";
+import { formatFriendlyAiError } from "../../../../lib/revisionAi";
 
 export const runtime = "nodejs";
 
@@ -45,12 +46,14 @@ export async function POST(req: NextRequest) {
 
         if (!listRes.ok) {
           const errData = await listRes.json().catch(() => ({}));
-          const errMsg =
-            errData.error?.message ||
-            (listRes.status === 400
-              ? "Invalid Gemini API key. Please check your key from Google AI Studio."
-              : `Google API error (HTTP ${listRes.status}): ${listRes.statusText}`);
-          return NextResponse.json({ valid: false, error: errMsg });
+          return NextResponse.json({
+            valid: false,
+            error: formatFriendlyAiError(
+              errData.error?.message,
+              "gemini",
+              listRes.status,
+            ),
+          });
         }
 
         const data = await listRes.json();
@@ -92,10 +95,10 @@ export async function POST(req: NextRequest) {
       } catch (err: any) {
         return NextResponse.json({
           valid: false,
-          error:
-            err.name === "TimeoutError"
-              ? "Connection to Google AI Studio timed out."
-              : `Failed to reach Google Gemini: ${err.message}`,
+          error: formatFriendlyAiError(
+            err.name === "TimeoutError" ? "Connection timed out" : err.message,
+            "gemini",
+          ),
         });
       }
     }
@@ -267,16 +270,21 @@ export async function POST(req: NextRequest) {
         }
 
         const errData = await pingRes.json().catch(() => ({}));
-        const errMsg =
-          errData.error?.message ||
-          (pingRes.status === 401
-            ? "Invalid Anthropic API key. Check console.anthropic.com."
-            : `Anthropic error (HTTP ${pingRes.status}): ${pingRes.statusText}`);
-        return NextResponse.json({ valid: false, error: errMsg });
+        return NextResponse.json({
+          valid: false,
+          error: formatFriendlyAiError(
+            errData.error?.message,
+            "anthropic",
+            pingRes.status,
+          ),
+        });
       } catch (err: any) {
         return NextResponse.json({
           valid: false,
-          error: `Failed to reach Anthropic: ${err.message}`,
+          error: formatFriendlyAiError(
+            err.name === "TimeoutError" ? "Connection timed out" : err.message,
+            "anthropic",
+          ),
         });
       }
     }
@@ -306,16 +314,21 @@ export async function POST(req: NextRequest) {
         }
 
         const errData = await res.json().catch(() => ({}));
-        const errMsg =
-          errData.error?.message ||
-          (res.status === 401 || res.status === 403
-            ? "Invalid API key for this custom provider."
-            : `Custom provider error (HTTP ${res.status}): ${res.statusText}`);
-        return NextResponse.json({ valid: false, error: errMsg });
+        return NextResponse.json({
+          valid: false,
+          error: formatFriendlyAiError(
+            errData.error?.message,
+            "custom",
+            res.status,
+          ),
+        });
       } catch (err: any) {
         return NextResponse.json({
           valid: false,
-          error: `Failed to reach ${baseUrl}: ${err.message}`,
+          error: formatFriendlyAiError(
+            err.name === "TimeoutError" ? "Connection timed out" : err.message,
+            "custom",
+          ),
         });
       }
     }
