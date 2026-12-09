@@ -90,16 +90,24 @@ export function StrategicDiagnosticsWidget({
       Math.round((projectedScore - safetyBenchmark) * 10) / 10;
 
     let trendDelta: number | null = null;
+    let recentAvgScore: number | null = null;
+    let priorAvgScore: number | null = null;
     if (mocks.length >= 2) {
       const split = mocks.length >= 4 ? 3 : 1;
       const head = mocks.slice(0, split);
       const tail = mocks.slice(split, split * 2);
       const avgNorm = (arr: Attempt[]) =>
-        arr.reduce(
-          (s, m) => s + (m.maxScore > 0 ? (m.score / m.maxScore) * 200 : 0),
-          0,
-        ) / arr.length;
-      trendDelta = Math.round((avgNorm(head) - avgNorm(tail)) * 10) / 10;
+        Math.round(
+          (arr.reduce(
+            (s, m) => s + (m.maxScore > 0 ? (m.score / m.maxScore) * 200 : 0),
+            0,
+          ) /
+            arr.length) *
+            10,
+        ) / 10;
+      recentAvgScore = avgNorm(head);
+      priorAvgScore = avgNorm(tail);
+      trendDelta = Math.round((recentAvgScore - priorAvgScore) * 10) / 10;
     }
 
     return {
@@ -109,6 +117,8 @@ export function StrategicDiagnosticsWidget({
       cutoffMargin,
       safetyMargin,
       trendDelta,
+      recentAvgScore,
+      priorAvgScore,
       isQualifying: projectedScore >= cutoffBenchmark,
       isSafeBuffer: projectedScore >= safetyBenchmark,
       mockCount: recent.length,
@@ -186,9 +196,11 @@ export function StrategicDiagnosticsWidget({
     };
 
     let rateDelta: number | null = null;
+    let recentRate: number | null = null;
+    let priorRate: number | null = null;
     if (completed.length >= 4) {
-      const recentRate = calcRate(completed.slice(0, 5));
-      const priorRate = calcRate(completed.slice(5, 10));
+      recentRate = calcRate(completed.slice(0, 5));
+      priorRate = calcRate(completed.slice(5, 10));
       rateDelta = recentRate - priorRate;
     }
 
@@ -197,6 +209,8 @@ export function StrategicDiagnosticsWidget({
       totalSureMistakes,
       overconfidenceRate,
       rateDelta,
+      recentRate,
+      priorRate,
       marksLostToSureMistakes,
       topSubject: topBlindspotSubject ? topBlindspotSubject[0] : null,
       topSubjectCount: topBlindspotSubject ? topBlindspotSubject[1] : 0,
@@ -235,9 +249,12 @@ export function StrategicDiagnosticsWidget({
     const recentSlice = sourceAttempts.slice(0, 5);
     const priorSlice = sourceAttempts.slice(5, 10);
     const recentAvgPenaltyPerMock = avgPen(recentSlice);
+    const priorAvgPenaltyPerMock =
+      priorSlice.length > 0 ? avgPen(priorSlice) : null;
     const penaltyDelta =
-      priorSlice.length > 0
-        ? Math.round((recentAvgPenaltyPerMock - avgPen(priorSlice)) * 10) / 10
+      priorAvgPenaltyPerMock !== null
+        ? Math.round((recentAvgPenaltyPerMock - priorAvgPenaltyPerMock) * 10) /
+          10
         : null;
 
     const realizedScore = Math.round(
@@ -250,6 +267,7 @@ export function StrategicDiagnosticsWidget({
       penaltyMarks,
       avgPenaltyPerMock,
       recentAvgPenaltyPerMock,
+      priorAvgPenaltyPerMock,
       penaltyDelta,
       realizedScore,
       cleanPotentialScore,
@@ -325,6 +343,7 @@ export function StrategicDiagnosticsWidget({
       );
     });
     let accDelta: number | null = null;
+    let prevAccuracyPct: number | null = null;
     if (prevAttempts.length > 0 && !isUsingAllFallback) {
       const prevQs = prevAttempts.reduce((s, a) => s + (a.answered || 0), 0);
       const prevCorrect = prevAttempts.reduce(
@@ -332,8 +351,8 @@ export function StrategicDiagnosticsWidget({
         0,
       );
       if (prevQs > 0) {
-        accDelta =
-          overallAccuracyPct - Math.round((prevCorrect / prevQs) * 100);
+        prevAccuracyPct = Math.round((prevCorrect / prevQs) * 100);
+        accDelta = overallAccuracyPct - prevAccuracyPct;
       }
     }
 
@@ -347,6 +366,7 @@ export function StrategicDiagnosticsWidget({
 
     return {
       overallAccuracyPct,
+      prevAccuracyPct,
       accDelta,
       totalQs,
       isUsingAllFallback,
@@ -378,25 +398,26 @@ export function StrategicDiagnosticsWidget({
                 / 200
               </span>
             </span>
-            {projectedGS?.trendDelta !== null &&
-              projectedGS?.trendDelta !== undefined && (
-                <span
-                  className={`text-[10px] font-bold font-mono ${
-                    projectedGS.trendDelta > 0
-                      ? "text-emerald-600"
-                      : projectedGS.trendDelta < 0
-                        ? "text-rose-600"
-                        : "text-slate-400"
-                  }`}
-                >
-                  {projectedGS.trendDelta > 0
-                    ? `↗ +${projectedGS.trendDelta}`
-                    : projectedGS.trendDelta < 0
-                      ? `↘ ${projectedGS.trendDelta}`
-                      : "→ 0"}
-                </span>
-              )}
           </div>
+          {projectedGS?.trendDelta !== null &&
+            projectedGS?.trendDelta !== undefined && (
+              <span
+                className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                  projectedGS.trendDelta > 1
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : projectedGS.trendDelta < -1
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : "bg-slate-50 text-slate-600 border-slate-200"
+                }`}
+                title={`Recent avg ${projectedGS.recentAvgScore} vs prior avg ${projectedGS.priorAvgScore}`}
+              >
+                {projectedGS.trendDelta > 1
+                  ? `↗ Improving (+${projectedGS.trendDelta})`
+                  : projectedGS.trendDelta < -1
+                    ? `↘ Degrading (${projectedGS.trendDelta})`
+                    : "→ Steady"}
+              </span>
+            )}
           {projectedGS ? (
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-medium">
               <span
@@ -507,25 +528,26 @@ export function StrategicDiagnosticsWidget({
                 / 200
               </span>
             </span>
-            {projectedCSAT?.trendDelta !== null &&
-              projectedCSAT?.trendDelta !== undefined && (
-                <span
-                  className={`text-[10px] font-bold font-mono ${
-                    projectedCSAT.trendDelta > 0
-                      ? "text-emerald-600"
-                      : projectedCSAT.trendDelta < 0
-                        ? "text-rose-600"
-                        : "text-slate-400"
-                  }`}
-                >
-                  {projectedCSAT.trendDelta > 0
-                    ? `↗ +${projectedCSAT.trendDelta}`
-                    : projectedCSAT.trendDelta < 0
-                      ? `↘ ${projectedCSAT.trendDelta}`
-                      : "→ 0"}
-                </span>
-              )}
           </div>
+          {projectedCSAT?.trendDelta !== null &&
+            projectedCSAT?.trendDelta !== undefined && (
+              <span
+                className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                  projectedCSAT.trendDelta > 1
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : projectedCSAT.trendDelta < -1
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : "bg-slate-50 text-slate-600 border-slate-200"
+                }`}
+                title={`Recent avg ${projectedCSAT.recentAvgScore} vs prior avg ${projectedCSAT.priorAvgScore}`}
+              >
+                {projectedCSAT.trendDelta > 1
+                  ? `↗ Improving (+${projectedCSAT.trendDelta})`
+                  : projectedCSAT.trendDelta < -1
+                    ? `↘ Degrading (${projectedCSAT.trendDelta})`
+                    : "→ Steady"}
+              </span>
+            )}
           {projectedCSAT ? (
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-medium">
               <span
@@ -629,31 +651,30 @@ export function StrategicDiagnosticsWidget({
             </span>
             <Info className="h-3 w-3 text-slate-300 group-hover:text-amber-500 shrink-0 transition-colors hidden sm:block" />
           </div>
-          <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
-            <span className="text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums">
-              {sureMistakesAnalysis.overconfidenceRate}%
-              <span className="text-[10px] sm:text-xs font-normal text-slate-400 ml-1">
-                of errors
-              </span>
+          <span className="mt-0.5 block text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums truncate">
+            {sureMistakesAnalysis.overconfidenceRate}%
+            <span className="text-[10px] sm:text-xs font-normal text-slate-400 ml-1">
+              of errors
             </span>
-            {sureMistakesAnalysis.rateDelta !== null && (
-              <span
-                className={`text-[10px] font-bold font-mono ${
-                  sureMistakesAnalysis.rateDelta < 0
-                    ? "text-emerald-600"
-                    : sureMistakesAnalysis.rateDelta > 0
-                      ? "text-rose-600"
-                      : "text-slate-400"
-                }`}
-              >
-                {sureMistakesAnalysis.rateDelta < 0
-                  ? `↘ ${sureMistakesAnalysis.rateDelta}%`
-                  : sureMistakesAnalysis.rateDelta > 0
-                    ? `↗ +${sureMistakesAnalysis.rateDelta}%`
-                    : "→ 0%"}
-              </span>
-            )}
-          </div>
+          </span>
+          {sureMistakesAnalysis.rateDelta !== null && (
+            <span
+              className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                sureMistakesAnalysis.rateDelta < -2
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : sureMistakesAnalysis.rateDelta > 2
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-slate-50 text-slate-600 border-slate-200"
+              }`}
+              title={`Recent 5 mocks: ${sureMistakesAnalysis.recentRate}% vs prior 5: ${sureMistakesAnalysis.priorRate}%`}
+            >
+              {sureMistakesAnalysis.rateDelta < -2
+                ? `↘ Improving (${sureMistakesAnalysis.rateDelta}%)`
+                : sureMistakesAnalysis.rateDelta > 2
+                  ? `↗ Degrading (+${sureMistakesAnalysis.rateDelta}%)`
+                  : "→ Steady"}
+            </span>
+          )}
           <span className="mt-0.5 block truncate text-[10px] sm:text-[11px] font-medium text-amber-800">
             {sureMistakesAnalysis.totalSureMistakes} &ldquo;Sure&rdquo; errors
             total
@@ -727,31 +748,30 @@ export function StrategicDiagnosticsWidget({
             </span>
             <Info className="h-3 w-3 text-slate-300 group-hover:text-rose-500 shrink-0 transition-colors hidden sm:block" />
           </div>
-          <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
-            <span className="text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums">
-              -{negativeLeakage.recentAvgPenaltyPerMock}
-              <span className="text-[10px] sm:text-xs font-normal text-slate-400 ml-1">
-                / mock
-              </span>
+          <span className="mt-0.5 block text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums truncate">
+            -{negativeLeakage.recentAvgPenaltyPerMock}
+            <span className="text-[10px] sm:text-xs font-normal text-slate-400 ml-1">
+              / mock
             </span>
-            {negativeLeakage.penaltyDelta !== null && (
-              <span
-                className={`text-[10px] font-bold font-mono ${
-                  negativeLeakage.penaltyDelta < 0
-                    ? "text-emerald-600"
-                    : negativeLeakage.penaltyDelta > 0
-                      ? "text-rose-600"
-                      : "text-slate-400"
-                }`}
-              >
-                {negativeLeakage.penaltyDelta < 0
-                  ? `↘ ${negativeLeakage.penaltyDelta}`
-                  : negativeLeakage.penaltyDelta > 0
-                    ? `↗ +${negativeLeakage.penaltyDelta}`
-                    : "→ 0"}
-              </span>
-            )}
-          </div>
+          </span>
+          {negativeLeakage.penaltyDelta !== null && (
+            <span
+              className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                negativeLeakage.penaltyDelta < -0.3
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : negativeLeakage.penaltyDelta > 0.3
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-slate-50 text-slate-600 border-slate-200"
+              }`}
+              title={`Recent 5: -${negativeLeakage.recentAvgPenaltyPerMock}/mock vs prior 5: -${negativeLeakage.priorAvgPenaltyPerMock}/mock`}
+            >
+              {negativeLeakage.penaltyDelta < -0.3
+                ? `↘ Improving (${Math.abs(negativeLeakage.penaltyDelta)} less)`
+                : negativeLeakage.penaltyDelta > 0.3
+                  ? `↗ Degrading (+${negativeLeakage.penaltyDelta} more)`
+                  : "→ Steady"}
+            </span>
+          )}
           <span className="mt-0.5 block truncate text-[10px] sm:text-[11px] font-medium text-rose-700">
             -{negativeLeakage.penaltyMarks} pts total (
             {negativeLeakage.mockCount} mocks)
@@ -815,28 +835,27 @@ export function StrategicDiagnosticsWidget({
             </span>
             <Info className="h-3 w-3 text-slate-300 group-hover:text-emerald-500 shrink-0 transition-colors hidden sm:block" />
           </div>
-          <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
-            <span className="text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums">
-              {rollingSubjectAccuracy.overallAccuracyPct}%
+          <span className="mt-0.5 block text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums truncate">
+            {rollingSubjectAccuracy.overallAccuracyPct}%
+          </span>
+          {rollingSubjectAccuracy.accDelta !== null && (
+            <span
+              className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                rollingSubjectAccuracy.accDelta > 1
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : rollingSubjectAccuracy.accDelta < -1
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-slate-50 text-slate-600 border-slate-200"
+              }`}
+              title={`Last 28d: ${rollingSubjectAccuracy.overallAccuracyPct}% vs prior 28d: ${rollingSubjectAccuracy.prevAccuracyPct}%`}
+            >
+              {rollingSubjectAccuracy.accDelta > 1
+                ? `↗ Improving (+${rollingSubjectAccuracy.accDelta}%)`
+                : rollingSubjectAccuracy.accDelta < -1
+                  ? `↘ Degrading (${rollingSubjectAccuracy.accDelta}%)`
+                  : "→ Steady"}
             </span>
-            {rollingSubjectAccuracy.accDelta !== null && (
-              <span
-                className={`text-[10px] font-bold font-mono ${
-                  rollingSubjectAccuracy.accDelta > 0
-                    ? "text-emerald-600"
-                    : rollingSubjectAccuracy.accDelta < 0
-                      ? "text-rose-600"
-                      : "text-slate-400"
-                }`}
-              >
-                {rollingSubjectAccuracy.accDelta > 0
-                  ? `↗ +${rollingSubjectAccuracy.accDelta}%`
-                  : rollingSubjectAccuracy.accDelta < 0
-                    ? `↘ ${rollingSubjectAccuracy.accDelta}%`
-                    : "→ 0%"}
-              </span>
-            )}
-          </div>
+          )}
           <span className="mt-0.5 block truncate text-[10px] sm:text-[11px] font-medium text-emerald-700">
             Last 28d ({rollingSubjectAccuracy.totalQs} Qs)
           </span>
