@@ -24,6 +24,8 @@ import { DEFAULT_PROD_URL } from "../../../lib/config";
 const promptExamples = [
   "Provide a comprehensive revision dossier for Federal Structure including articles, case laws, and recent PIB news.",
   "Show my vocabulary flashcards from Study Aids and quiz me on unmastered words.",
+  "Log today's reading: Parliamentary Committees & RBI MPC, and pin tricky facts to my Mistake Notebook.",
+  "Show my 1, 3, 7, and 30-day spaced revision tasks due today and mark the ones I finished as revised.",
   "Show my overall progress and the papers I have not attempted yet.",
   "What are my weakest topics in History across past tests?",
   "Inspect question 5 on my latest Mains attempt and provide grading feedback.",
@@ -40,6 +42,11 @@ const faqItems = [
       "Can an AI assistant manage my Study Aids, Vocabulary, and Daily Quotes?",
     answer:
       "Yes. The MCP server includes dedicated tools for the Study Aids & Misc section (list_vocab_cards, add_vocab_card, toggle_vocab_mastery, delete_vocab_card, get_vocab_practice_question, evaluate_vocab_sentence, and get_daily_motivation) as well as Daily Log & Spaced Revision tasks (list_daily_reading_logs, log_daily_reading, update_daily_reading_log, and delete_daily_reading_log).",
+  },
+  {
+    question: "How do Daily Log & Spaced Revision tasks sync with MCP?",
+    answer:
+      "Daily reading and study tasks are stored directly in your Supabase daily_reading_logs table (not browser localStorage). When you log a topic, mark a 1/3/7/30-day revision item as revised, or pin it to your Mistake Notebook—either on the dashboard or via MCP tools (list_daily_reading_logs, log_daily_reading, update_daily_reading_log, delete_daily_reading_log)—both stay in sync in real time.",
   },
   {
     question: "How does the AI Revision Tutor and 'Chat with Papers' work?",
