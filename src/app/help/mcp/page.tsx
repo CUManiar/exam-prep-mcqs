@@ -49,6 +49,11 @@ const faqItems = [
       "Daily reading and study tasks are stored directly in your Supabase daily_reading_logs table (not browser localStorage). When you log a topic, mark a 1/3/7/30-day revision item as revised, or pin it to your Mistake Notebook—either on the dashboard or via MCP tools (list_daily_reading_logs, log_daily_reading, update_daily_reading_log, delete_daily_reading_log)—both stay in sync in real time.",
   },
   {
+    question: "How do Daily Log & Spaced Revision tasks sync with MCP?",
+    answer:
+      "Daily reading and study tasks are stored directly in your Supabase daily_reading_logs table (not browser localStorage). When you log a topic, mark a 1/3/7/30-day revision item as revised, or pin it to your Mistake Notebook—either on the dashboard or via MCP tools (list_daily_reading_logs, log_daily_reading, update_daily_reading_log, delete_daily_reading_log)—both stay in sync in real time.",
+  },
+  {
     question: "How does the AI Revision Tutor and 'Chat with Papers' work?",
     answer:
       "The portal includes a dedicated AI Revision screen (/revision) powered by your free Google Gemini Flash API key. You can also ask any connected MCP chatbot to call get_revision_context to retrieve constitutional articles, landmark Supreme Court rulings, recent PIB updates, and matching questions from your library. You can save revision notes directly using save_revision_note.",
