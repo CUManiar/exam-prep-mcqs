@@ -244,7 +244,9 @@ export function QuestionPalette({
             Skip
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-teal-600" />
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
+              <Check className="h-1.5 w-1.5 stroke-[3]" />
+            </span>
             Reviewed ({questions.filter((q) => q.reviewed).length})
           </span>
         </div>
@@ -329,7 +331,7 @@ export function QuestionPalette({
                   : isSelected
                     ? "ring-2 ring-slate-400 font-black"
                     : q.reviewed
-                      ? "ring-2 ring-teal-500/75 ring-offset-1"
+                      ? "ring-2 ring-slate-800/75 ring-offset-1"
                       : ""
               }`}
               title={`Question ${q.questionNo}${q.reviewed ? " (Reviewed)" : ""} - Click to ${isCurrentExpanded ? "collapse" : "view details"}`}
@@ -337,10 +339,10 @@ export function QuestionPalette({
               <span>{q.questionNo}</span>
               {q.reviewed && (
                 <span
-                  className="absolute -top-1 -left-1 h-3 w-3 rounded-full bg-teal-600 text-white flex items-center justify-center ring-1 ring-white"
+                  className="absolute -top-1.5 -left-1.5 h-3.5 w-3.5 rounded-full bg-slate-900 text-white flex items-center justify-center ring-1 ring-white shadow-2xs"
                   title="Reviewed"
                 >
-                  <Check className="h-2 w-2 stroke-[3]" />
+                  <Check className="h-2.5 w-2.5 stroke-[3]" />
                 </span>
               )}
               {q.flagged && (
