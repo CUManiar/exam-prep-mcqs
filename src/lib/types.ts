@@ -75,6 +75,8 @@ export interface QuestionAnswer {
   isCorrect?: boolean | null;
   confidence?: ConfidenceLevel;
   flagged?: boolean;
+  reviewed?: boolean;
+  reviewedAt?: string;
   subjectiveAssessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
   note?: string;

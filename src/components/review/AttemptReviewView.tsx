@@ -643,6 +643,27 @@ export function AttemptReviewView({
     onUpdate({ ...attempt, answers: updatedAnswers });
   };
 
+  const handleToggleReviewed = (qNo: number) => {
+    const updatedAnswers = { ...attempt.answers };
+    const existing = updatedAnswers[qNo];
+    const nextReviewed = !existing?.reviewed;
+    if (existing) {
+      updatedAnswers[qNo] = {
+        ...existing,
+        reviewed: nextReviewed,
+        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
+      };
+    } else {
+      updatedAnswers[qNo] = {
+        questionNo: qNo,
+        selected: null,
+        reviewed: nextReviewed,
+        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
+      };
+    }
+    onUpdate({ ...attempt, answers: updatedAnswers });
+  };
+
   // Evaluation comment handler
   const handleSaveEvaluationComment = (qNo: number, comment: string) => {
     const updatedAnswers = { ...attempt.answers };
@@ -1078,6 +1099,7 @@ export function AttemptReviewView({
                   getFullMarks={getFullMarks}
                   incorrectMarksPerQ={attempt.incorrectMarks ?? 0.667}
                   onSaveQuestionNote={handleSaveQuestionNote}
+                  onToggleReviewed={handleToggleReviewed}
                   onSaveEvaluationComment={handleSaveEvaluationComment}
                   onSetSubjectiveAssessment={handleSetSubjectiveAssessment}
                   onNavigatePrev={handleNavigatePrev}
@@ -1140,6 +1162,7 @@ export function AttemptReviewView({
                 isMarkdownPaper={isMarkdownPaper}
                 markdownQuestions={markdownQuestions}
                 onSaveQuestionNote={handleSaveQuestionNote}
+                onToggleReviewed={handleToggleReviewed}
                 onSaveEvaluationComment={handleSaveEvaluationComment}
                 onSetSubjectiveAssessment={handleSetSubjectiveAssessment}
                 onNavigatePrev={handleNavigatePrev}
