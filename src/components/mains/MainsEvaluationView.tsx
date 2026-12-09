@@ -3847,14 +3847,13 @@ EXAMINER RESPONSE REQUIREMENTS:
           setAiConfig(cfg);
           setActiveProvider(cfg.provider);
           setVault(getProviderVault());
-          setShowSettingsModal(false);
           setErrorMsg(null);
         }}
         onClear={() => {
-          setAiConfig(null);
-          setActiveProvider("");
+          const next = getRevisionConfig();
+          setAiConfig(next);
+          setActiveProvider(next?.provider || "");
           setVault(getProviderVault());
-          setShowSettingsModal(false);
           setErrorMsg(null);
         }}
       />

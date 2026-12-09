@@ -367,12 +367,9 @@ export function InlineQuestionAiChat({
         }}
         currentConfig={config}
         onSave={(newCfg) => {
-          saveRevisionConfig(newCfg);
           setConfig(newCfg);
-          setShowSettings(false);
         }}
         onClear={() => {
-          clearRevisionConfig();
           setConfig(getRevisionConfig());
         }}
       />

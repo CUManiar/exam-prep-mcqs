@@ -8,6 +8,11 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  ArrowUpRight,
+  AlertTriangle,
+  Sparkles,
+  Target,
+  Activity,
 } from "lucide-react";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { formatDateTime, getAttemptPercentage } from "../../lib/defaults";
@@ -23,6 +28,168 @@ type SubjectFilter = "all" | "gs1" | "csat" | "mains";
 type MetricType = "scorePct" | "accuracy" | "score";
 type HorizonType = "10" | "20" | "all";
 
+interface AttemptDiagnostics {
+  scorePct: number;
+  accuracyPct: number;
+  attemptRatePct: number;
+  penaltyLost: number;
+  avgTimeSec: number | null;
+  lowConfCount: number;
+  lowConfWrong: number;
+  alteredHarm: number;
+  alteredBenefit: number;
+  shortDate: string;
+}
+
+function getAttemptDiagnostics(
+  att: Attempt,
+  paper?: QuestionPaper,
+): AttemptDiagnostics {
+  const scorePct = getAttemptPercentage(att);
+  const accuracyPct = Math.round((att.accuracyPct || 0) * 10) / 10;
+  const attemptRatePct =
+    att.totalQuestions > 0
+      ? Math.round(((att.answered || 0) / att.totalQuestions) * 1000) / 10
+      : 0;
+  const negMarks =
+    paper?.incorrectMarks !== undefined && paper.incorrectMarks >= 0
+      ? Number(paper.incorrectMarks)
+      : (att.incorrectMarks ?? 0.667);
+  const penaltyLost = Math.round((att.incorrect || 0) * negMarks * 10) / 10;
+  const avgTimeSec = att.avgTimePerQuestion
+    ? Math.round(att.avgTimePerQuestion)
+    : att.answered > 0 && att.durationSeconds > 0
+      ? Math.round(att.durationSeconds / att.answered)
+      : null;
+
+  let lowConfCount = 0;
+  let lowConfWrong = 0;
+  for (const ans of Object.values(att.answers || {})) {
+    if (ans.confidence === "50-50" || ans.confidence === "guess") {
+      lowConfCount += 1;
+      if (ans.isCorrect === false) lowConfWrong += 1;
+    }
+  }
+
+  let shortDate = "";
+  try {
+    shortDate = new Date(att.startedAt).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
+  } catch {
+    shortDate = "";
+  }
+
+  return {
+    scorePct,
+    accuracyPct,
+    attemptRatePct,
+    penaltyLost,
+    avgTimeSec,
+    lowConfCount,
+    lowConfWrong,
+    alteredHarm: att.alteredHarmCount || 0,
+    alteredBenefit: att.alteredBenefitCount || 0,
+    shortDate,
+  };
+}
+
+function buildCauseEffectReasons(
+  curr: Attempt,
+  currDiag: AttemptDiagnostics,
+  prevDiag: AttemptDiagnostics | null,
+  avgScorePct: number,
+): string[] {
+  const reasons: string[] = [];
+  const vsPrev = prevDiag
+    ? Math.round((currDiag.scorePct - prevDiag.scorePct) * 10) / 10
+    : null;
+  const vsAvg = Math.round((currDiag.scorePct - avgScorePct) * 10) / 10;
+
+  if (prevDiag && vsPrev !== null) {
+    const accDelta =
+      Math.round((currDiag.accuracyPct - prevDiag.accuracyPct) * 10) / 10;
+    const attDelta =
+      Math.round((currDiag.attemptRatePct - prevDiag.attemptRatePct) * 10) / 10;
+
+    if (vsPrev <= -5) {
+      if (accDelta <= -5) {
+        reasons.push(
+          `Accuracy dropped ${Math.abs(accDelta)}% (${prevDiag.accuracyPct}% → ${currDiag.accuracyPct}%), costing ${currDiag.penaltyLost} pts in negative marks (${curr.incorrect} wrong).`,
+        );
+      }
+      if (attDelta <= -10) {
+        reasons.push(
+          `Lower attempt volume (${currDiag.attemptRatePct}% vs ${prevDiag.attemptRatePct}% prior) capped total scoring ceiling.`,
+        );
+      } else if (attDelta >= 10 && accDelta < 0) {
+        reasons.push(
+          `Over-attempting (+${attDelta}% attempts) diluted accuracy and increased wrong-answer drag.`,
+        );
+      }
+    } else if (vsPrev >= 5) {
+      if (accDelta >= 5) {
+        reasons.push(
+          `Accuracy jumped +${accDelta}% (${prevDiag.accuracyPct}% → ${currDiag.accuracyPct}%), cutting negative-mark drag to ${currDiag.penaltyLost} pts.`,
+        );
+      }
+      if (attDelta >= 8 && accDelta >= -2) {
+        reasons.push(
+          `Higher attempt rate (${currDiag.attemptRatePct}% vs ${prevDiag.attemptRatePct}% prior) converted well without hurting accuracy.`,
+        );
+      }
+    }
+  }
+
+  if (reasons.length === 0) {
+    if (currDiag.penaltyLost >= 15) {
+      reasons.push(
+        `Heavy negative-marking drag: ${curr.incorrect} wrong answers erased ${currDiag.penaltyLost} pts (${vsAvg >= 0 ? "+" : ""}${vsAvg}% vs window avg).`,
+      );
+    } else if (currDiag.attemptRatePct > 0 && currDiag.attemptRatePct < 55) {
+      reasons.push(
+        `Conservative attempt rate (${currDiag.attemptRatePct}% attempted) left scoring potential on the table despite ${currDiag.accuracyPct}% accuracy.`,
+      );
+    } else if (currDiag.accuracyPct >= 70) {
+      reasons.push(
+        `Strong precision (${currDiag.accuracyPct}% accuracy across ${curr.answered}/${curr.totalQuestions} questions) kept penalty low at ${currDiag.penaltyLost} pts.`,
+      );
+    } else {
+      reasons.push(
+        `Balanced execution: ${currDiag.attemptRatePct}% attempt rate at ${currDiag.accuracyPct}% accuracy (${curr.correct} right, ${curr.incorrect} wrong).`,
+      );
+    }
+  }
+
+  if (
+    currDiag.lowConfCount >= 5 &&
+    currDiag.lowConfWrong / currDiag.lowConfCount >= 0.55
+  ) {
+    reasons.push(
+      `Low-confidence guesses misfired: ${currDiag.lowConfWrong}/${currDiag.lowConfCount} 50:50 & Guess answers were wrong.`,
+    );
+  }
+
+  if (currDiag.alteredHarm > currDiag.alteredBenefit) {
+    reasons.push(
+      `Second-guessing hurt score: ${currDiag.alteredHarm} answer changes harmed vs ${currDiag.alteredBenefit} helped.`,
+    );
+  }
+
+  if (
+    currDiag.avgTimeSec !== null &&
+    currDiag.avgTimeSec < 35 &&
+    currDiag.accuracyPct < 55
+  ) {
+    reasons.push(
+      `Fast pacing (${currDiag.avgTimeSec}s/Q) correlated with lower accuracy — slow down on multi-statement traps.`,
+    );
+  }
+
+  return reasons.slice(0, 3);
+}
+
 export function LongitudinalTrendChart({
   attempts,
   papers = [],
@@ -33,6 +200,13 @@ export function LongitudinalTrendChart({
   const [metric, setMetric] = useState<MetricType>("scorePct");
   const [horizon, setHorizon] = useState<HorizonType>("all");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+
+  const paperMap = useMemo(() => {
+    const map = new Map<string, QuestionPaper>();
+    for (const p of papers) map.set(p.id, p);
+    return map;
+  }, [papers]);
 
   // Filter and sort attempts chronologically
   const chronologicalAttempts = useMemo(() => {
@@ -137,8 +311,8 @@ export function LongitudinalTrendChart({
 
   // Chart layout dimensions
   const width = 680;
-  const height = 180;
-  const padding = { top: 25, right: 35, bottom: 35, left: 45 };
+  const height = 200;
+  const padding = { top: 25, right: 35, bottom: 42, left: 45 };
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
 
@@ -214,13 +388,16 @@ export function LongitudinalTrendChart({
     padding,
   ]);
 
-  // Generate SVG path strings
-  const { linePath, areaPath } = useMemo(() => {
-    if (points.length === 0) return { linePath: "", areaPath: "" };
+  // Generate SVG path strings (actual curve + 3-attempt rolling average)
+  const { linePath, areaPath, rollingLinePath } = useMemo(() => {
+    if (points.length === 0) {
+      return { linePath: "", areaPath: "", rollingLinePath: "" };
+    }
     if (points.length === 1) {
       return {
         linePath: `M ${points[0].x} ${points[0].y}`,
         areaPath: "",
+        rollingLinePath: "",
       };
     }
 
@@ -229,7 +406,6 @@ export function LongitudinalTrendChart({
 
     let d = `M ${first.x} ${first.y}`;
     for (let i = 1; i < points.length; i++) {
-      // Smooth cubic bezier or straight line
       const prev = points[i - 1];
       const curr = points[i];
       const cpX = (prev.x + curr.x) / 2;
@@ -239,8 +415,29 @@ export function LongitudinalTrendChart({
     const bottomY = padding.top + chartHeight;
     const a = `${d} L ${last.x} ${bottomY} L ${first.x} ${bottomY} Z`;
 
-    return { linePath: d, areaPath: a };
-  }, [points, padding, chartHeight]);
+    // 3-attempt moving average for signal vs noise
+    let rollingD = "";
+    if (points.length >= 3) {
+      const rollingPts = points.map((pt, idx) => {
+        const start = Math.max(0, idx - 2);
+        const slice = points.slice(start, idx + 1);
+        const avgVal =
+          slice.reduce((sum, item) => sum + item.val, 0) / slice.length;
+        const normY = (avgVal - minVal) / (maxVal - minVal || 1);
+        const y = padding.top + chartHeight - normY * chartHeight;
+        return { x: pt.x, y };
+      });
+      rollingD = `M ${rollingPts[0].x} ${rollingPts[0].y}`;
+      for (let i = 1; i < rollingPts.length; i++) {
+        const prev = rollingPts[i - 1];
+        const curr = rollingPts[i];
+        const cpX = (prev.x + curr.x) / 2;
+        rollingD += ` C ${cpX} ${prev.y}, ${cpX} ${curr.y}, ${curr.x} ${curr.y}`;
+      }
+    }
+
+    return { linePath: d, areaPath: a, rollingLinePath: rollingD };
+  }, [points, padding, chartHeight, minVal, maxVal]);
 
   // Cutoff horizontal reference line Y
   const cutoffY = useMemo(() => {
@@ -248,6 +445,134 @@ export function LongitudinalTrendChart({
     const norm = (cutoffVal - minVal) / (maxVal - minVal || 1);
     return padding.top + chartHeight - norm * chartHeight;
   }, [cutoffVal, minVal, maxVal, chartHeight, padding]);
+
+  const diagnosticsList = useMemo(
+    () =>
+      displayedAttempts.map((att) =>
+        getAttemptDiagnostics(att, paperMap.get(att.paperId)),
+      ),
+    [displayedAttempts, paperMap],
+  );
+
+  const windowAvgScorePct = useMemo(() => {
+    if (diagnosticsList.length === 0) return 0;
+    return (
+      Math.round(
+        (diagnosticsList.reduce((s, d) => s + d.scorePct, 0) /
+          diagnosticsList.length) *
+          10,
+      ) / 10
+    );
+  }, [diagnosticsList]);
+
+  const activeInspectIndex = useMemo(() => {
+    if (displayedAttempts.length === 0) return null;
+    if (hoveredIndex !== null && hoveredIndex < displayedAttempts.length) {
+      return hoveredIndex;
+    }
+    if (selectedIndex !== null && selectedIndex < displayedAttempts.length) {
+      return selectedIndex;
+    }
+    return displayedAttempts.length - 1;
+  }, [displayedAttempts.length, hoveredIndex, selectedIndex]);
+
+  const inspectedData = useMemo(() => {
+    if (activeInspectIndex === null) return null;
+    const attempt = displayedAttempts[activeInspectIndex];
+    const diag = diagnosticsList[activeInspectIndex];
+    const prevAttempt =
+      activeInspectIndex > 0 ? displayedAttempts[activeInspectIndex - 1] : null;
+    const prevDiag =
+      activeInspectIndex > 0 ? diagnosticsList[activeInspectIndex - 1] : null;
+    const reasons = buildCauseEffectReasons(
+      attempt,
+      diag,
+      prevDiag,
+      windowAvgScorePct,
+    );
+    const deltaVsPrev = prevDiag
+      ? Math.round((diag.scorePct - prevDiag.scorePct) * 10) / 10
+      : null;
+    return {
+      index: activeInspectIndex,
+      attempt,
+      diag,
+      prevAttempt,
+      prevDiag,
+      reasons,
+      deltaVsPrev,
+    };
+  }, [
+    activeInspectIndex,
+    displayedAttempts,
+    diagnosticsList,
+    windowAvgScorePct,
+  ]);
+
+  const overallCauseEffect = useMemo(() => {
+    if (displayedAttempts.length < 2) return null;
+    const paired = displayedAttempts.map((att, idx) => ({
+      att,
+      diag: diagnosticsList[idx],
+    }));
+    const sorted = [...paired].sort(
+      (a, b) => a.diag.scorePct - b.diag.scorePct,
+    );
+    const bucketSize = Math.max(1, Math.floor(sorted.length / 3));
+    const bottom = sorted.slice(0, bucketSize);
+    const top = sorted.slice(-bucketSize);
+
+    const avg = (
+      arr: typeof paired,
+      fn: (x: (typeof paired)[number]) => number,
+    ) =>
+      Math.round((arr.reduce((s, x) => s + fn(x), 0) / arr.length) * 10) / 10;
+
+    const topAcc = avg(top, (x) => x.diag.accuracyPct);
+    const botAcc = avg(bottom, (x) => x.diag.accuracyPct);
+    const topAtt = avg(top, (x) => x.diag.attemptRatePct);
+    const botAtt = avg(bottom, (x) => x.diag.attemptRatePct);
+    const topPen = avg(top, (x) => x.diag.penaltyLost);
+    const botPen = avg(bottom, (x) => x.diag.penaltyLost);
+
+    const accGap = Math.round((topAcc - botAcc) * 10) / 10;
+    const attGap = Math.round((topAtt - botAtt) * 10) / 10;
+
+    const minPct = sorted[0].diag.scorePct;
+    const maxPct = sorted[sorted.length - 1].diag.scorePct;
+    const swingRange = Math.round((maxPct - minPct) * 10) / 10;
+
+    const cutoffPctTarget =
+      subjectFilter === "csat" ? 33.3 : subjectFilter === "gs1" ? 45.0 : 45.0;
+    const clearedCount = paired.filter(
+      (x) => x.diag.scorePct >= cutoffPctTarget,
+    ).length;
+
+    let primaryLever = "Accuracy & Negative Marking Control";
+    let prescription = `Bottom mocks lose ${botPen} pts on average to wrong answers vs ${topPen} pts in top mocks. Cap low-confidence guesses.`;
+    if (attGap >= 15 && accGap < 12) {
+      primaryLever = "Attempt Volume & Coverage";
+      prescription = `Top mocks attempt ${topAtt}% vs ${botAtt}% in bottom mocks. Aim for higher first-pass coverage before second-guessing.`;
+    } else if (accGap >= 12) {
+      primaryLever = "Precision & Trap Avoidance";
+      prescription = `Accuracy swings from ${botAcc}% to ${topAcc}% between your bottom and top mocks (costing ${botPen} pts in penalties).`;
+    }
+
+    return {
+      topAcc,
+      botAcc,
+      topAtt,
+      botAtt,
+      topPen,
+      botPen,
+      swingRange,
+      clearedCount,
+      totalCount: paired.length,
+      cutoffPctTarget,
+      primaryLever,
+      prescription,
+    };
+  }, [displayedAttempts, diagnosticsList, subjectFilter]);
 
   const activeHoverPoint = hoveredIndex !== null ? points[hoveredIndex] : null;
 
@@ -473,12 +798,38 @@ export function LongitudinalTrendChart({
               </p>
             </div>
           ) : (
-            <div className="relative">
+            <div className="relative space-y-3">
+              {/* Chart Legend */}
+              <div className="flex items-center justify-between flex-wrap gap-2 text-[10px] text-slate-500">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                    <span className="h-2 w-4 rounded-full bg-indigo-600 inline-block" />
+                    Actual Mock
+                  </span>
+                  {rollingLinePath && (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-sky-700">
+                      <span className="h-0.5 w-4 border-t-2 border-dashed border-sky-500 inline-block" />
+                      3-Mock Rolling Avg
+                    </span>
+                  )}
+                  {cutoffY !== null && (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-rose-600">
+                      <span className="h-0.5 w-4 border-t-2 border-dashed border-rose-500 inline-block" />
+                      Cutoff ({cutoffVal}
+                      {metric !== "score" ? "%" : ""})
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] text-slate-400">
+                  Click any point to inspect cause &amp; effect
+                </span>
+              </div>
+
               {/* Responsive SVG Chart */}
               <div className="w-full overflow-hidden select-none">
                 <svg
                   viewBox={`0 0 ${width} ${height}`}
-                  className="w-full h-44 sm:h-52 overflow-visible"
+                  className="w-full h-48 sm:h-56 overflow-visible"
                 >
                   <defs>
                     <linearGradient
@@ -528,6 +879,54 @@ export function LongitudinalTrendChart({
                     );
                   })}
 
+                  {/* X-axis baseline & sparse mock labels */}
+                  <line
+                    x1={padding.left}
+                    y1={padding.top + chartHeight}
+                    x2={width - padding.right}
+                    y2={padding.top + chartHeight}
+                    stroke="#e2e8f0"
+                    strokeWidth="1"
+                  />
+                  {points.map((pt, idx) => {
+                    const total = points.length;
+                    const step = total <= 8 ? 1 : Math.ceil(total / 7);
+                    const showLabel =
+                      idx === 0 || idx === total - 1 || idx % step === 0;
+                    if (!showLabel) return null;
+                    const diag = diagnosticsList[idx];
+                    return (
+                      <g key={`x-${idx}`}>
+                        <line
+                          x1={pt.x}
+                          y1={padding.top + chartHeight}
+                          x2={pt.x}
+                          y2={padding.top + chartHeight + 4}
+                          stroke="#cbd5e1"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={pt.x}
+                          y={padding.top + chartHeight + 14}
+                          textAnchor="middle"
+                          className="text-[8.5px] fill-slate-500 font-mono font-semibold"
+                        >
+                          #{idx + 1}
+                        </text>
+                        {diag?.shortDate && (
+                          <text
+                            x={pt.x}
+                            y={padding.top + chartHeight + 24}
+                            textAnchor="middle"
+                            className="text-[8px] fill-slate-400"
+                          >
+                            {diag.shortDate}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+
                   {/* Cutoff Reference Line if applicable */}
                   {cutoffY !== null && (
                     <g>
@@ -557,6 +956,19 @@ export function LongitudinalTrendChart({
                     <path d={areaPath} fill="url(#trendAreaGradient)" />
                   )}
 
+                  {/* 3-Mock Rolling Average Trendline */}
+                  {rollingLinePath && (
+                    <path
+                      d={rollingLinePath}
+                      fill="none"
+                      stroke="#0ea5e9"
+                      strokeWidth="1.75"
+                      strokeDasharray="5 4"
+                      strokeLinecap="round"
+                      opacity="0.85"
+                    />
+                  )}
+
                   {/* Curve Line */}
                   {linePath && (
                     <path
@@ -572,21 +984,41 @@ export function LongitudinalTrendChart({
                   {/* Data points */}
                   {points.map((pt) => {
                     const isHovered = hoveredIndex === pt.index;
+                    const isSelected = activeInspectIndex === pt.index;
+                    const aboveCutoff =
+                      cutoffVal !== null ? pt.val >= cutoffVal : null;
+                    const strokeColor =
+                      aboveCutoff === true
+                        ? "#10b981"
+                        : aboveCutoff === false
+                          ? "#f43f5e"
+                          : "#4f46e5";
                     return (
                       <g
                         key={pt.index}
                         className="cursor-pointer"
                         onMouseEnter={() => setHoveredIndex(pt.index)}
                         onMouseLeave={() => setHoveredIndex(null)}
-                        onClick={() => onSelectAttempt?.(pt.attempt)}
+                        onClick={() => setSelectedIndex(pt.index)}
                       >
+                        {isSelected && (
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={9}
+                            fill={strokeColor}
+                            fillOpacity="0.14"
+                          />
+                        )}
                         <circle
                           cx={pt.x}
                           cy={pt.y}
-                          r={isHovered ? 6 : 3.5}
-                          fill={isHovered ? "#4f46e5" : "#ffffff"}
-                          stroke="#4f46e5"
-                          strokeWidth={isHovered ? 3 : 2}
+                          r={isHovered || isSelected ? 5.5 : 3.5}
+                          fill={
+                            isHovered || isSelected ? strokeColor : "#ffffff"
+                          }
+                          stroke={strokeColor}
+                          strokeWidth={isHovered || isSelected ? 2.5 : 2}
                           className="transition-all duration-150"
                         />
                       </g>
@@ -604,11 +1036,12 @@ export function LongitudinalTrendChart({
                       85,
                       Math.max(15, (activeHoverPoint.x / width) * 100),
                     )}%`,
-                    top: `${Math.max(5, (activeHoverPoint.y / height) * 60)}%`,
+                    top: `${Math.max(8, (activeHoverPoint.y / height) * 58)}%`,
                     transform: "translate(-50%, -100%)",
                   }}
                 >
                   <div className="font-bold text-slate-900 truncate max-w-[220px]">
+                    #{activeHoverPoint.index + 1} ·{" "}
                     {activeHoverPoint.attempt.paperLabel}
                   </div>
                   <div className="flex items-center gap-3 text-[11px] text-slate-600 font-mono">
@@ -629,7 +1062,189 @@ export function LongitudinalTrendChart({
                   </div>
                   <div className="text-[10px] text-slate-400">
                     {formatDateTime(activeHoverPoint.attempt.startedAt)} &bull;
-                    Click to view review
+                    Click to pin cause-effect
+                  </div>
+                </div>
+              )}
+
+              {/* Per-Mock Cause & Effect Inspector */}
+              {inspectedData && (
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 font-mono">
+                          Mock #{inspectedData.index + 1}
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900 truncate max-w-[260px] sm:max-w-[380px]">
+                          {inspectedData.attempt.paperLabel}
+                        </h4>
+                        {inspectedData.deltaVsPrev !== null && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md font-mono ${
+                              inspectedData.deltaVsPrev > 0
+                                ? "bg-emerald-100 text-emerald-800"
+                                : inspectedData.deltaVsPrev < 0
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {inspectedData.deltaVsPrev > 0 ? "+" : ""}
+                            {inspectedData.deltaVsPrev}% vs prev
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        {formatDateTime(inspectedData.attempt.startedAt)}
+                      </p>
+                    </div>
+
+                    {onSelectAttempt && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectAttempt(inspectedData.attempt)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 transition-colors cursor-pointer shrink-0"
+                      >
+                        <span>Open Review</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Key Causal Metrics Row */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
+                      <span className="text-[10px] text-slate-400 block">
+                        Score %
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {inspectedData.diag.scorePct}% (
+                        {inspectedData.attempt.score}/
+                        {inspectedData.attempt.maxScore || 200})
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
+                      <span className="text-[10px] text-slate-400 block">
+                        Attempt Rate
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {inspectedData.diag.attemptRatePct}% (
+                        {inspectedData.attempt.answered}/
+                        {inspectedData.attempt.totalQuestions})
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
+                      <span className="text-[10px] text-slate-400 block">
+                        Accuracy
+                      </span>
+                      <span className="font-mono font-bold text-teal-700">
+                        {inspectedData.diag.accuracyPct}% (
+                        {inspectedData.attempt.correct}✓ /{" "}
+                        {inspectedData.attempt.incorrect}✗)
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
+                      <span className="text-[10px] text-slate-400 block">
+                        Negative Penalty
+                      </span>
+                      <span className="font-mono font-bold text-rose-600">
+                        -{inspectedData.diag.penaltyLost} pts
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Cause-Effect Takeaways */}
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1">
+                      <Activity className="h-3 w-3" />
+                      Cause &amp; Effect Diagnosis
+                    </p>
+                    <ul className="space-y-1">
+                      {inspectedData.reasons.map((reason, rIdx) => (
+                        <li
+                          key={rIdx}
+                          className="text-[11px] text-slate-700 leading-snug flex items-start gap-1.5"
+                        >
+                          <span className="text-indigo-500 font-bold mt-0.5">
+                            &bull;
+                          </span>
+                          <span>{reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {/* Overall Trajectory Drivers (Top vs Bottom Mocks) */}
+              {overallCauseEffect && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <Sparkles className="h-3 w-3 text-indigo-600" />
+                      <span>Primary Score Driver</span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-900">
+                      {overallCauseEffect.primaryLever}
+                    </p>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      {overallCauseEffect.prescription}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <Target className="h-3 w-3 text-emerald-600" />
+                      <span>Top vs Bottom Mocks</span>
+                    </div>
+                    <div className="text-[11px] text-slate-700 space-y-0.5 font-mono">
+                      <div>
+                        Accuracy:{" "}
+                        <strong className="text-emerald-700">
+                          {overallCauseEffect.topAcc}%
+                        </strong>{" "}
+                        vs{" "}
+                        <strong className="text-rose-600">
+                          {overallCauseEffect.botAcc}%
+                        </strong>
+                      </div>
+                      <div>
+                        Attempts: <strong>{overallCauseEffect.topAtt}%</strong>{" "}
+                        vs <strong>{overallCauseEffect.botAtt}%</strong>
+                      </div>
+                      <div>
+                        Penalty:{" "}
+                        <strong className="text-emerald-700">
+                          -{overallCauseEffect.topPen}
+                        </strong>{" "}
+                        vs{" "}
+                        <strong className="text-rose-600">
+                          -{overallCauseEffect.botPen} pts
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <AlertTriangle className="h-3 w-3 text-amber-600" />
+                      <span>Volatility &amp; Cutoff</span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-900 font-mono">
+                      {overallCauseEffect.clearedCount}/
+                      {overallCauseEffect.totalCount} cleared{" "}
+                      {overallCauseEffect.cutoffPctTarget}%
+                    </p>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      Score range spans{" "}
+                      <strong className="font-mono">
+                        {overallCauseEffect.swingRange}%
+                      </strong>{" "}
+                      across this window.{" "}
+                      {overallCauseEffect.swingRange >= 25
+                        ? "High volatility — standardize your attempt strategy."
+                        : "Consistent band — focus on raising your floor."}
+                    </p>
                   </div>
                 </div>
               )}

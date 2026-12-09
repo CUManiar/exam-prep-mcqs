@@ -10,22 +10,20 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { Attempt } from "../../lib/types";
 import {
-  addReadingLog,
+  clearLegacyReadingLogsStorage,
   computeStudyStats,
+  createReadingLogEntry,
   getRevisionBuckets,
-  loadReadingLogs,
-  loadStudyLogs,
   matchReadingToSyllabus,
   ReadingLogEntry,
-  saveReadingLogs,
-  toggleReadingPinToMistakes,
-  toggleReadingRecalled,
   toLocalDateKey,
 } from "../../lib/studyTracker";
 import {
+  deleteUserReadingLogFromSupabase,
   fetchUserReadingLogsFromSupabase,
   upsertUserReadingLogToSupabase,
 } from "../../lib/supabase";
@@ -43,21 +41,18 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   const [pinToMistakes, setPinToMistakes] = useState<boolean>(false);
 
   useEffect(() => {
-    const local = loadReadingLogs(currentUser?.id);
-    setReadingLogs(local);
-    if (!currentUser?.id) return;
+    clearLegacyReadingLogsStorage(currentUser?.id);
+    if (!currentUser?.id) {
+      setReadingLogs([]);
+      return;
+    }
     let cancelled = false;
     fetchUserReadingLogsFromSupabase(currentUser.id).then((remote) => {
-      if (cancelled || remote.length === 0) return;
-      const mergedMap = new Map<string, ReadingLogEntry>();
-      for (const item of [...remote, ...local]) {
-        if (!mergedMap.has(item.id)) mergedMap.set(item.id, item);
-      }
-      const merged = Array.from(mergedMap.values()).sort((a, b) =>
+      if (cancelled) return;
+      const sorted = [...remote].sort((a, b) =>
         a.createdAt < b.createdAt ? 1 : -1,
       );
-      saveReadingLogs(merged, currentUser.id);
-      setReadingLogs(merged);
+      setReadingLogs(sorted);
     });
     return () => {
       cancelled = true;
@@ -65,8 +60,8 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   }, [currentUser?.id]);
 
   const stats = useMemo(
-    () => computeStudyStats(loadStudyLogs(currentUser?.id), attempts),
-    [attempts, currentUser?.id],
+    () => computeStudyStats([], attempts, new Date(), readingLogs),
+    [attempts, readingLogs],
   );
 
   const liveSyllabusMatches = useMemo(
@@ -87,23 +82,55 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
   const handleSaveReading = (e: React.FormEvent) => {
     e.preventDefault();
     if (!whatRead.trim()) return;
-    const updated = addReadingLog(
-      {
-        whatRead,
-        recallNote,
-        matchedTopics: liveSyllabusMatches,
-        recallInDays: 1,
-        pinToMistakes,
-      },
-      currentUser?.id,
-    );
-    setReadingLogs(updated);
-    if (currentUser?.id && updated[0]) {
-      void upsertUserReadingLogToSupabase(currentUser.id, updated[0]);
+    const entry = createReadingLogEntry({
+      whatRead,
+      recallNote,
+      matchedTopics: liveSyllabusMatches,
+      recallInDays: 1,
+      pinToMistakes,
+    });
+    setReadingLogs((prev) => [entry, ...prev]);
+    if (currentUser?.id) {
+      void upsertUserReadingLogToSupabase(currentUser.id, entry);
     }
     setWhatRead("");
     setRecallNote("");
     setPinToMistakes(false);
+  };
+
+  const handleToggleRecalled = (id: string) => {
+    let updatedEntry: ReadingLogEntry | undefined;
+    setReadingLogs((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        updatedEntry = { ...item, recalled: !item.recalled };
+        return updatedEntry;
+      }),
+    );
+    if (currentUser?.id && updatedEntry) {
+      void upsertUserReadingLogToSupabase(currentUser.id, updatedEntry);
+    }
+  };
+
+  const handleTogglePinToMistakes = (id: string) => {
+    let updatedEntry: ReadingLogEntry | undefined;
+    setReadingLogs((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        updatedEntry = { ...item, pinToMistakes: !item.pinToMistakes };
+        return updatedEntry;
+      }),
+    );
+    if (currentUser?.id && updatedEntry) {
+      void upsertUserReadingLogToSupabase(currentUser.id, updatedEntry);
+    }
+  };
+
+  const handleDeleteReading = (id: string) => {
+    setReadingLogs((prev) => prev.filter((item) => item.id !== id));
+    if (currentUser?.id) {
+      void deleteUserReadingLogFromSupabase(currentUser.id, id);
+    }
   };
 
   return (
@@ -214,22 +241,30 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
                         </p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReadingLogs(
-                          toggleReadingPinToMistakes(entry.id, currentUser?.id),
-                        )
-                      }
-                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
-                        entry.pinToMistakes
-                          ? "border-rose-200 bg-rose-50 text-rose-700"
-                          : "border-slate-200 bg-white text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      <BookmarkPlus className="h-3 w-3" />
-                      <span>{entry.pinToMistakes ? "In Mistakes" : "Pin"}</span>
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePinToMistakes(entry.id)}
+                        className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                          entry.pinToMistakes
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : "border-slate-200 bg-white text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        <BookmarkPlus className="h-3 w-3" />
+                        <span>
+                          {entry.pinToMistakes ? "In Mistakes" : "Pin"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReading(entry.id)}
+                        className="rounded-lg border border-slate-200 bg-white p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        title="Delete log"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -288,11 +323,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() =>
-                              setReadingLogs(
-                                toggleReadingRecalled(item.id, currentUser?.id),
-                              )
-                            }
+                            onClick={() => handleToggleRecalled(item.id)}
                             className={`rounded-lg border p-1 cursor-pointer ${
                               item.recalled
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -308,14 +339,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setReadingLogs(
-                                toggleReadingPinToMistakes(
-                                  item.id,
-                                  currentUser?.id,
-                                ),
-                              )
-                            }
+                            onClick={() => handleTogglePinToMistakes(item.id)}
                             className={`rounded-lg border p-1 cursor-pointer ${
                               item.pinToMistakes
                                 ? "border-rose-200 bg-rose-50 text-rose-700"

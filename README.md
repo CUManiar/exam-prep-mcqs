@@ -99,6 +99,10 @@ history, diagnose weak areas, grade answers, save paper imports, or record attem
 - **`replace_syllabus_markdown`** & **`set_syllabus_item_completion`**: Track custom syllabus outlines with automatic parent-child due dates.
 - **`get_revision_context`**: Pull unified revision context for any syllabus topic (articles, historical accuracy, matching test questions across the library) or target question with candidate attempt mistakes.
 - **`save_revision_note`**: Save high-yield revision takeaways, case laws, or formulas directly to a syllabus topic or to a question attempt note.
+- **`list_daily_reading_logs`**: List daily reading/study task logs and 1, 3, 7, and 30-day spaced revision buckets from Supabase (`daily_reading_logs`), with optional `date`, `pinnedOnly`, `unrecalledOnly`, and `limit` filters.
+- **`log_daily_reading`**: Log a daily reading/study task to Supabase with automatic syllabus topic matching, optional `recallNote`, `recallInDays`, `date`, and `pinToMistakes`.
+- **`update_daily_reading_log`**: Mark a daily reading log as revised (`recalled`), toggle `pinToMistakes` for the Mistake Notebook, or update `recallNote`.
+- **`delete_daily_reading_log`**: Delete a daily reading/study task log entry by `id`.
 
 ### 3-Tier Topic Hierarchy & Question Tagging
 
@@ -139,3 +143,7 @@ The MCP server uses `portal:read` and `portal:write` scopes. Write tools are
 described as write actions so clients can request confirmation before changing
 student data. OAuth tokens are stored as hashes in Supabase; the fallback
 memory store is intended only for local development without Supabase.
+
+### Daily Reading & Spaced Revision (Supabase + MCP)
+
+Daily reading and study task logs are persisted directly in the Supabase `daily_reading_logs` table (see `supabase/migrations/20261209_daily_reading_logs.sql`) with Row-Level Security (`auth.uid() = user_id`), rather than browser `localStorage`. Both the dashboard **Daily Log & Spaced Revision (1 · 3 · 7 · 30d)** widget, the **Mistake Notebook** (for pinned entries), and the MCP tools (`list_daily_reading_logs`, `log_daily_reading`, `update_daily_reading_log`, `delete_daily_reading_log`) read and write to the same Supabase table so progress stays synchronized across devices and AI assistants.

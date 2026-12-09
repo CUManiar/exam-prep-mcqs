@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  formatFriendlyAiError,
   getUpscRevisionSystemPrompt,
   cleanMarkdownContent,
 } from "../../../../lib/revisionAi";
@@ -483,7 +484,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json(
         {
-          error: `${provider.toUpperCase()} API Error: ${result.error || "Request failed. Please verify your API key or quota."}`,
+          error: formatFriendlyAiError(result.error, provider),
           needsApiKey: true,
         },
         { status: 400 },

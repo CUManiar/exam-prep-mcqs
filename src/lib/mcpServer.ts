@@ -47,7 +47,16 @@ import {
   sortAttemptsLatestFirst,
   getUserMainsSessions,
   aggregateMainsFeedback,
+  getUserDailyReadingLogs,
+  upsertUserDailyReadingLog,
+  deleteUserDailyReadingLog,
 } from "./mcpData";
+import {
+  createReadingLogEntry,
+  getRevisionBuckets,
+  matchReadingToSyllabus,
+  toLocalDateKey,
+} from "./studyTracker";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, hasMcpScope } from "./mcpAuth";
 import {
   getSyllabusCompletion,
@@ -1033,7 +1042,7 @@ export function createPortalMcpServer(
     { name: "UPSC Prep Hub", version: "1.0.0" },
     {
       instructions:
-        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes (note: calculations, formulas, elimination steps) and existing feedback (evaluationComment). Use attach_question_evaluations to attach question-specific evaluator feedback (e.g., verifying whether calculations were sound or calling out flawed arithmetic/lucky guesses that happened to match the correct option), and use grade_attempt_questions to update marks, tags, or feedback—this automatically recalculates the attempt's score, percentage, and accuracy using the paper's current marks. For overall post-exam strategy notes, use attach_attempt_reflection. For vocabulary and Study Aids, use list_vocab_cards, add_vocab_card, toggle_vocab_mastery, delete_vocab_card, get_vocab_practice_question, evaluate_vocab_sentence, and get_daily_motivation. For UPSC Mains answer writing evaluations, cumulative feedback analysis, recurring weaknesses, and score patterns across GS-1 through GS-4 and Optionals, use get_mains_evaluation_insights. Ask for confirmation before calling write tools, especially imports, score changes, or visibility changes.",
+        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes (note: calculations, formulas, elimination steps) and existing feedback (evaluationComment). Use attach_question_evaluations to attach question-specific evaluator feedback (e.g., verifying whether calculations were sound or calling out flawed arithmetic/lucky guesses that happened to match the correct option), and use grade_attempt_questions to update marks, tags, or feedback—this automatically recalculates the attempt's score, percentage, and accuracy using the paper's current marks. For overall post-exam strategy notes, use attach_attempt_reflection. For vocabulary and Study Aids, use list_vocab_cards, add_vocab_card, toggle_vocab_mastery, delete_vocab_card, get_vocab_practice_question, evaluate_vocab_sentence, and get_daily_motivation. For Daily Reading Logs & Spaced Revision (1/3/7/30-day tasks), use list_daily_reading_logs, log_daily_reading, update_daily_reading_log, and delete_daily_reading_log. For UPSC Mains answer writing evaluations, cumulative feedback analysis, recurring weaknesses, and score patterns across GS-1 through GS-4 and Optionals, use get_mains_evaluation_insights. Ask for confirmation before calling write tools, especially imports, score changes, or visibility changes.",
       maxToolInputElements: 5000,
     },
   );
@@ -2928,6 +2937,221 @@ export function createPortalMcpServer(
       );
 
       return textResult(insights);
+    },
+  );
+
+  server.registerTool(
+    "list_daily_reading_logs",
+    {
+      title: "List daily reading logs and spaced revision tasks",
+      description:
+        "Retrieve the student's daily reading/study task logs and 1, 3, 7, and 30-day spaced revision buckets from Supabase.",
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        date: z
+          .string()
+          .optional()
+          .describe(
+            "Optional YYYY-MM-DD filter to view logs from a single day.",
+          ),
+        pinnedOnly: z
+          .boolean()
+          .optional()
+          .describe(
+            "If true, return only logs pinned to the Mistake Notebook.",
+          ),
+        unrecalledOnly: z
+          .boolean()
+          .optional()
+          .describe("If true, return only logs not yet marked as revised."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Maximum number of log entries to return (default 50)."),
+      },
+    },
+    async ({
+      date,
+      pinnedOnly = false,
+      unrecalledOnly = false,
+      limit = 50,
+    }) => {
+      const authError = scopeError(scope, MCP_READ_SCOPE);
+      if (authError) return authError;
+
+      const allLogs = await getUserDailyReadingLogs(userId);
+      const todayKey = toLocalDateKey(new Date());
+      let filtered = allLogs;
+      if (date) {
+        filtered = filtered.filter((l) => l.date === date.trim());
+      }
+      if (pinnedOnly) {
+        filtered = filtered.filter((l) => l.pinToMistakes);
+      }
+      if (unrecalledOnly) {
+        filtered = filtered.filter((l) => !l.recalled);
+      }
+
+      const revisionBuckets = getRevisionBuckets(allLogs);
+
+      return textResult({
+        totalLogs: allLogs.length,
+        todayCount: allLogs.filter((l) => l.date === todayKey).length,
+        pinnedToMistakesCount: allLogs.filter((l) => l.pinToMistakes).length,
+        logs: filtered.slice(0, limit),
+        revisionBuckets,
+      });
+    },
+  );
+
+  server.registerTool(
+    "log_daily_reading",
+    {
+      title: "Log a daily reading or study task",
+      description:
+        "Add a new daily reading or study task entry to Supabase with automatic syllabus topic matching and optional Mistake Notebook pinning.",
+      annotations: { readOnlyHint: false },
+      inputSchema: {
+        whatRead: z
+          .string()
+          .min(1)
+          .describe("Topic, chapter, or task completed today."),
+        recallNote: z
+          .string()
+          .optional()
+          .describe("Optional key points or tricky facts to remember."),
+        recallInDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe("Days until first spaced recall prompt (default 1)."),
+        pinToMistakes: z
+          .boolean()
+          .optional()
+          .describe("Whether to pin this entry to the Mistake Notebook."),
+        date: z
+          .string()
+          .optional()
+          .describe("Optional YYYY-MM-DD override (defaults to today)."),
+      },
+    },
+    async ({
+      whatRead,
+      recallNote,
+      recallInDays = 1,
+      pinToMistakes = false,
+      date,
+    }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const syllabus = await getUserSyllabus(userId);
+      const matchedTopics = matchReadingToSyllabus(
+        `${whatRead} ${recallNote || ""}`,
+        syllabus,
+      );
+      const entry = createReadingLogEntry({
+        whatRead,
+        recallNote,
+        matchedTopics,
+        recallInDays,
+        pinToMistakes,
+      });
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+        entry.date = date.trim();
+      }
+
+      await upsertUserDailyReadingLog(userId, entry);
+
+      return textResult({
+        saved: true,
+        entry,
+      });
+    },
+  );
+
+  server.registerTool(
+    "update_daily_reading_log",
+    {
+      title: "Update a daily reading log",
+      description:
+        "Mark a daily reading log as revised/recalled, toggle its Mistake Notebook pin, or update its recall note.",
+      annotations: { readOnlyHint: false },
+      inputSchema: {
+        id: z.string().min(1).describe("Daily reading log ID."),
+        recalled: z
+          .boolean()
+          .optional()
+          .describe("Set whether this log has been revised."),
+        pinToMistakes: z
+          .boolean()
+          .optional()
+          .describe("Set whether this log is pinned to the Mistake Notebook."),
+        recallNote: z
+          .string()
+          .optional()
+          .describe("Optional updated recall note."),
+      },
+    },
+    async ({ id, recalled, pinToMistakes, recallNote }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const logs = await getUserDailyReadingLogs(userId);
+      const existing = logs.find((l) => l.id === id);
+      if (!existing) {
+        return errorResult(`Daily reading log "${id}" was not found.`);
+      }
+
+      const updated = {
+        ...existing,
+        ...(typeof recalled === "boolean" ? { recalled } : {}),
+        ...(typeof pinToMistakes === "boolean" ? { pinToMistakes } : {}),
+        ...(typeof recallNote === "string"
+          ? { recallNote: recallNote.trim() || undefined }
+          : {}),
+      };
+
+      await upsertUserDailyReadingLog(userId, updated);
+
+      return textResult({
+        updated: true,
+        entry: updated,
+      });
+    },
+  );
+
+  server.registerTool(
+    "delete_daily_reading_log",
+    {
+      title: "Delete a daily reading log",
+      description: "Delete a daily reading/study task log entry by ID.",
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      inputSchema: {
+        id: z.string().min(1).describe("Daily reading log ID to delete."),
+      },
+    },
+    async ({ id }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const logs = await getUserDailyReadingLogs(userId);
+      const existing = logs.find((l) => l.id === id);
+      if (!existing) {
+        return errorResult(`Daily reading log "${id}" was not found.`);
+      }
+
+      await deleteUserDailyReadingLog(userId, id);
+
+      return textResult({
+        deleted: true,
+        id,
+      });
     },
   );
 
