@@ -575,6 +575,27 @@ export function AttemptReviewView({
     }
   };
 
+  const handleToggleReviewed = (qNo: number) => {
+    const updatedAnswers = { ...attempt.answers };
+    const existing = updatedAnswers[qNo];
+    const nextReviewed = !existing?.reviewed;
+    if (existing) {
+      updatedAnswers[qNo] = {
+        ...existing,
+        reviewed: nextReviewed,
+        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
+      };
+    } else {
+      updatedAnswers[qNo] = {
+        questionNo: qNo,
+        selected: null,
+        reviewed: nextReviewed,
+        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
+      };
+    }
+    onUpdate({ ...attempt, answers: updatedAnswers });
+  };
+
   // Keyboard navigation shortcuts: J/K for navigating single questions (REVIEW screen only)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -613,16 +634,21 @@ export function AttemptReviewView({
           e.preventDefault();
           handleNavigateNext();
         }
+      } else if (key === "r" || key === "R") {
+        e.preventDefault();
+        handleToggleReviewed(activeQuestionNo);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    activeQuestionNo,
     canNavigateNext,
     canNavigatePrev,
     handleNavigateNext,
     handleNavigatePrev,
+    handleToggleReviewed,
     isMarkdownPaper,
     showPaperSplit,
     reviewViewMode,
@@ -638,27 +664,6 @@ export function AttemptReviewView({
         questionNo: qNo,
         selected: null,
         note: noteText,
-      };
-    }
-    onUpdate({ ...attempt, answers: updatedAnswers });
-  };
-
-  const handleToggleReviewed = (qNo: number) => {
-    const updatedAnswers = { ...attempt.answers };
-    const existing = updatedAnswers[qNo];
-    const nextReviewed = !existing?.reviewed;
-    if (existing) {
-      updatedAnswers[qNo] = {
-        ...existing,
-        reviewed: nextReviewed,
-        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
-      };
-    } else {
-      updatedAnswers[qNo] = {
-        questionNo: qNo,
-        selected: null,
-        reviewed: nextReviewed,
-        reviewedAt: nextReviewed ? new Date().toISOString() : undefined,
       };
     }
     onUpdate({ ...attempt, answers: updatedAnswers });

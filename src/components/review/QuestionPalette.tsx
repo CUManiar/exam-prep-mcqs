@@ -357,6 +357,41 @@ export function QuestionPalette({
         })}
       </div>
 
+      {/* Always-visible Active Question Reviewed Quick Action */}
+      {onToggleReviewed && (
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          {(() => {
+            const activeQ = questions.find(
+              (q) => q.questionNo === activeQuestionNo,
+            );
+            const isActiveReviewed = Boolean(activeQ?.reviewed);
+            return (
+              <>
+                <span className="text-[11px] font-mono font-bold text-slate-600">
+                  Active: Q{activeQuestionNo}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleReviewed(activeQuestionNo)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    isActiveReviewed
+                      ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800"
+                  }`}
+                  title="Toggle reviewed status (Shortcut: R)"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{isActiveReviewed ? "Reviewed" : "Mark Reviewed"}</span>
+                  <kbd className="ml-0.5 rounded bg-white/80 border border-slate-200 px-1 text-[9px] font-mono text-slate-500">
+                    R
+                  </kbd>
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Accordion Expansion Block (Opens on click, collapsed until expanded) */}
       {expandedQuestion && (
         <div className="mt-2.5 pt-2.5 border-t border-slate-200/90 space-y-3 animate-in fade-in duration-150">
