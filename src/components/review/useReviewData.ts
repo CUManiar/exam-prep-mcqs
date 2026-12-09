@@ -16,7 +16,7 @@ import {
   parseMarkdownHeader,
   ParsedMarkdownHeader,
 } from "../../lib/markdownPaperParser";
-import { getCustomPapers } from "../../lib/storage";
+import { getCustomPapers, getEphemeralPracticePaper } from "../../lib/storage";
 import {
   CutoffVerdict,
   TakeawayItem,
@@ -49,6 +49,9 @@ function matchPaper(
         p.id.toLowerCase() === (attempt.paperId || "").toLowerCase(),
     );
     if (customMatch) return customMatch;
+
+    const ephemeralMatch = getEphemeralPracticePaper(attempt.paperId);
+    if (ephemeralMatch) return ephemeralMatch;
   }
 
   if (!attempt.paperId?.startsWith("custom_")) {
@@ -165,7 +168,6 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   // Markdown parsing
   const markdownQuestions: ParsedQuestion[] = useMemo(() => {
-    if (!isMarkdownPaper) return [];
     if (matchedPaper?.parsedQuestions?.length)
       return matchedPaper.parsedQuestions;
     if (matchedPaper?.markdownContent)
@@ -174,8 +176,26 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     if (found?.parsedQuestions?.length) return found.parsedQuestions;
     if (found?.markdownContent)
       return parseQuestionnaireMarkdown(found.markdownContent);
+
+    const fromAnswers: ParsedQuestion[] = [];
+    for (const ans of Object.values(attempt.answers || {})) {
+      if (ans?.questionText) {
+        fromAnswers.push({
+          questionNo: ans.questionNo,
+          text: ans.questionText,
+          options: ans.options || {},
+          answer: ans.correctAnswer,
+          explanation: ans.explanation,
+          subject: ans.subject,
+          topic: ans.topic,
+        });
+      }
+    }
+    if (fromAnswers.length > 0) {
+      return fromAnswers.sort((a, b) => a.questionNo - b.questionNo);
+    }
     return [];
-  }, [isMarkdownPaper, matchedPaper, attempt.paperId]);
+  }, [matchedPaper, attempt.paperId, attempt.answers]);
 
   const markdownHeader: ParsedMarkdownHeader | string[] | undefined =
     useMemo(() => {

@@ -32,6 +32,7 @@ interface QuestionPaletteProps {
   isMarkdownPaper?: boolean;
   markdownQuestions?: ParsedQuestion[];
   onSaveQuestionNote?: (qNo: number, note: string) => void;
+  onToggleReviewed?: (qNo: number) => void;
   onSaveEvaluationComment?: (qNo: number, comment: string) => void;
   onSetSubjectiveAssessment?: (
     qNo: number,
@@ -62,6 +63,7 @@ export function QuestionPalette({
   isMarkdownPaper = false,
   markdownQuestions = [],
   onSaveQuestionNote,
+  onToggleReviewed,
   onSaveEvaluationComment,
   onSetSubjectiveAssessment,
   onNavigatePrev,
@@ -238,8 +240,14 @@ export function QuestionPalette({
             Pending
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+            <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
             Skip
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
+              <Check className="h-1.5 w-1.5 stroke-[3]" />
+            </span>
+            Reviewed ({questions.filter((q) => q.reviewed).length})
           </span>
         </div>
       </div>
@@ -305,7 +313,7 @@ export function QuestionPalette({
               "bg-indigo-50 text-indigo-700 border-indigo-300 hover:bg-indigo-100";
           } else if (isSkipped) {
             badgeColor =
-              "bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100";
+              "bg-violet-50 text-violet-700 border-violet-300 border-dashed hover:bg-violet-100";
           }
 
           return (
@@ -322,11 +330,21 @@ export function QuestionPalette({
                   ? "ring-2 ring-indigo-600 ring-offset-1 font-black shadow-xs z-10 scale-105"
                   : isSelected
                     ? "ring-2 ring-slate-400 font-black"
-                    : ""
+                    : q.reviewed
+                      ? "ring-2 ring-slate-800/75 ring-offset-1"
+                      : ""
               }`}
-              title={`Question ${q.questionNo} - Click to ${isCurrentExpanded ? "collapse" : "view details"}`}
+              title={`Question ${q.questionNo}${q.reviewed ? " (Reviewed)" : ""} - Click to ${isCurrentExpanded ? "collapse" : "view details"}`}
             >
               <span>{q.questionNo}</span>
+              {q.reviewed && (
+                <span
+                  className="absolute -top-1.5 -left-1.5 h-3.5 w-3.5 rounded-full bg-slate-900 text-white flex items-center justify-center ring-1 ring-white shadow-2xs"
+                  title="Reviewed"
+                >
+                  <Check className="h-2.5 w-2.5 stroke-[3]" />
+                </span>
+              )}
               {q.flagged && (
                 <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-1 ring-white" />
               )}
@@ -340,6 +358,41 @@ export function QuestionPalette({
           );
         })}
       </div>
+
+      {/* Always-visible Active Question Reviewed Quick Action */}
+      {onToggleReviewed && (
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          {(() => {
+            const activeQ = questions.find(
+              (q) => q.questionNo === activeQuestionNo,
+            );
+            const isActiveReviewed = Boolean(activeQ?.reviewed);
+            return (
+              <>
+                <span className="text-[11px] font-mono font-bold text-slate-600">
+                  Active: Q{activeQuestionNo}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleReviewed(activeQuestionNo)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    isActiveReviewed
+                      ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800"
+                  }`}
+                  title="Toggle reviewed status (Shortcut: R)"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{isActiveReviewed ? "Reviewed" : "Mark Reviewed"}</span>
+                  <kbd className="ml-0.5 rounded bg-white/80 border border-slate-200 px-1 text-[9px] font-mono text-slate-500">
+                    R
+                  </kbd>
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
 
       {/* Accordion Expansion Block (Opens on click, collapsed until expanded) */}
       {expandedQuestion && (
@@ -388,7 +441,7 @@ export function QuestionPalette({
                   <span>Pending Evaluation</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200">
                   Skipped · 0 pts
                 </span>
               )}
@@ -401,6 +454,27 @@ export function QuestionPalette({
             </div>
 
             <div className="flex items-center gap-2 text-xs">
+              {onToggleReviewed && (
+                <button
+                  type="button"
+                  onClick={() => onToggleReviewed(expandedQuestion.questionNo)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                    expandedQuestion.reviewed
+                      ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-700"
+                  }`}
+                  title={
+                    expandedQuestion.reviewed
+                      ? "Marked as reviewed (click to undo)"
+                      : "Mark this question as reviewed"
+                  }
+                >
+                  <Check className="h-3 w-3" />
+                  <span>
+                    {expandedQuestion.reviewed ? "Reviewed" : "Mark Reviewed"}
+                  </span>
+                </button>
+              )}
               <span className="font-mono text-xs text-slate-500 flex items-center gap-0.5">
                 <Clock className="h-3 w-3 text-slate-400" />
                 {expandedQuestion.timeSpentSeconds || 0}s

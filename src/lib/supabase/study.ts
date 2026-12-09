@@ -287,15 +287,50 @@ export async function saveUserRevisionSessionsToSupabase(
   const supabase = getSupabaseClient();
   if (!supabase || !userId) return false;
   try {
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        revision_sessions: sessions,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId);
+    if (sessions.length === 0) {
+      const { error } = await supabase
+        .from("revision_sessions")
+        .delete()
+        .eq("user_id", userId);
+      return !error;
+    }
 
-    return !error;
+    const rows = sessions.map((s) => ({
+      user_id: userId,
+      id: String(s.id),
+      title: s.title || "Revision Session",
+      stage: s.stage || "prelims",
+      format: s.format || "dossier",
+      optional_subject: s.optionalSubject || null,
+      topic: s.topic || null,
+      paper_id: s.paperId || null,
+      question_no: typeof s.questionNo === "number" ? s.questionNo : null,
+      messages: Array.isArray(s.messages) ? s.messages : [],
+      updated_at: s.updatedAt || new Date().toISOString(),
+    }));
+
+    const { error: upsertError } = await supabase
+      .from("revision_sessions")
+      .upsert(rows, { onConflict: "user_id,id" });
+    if (upsertError) return false;
+
+    const { data: existingRows } = await supabase
+      .from("revision_sessions")
+      .select("id")
+      .eq("user_id", userId);
+    const keepIds = new Set(rows.map((r) => r.id));
+    const staleIds = (existingRows || [])
+      .map((r) => r.id)
+      .filter((id) => !keepIds.has(id));
+    if (staleIds.length > 0) {
+      await supabase
+        .from("revision_sessions")
+        .delete()
+        .eq("user_id", userId)
+        .in("id", staleIds);
+    }
+
+    return true;
   } catch (err) {
     console.warn("Failed saving revision sessions to Supabase:", err);
     return false;
@@ -308,19 +343,50 @@ export async function fetchUserRevisionSessionsFromSupabase(
   const supabase = getSupabaseClient();
   if (!supabase || !userId) return [];
   try {
-    const { data: profileData, error } = await supabase
-      .from("profiles")
-      .select("revision_sessions")
-      .eq("id", userId)
-      .maybeSingle();
+    const { data, error } = await supabase
+      .from("revision_sessions")
+      .select("*")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(50);
 
-    if (!error && profileData && Array.isArray(profileData.revision_sessions)) {
-      return profileData.revision_sessions;
+    if (!error && Array.isArray(data)) {
+      return data.map((r) => ({
+        id: r.id,
+        title: r.title || "Revision Session",
+        stage: r.stage || "prelims",
+        format: r.format || "dossier",
+        optionalSubject: r.optional_subject || undefined,
+        topic: r.topic || undefined,
+        paperId: r.paper_id || undefined,
+        questionNo:
+          typeof r.question_no === "number" ? r.question_no : undefined,
+        messages: Array.isArray(r.messages) ? r.messages : [],
+        updatedAt: r.updated_at || new Date().toISOString(),
+      }));
     }
     return [];
   } catch (err) {
     console.warn("Failed fetching revision sessions from Supabase:", err);
     return [];
+  }
+}
+
+export async function deleteUserRevisionSessionFromSupabase(
+  userId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId || !sessionId) return false;
+  try {
+    const { error } = await supabase
+      .from("revision_sessions")
+      .delete()
+      .eq("user_id", userId)
+      .eq("id", sessionId);
+    return !error;
+  } catch {
+    return false;
   }
 }
 

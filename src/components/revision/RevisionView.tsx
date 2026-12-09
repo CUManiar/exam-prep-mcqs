@@ -36,6 +36,7 @@ import {
   sendRevisionQuery,
 } from "../../lib/revisionAi";
 import {
+  deleteRevisionSession,
   loadRevisionSessions,
   saveRevisionSessions,
 } from "../../lib/revisionStorage";
@@ -215,9 +216,12 @@ export function RevisionView() {
     setConfig(getRevisionConfig());
   }, []);
 
+  const hasHydratedSessionsRef = useRef(false);
+
   // Restore saved sessions (Cloud synced with local cache fallback)
   useEffect(() => {
     let isMounted = true;
+    hasHydratedSessionsRef.current = false;
     const initSessions = async () => {
       setIsCloudSyncing(true);
       try {
@@ -239,19 +243,43 @@ export function RevisionView() {
       } catch (e) {
         console.warn("Failed to load revision sessions:", e);
       } finally {
-        if (isMounted) setIsCloudSyncing(false);
+        if (isMounted) {
+          hasHydratedSessionsRef.current = true;
+          setIsCloudSyncing(false);
+        }
       }
     };
 
     initSessions();
+
+    const handleVisibilityOrFocus = () => {
+      if (
+        document.visibilityState === "visible" &&
+        currentUser?.id &&
+        hasHydratedSessionsRef.current
+      ) {
+        loadRevisionSessions(currentUser.id)
+          .then((loaded) => {
+            if (isMounted && Array.isArray(loaded) && loaded.length > 0) {
+              setSessions(loaded);
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
     return () => {
       isMounted = false;
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
     };
   }, [currentUser?.id]);
 
-  // Auto-persist active session (Cloud & Local)
+  // Auto-update active session in state
   useEffect(() => {
-    if (messages.length === 0) return;
+    if (!hasHydratedSessionsRef.current || messages.length === 0) return;
 
     setSessions((prev) => {
       const existing = prev.find((s) => s.id === currentSessionId);
@@ -282,16 +310,7 @@ export function RevisionView() {
       };
 
       const remaining = prev.filter((s) => s.id !== currentSessionId);
-      const updated = [activeSession, ...remaining].slice(
-        0,
-        MAX_SAVED_SESSIONS,
-      );
-
-      saveRevisionSessions(updated, currentUser?.id).catch((e) =>
-        console.warn("Failed saving revision sessions:", e),
-      );
-
-      return updated;
+      return [activeSession, ...remaining].slice(0, MAX_SAVED_SESSIONS);
     });
   }, [
     messages,
@@ -302,8 +321,18 @@ export function RevisionView() {
     activeTopic,
     activePaperId,
     activeQuestionNo,
-    currentUser?.id,
   ]);
+
+  // Persist sessions to Cloud & Local cleanly outside state updater
+  useEffect(() => {
+    if (!hasHydratedSessionsRef.current || sessions.length === 0) return;
+    const timer = setTimeout(() => {
+      saveRevisionSessions(sessions, currentUser?.id).catch((e) =>
+        console.warn("Failed saving revision sessions:", e),
+      );
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [sessions, currentUser?.id]);
 
   // URL search params linking
   const lastParamsRef = useRef("");
@@ -448,8 +477,8 @@ export function RevisionView() {
     e.stopPropagation();
     const updated = sessions.filter((s) => s.id !== id);
     setSessions(updated);
-    saveRevisionSessions(updated, currentUser?.id).catch((err) =>
-      console.warn("Failed saving after session deletion:", err),
+    deleteRevisionSession(id, updated, currentUser?.id).catch((err) =>
+      console.warn("Failed deleting revision session:", err),
     );
     if (id === currentSessionId) {
       if (updated.length > 0) handleSwitchSession(updated[0]);

@@ -97,9 +97,15 @@ export function SpacedRepetitionWidget({
     setRefreshTick((t) => t + 1);
   };
 
+  const practiceableDue = useMemo(
+    () =>
+      due.filter((item) => Object.keys(item.question.options || {}).length > 0),
+    [due],
+  );
+
   const handleLaunchDueQuiz = () => {
-    if (due.length === 0) return;
-    const batch = shuffleArray(due).slice(0, 25);
+    if (practiceableDue.length === 0) return;
+    const batch = shuffleArray(practiceableDue).slice(0, 25);
     const paperId = `retest-srs-${Date.now()}`;
     const answerKey: Record<number, string> = {};
     const explanations: Record<number, string> = {};
@@ -158,14 +164,14 @@ export function SpacedRepetitionWidget({
           </div>
         </div>
 
-        {due.length > 0 && (
+        {practiceableDue.length > 0 && (
           <button
             type="button"
             onClick={handleLaunchDueQuiz}
             className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer shrink-0"
           >
             <Play className="h-3.5 w-3.5" />
-            <span>Practice Due ({Math.min(25, due.length)})</span>
+            <span>Practice Due ({Math.min(25, practiceableDue.length)})</span>
           </button>
         )}
       </div>
@@ -243,42 +249,55 @@ export function SpacedRepetitionWidget({
             {currentItem.question.text}
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {Object.entries(currentItem.question.options || {}).map(
-              ([optKey, optText]) => {
-                const isCorrect =
-                  currentItem.correctAnswer?.toUpperCase() ===
-                  optKey.toUpperCase();
-                const isPicked = selectedOpt === optKey;
-                let cls =
-                  "border-slate-200 bg-white hover:border-violet-300 text-slate-700";
-                if (isRevealed) {
-                  if (isCorrect) {
-                    cls =
-                      "border-emerald-400 bg-emerald-50 text-emerald-900 font-semibold";
+          {Object.keys(currentItem.question.options || {}).length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {Object.entries(currentItem.question.options || {}).map(
+                ([optKey, optText]) => {
+                  const isCorrect =
+                    currentItem.correctAnswer?.toUpperCase() ===
+                    optKey.toUpperCase();
+                  const isPicked = selectedOpt === optKey;
+                  let cls =
+                    "border-slate-200 bg-white hover:border-violet-300 text-slate-700";
+                  if (isRevealed) {
+                    if (isCorrect) {
+                      cls =
+                        "border-emerald-400 bg-emerald-50 text-emerald-900 font-semibold";
+                    } else if (isPicked) {
+                      cls = "border-rose-300 bg-rose-50 text-rose-900";
+                    }
                   } else if (isPicked) {
-                    cls = "border-rose-300 bg-rose-50 text-rose-900";
+                    cls = "border-violet-500 bg-violet-50 text-violet-900";
                   }
-                } else if (isPicked) {
-                  cls = "border-violet-500 bg-violet-50 text-violet-900";
-                }
-                return (
-                  <button
-                    key={optKey}
-                    type="button"
-                    onClick={() => {
-                      setSelectedOpt(optKey);
-                      setIsRevealed(true);
-                    }}
-                    className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${cls}`}
-                  >
-                    <span className="font-bold mr-1.5">{optKey}.</span>
-                    <span>{optText}</span>
-                  </button>
-                );
-              },
-            )}
-          </div>
+                  return (
+                    <button
+                      key={optKey}
+                      type="button"
+                      onClick={() => {
+                        setSelectedOpt(optKey);
+                        setIsRevealed(true);
+                      }}
+                      className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${cls}`}
+                    >
+                      <span className="font-bold mr-1.5">{optKey}.</span>
+                      <span>{optText}</span>
+                    </button>
+                  );
+                },
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-800">
+                Your choice: {currentItem.previousSelected || "—"}
+              </span>
+              {isRevealed && currentItem.correctAnswer && (
+                <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
+                  Correct answer: {currentItem.correctAnswer}
+                </span>
+              )}
+            </div>
+          )}
 
           {isRevealed && currentItem.explanation && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">

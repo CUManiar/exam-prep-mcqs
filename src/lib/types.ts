@@ -75,6 +75,8 @@ export interface QuestionAnswer {
   isCorrect?: boolean | null;
   confidence?: ConfidenceLevel;
   flagged?: boolean;
+  reviewed?: boolean;
+  reviewedAt?: string;
   subjectiveAssessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
   note?: string;
@@ -82,6 +84,8 @@ export interface QuestionAnswer {
   evaluationSource?: "mcp" | "ai" | "manual";
   evaluationUpdatedAt?: string;
   explanation?: string;
+  questionText?: string;
+  options?: Record<string, string>;
   timeSpentSeconds?: number;
   changesCount?: number;
   answerHistory?: string[];

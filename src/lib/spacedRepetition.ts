@@ -1,4 +1,5 @@
 import { Attempt, ParsedQuestion, QuestionPaper } from "./types";
+import { parseQuestionnaireMarkdown } from "./markdownPaperParser";
 
 export interface SrsCardState {
   key: string; // `${paperId}::${questionNo}`
@@ -143,7 +144,12 @@ export function getSrsQueue(
 
   for (const att of sortedAttempts) {
     const paper = paperMap.get(att.paperId);
-    if (!paper || !paper.parsedQuestions?.length) continue;
+    const parsedList =
+      paper?.parsedQuestions && paper.parsedQuestions.length > 0
+        ? paper.parsedQuestions
+        : paper?.markdownContent
+          ? parseQuestionnaireMarkdown(paper.markdownContent)
+          : [];
 
     for (const [qNoStr, ans] of Object.entries(att.answers || {})) {
       const qNo = Number(qNoStr);
@@ -151,8 +157,14 @@ export function getSrsQueue(
       const key = `${att.paperId}::${qNo}`;
       if (wrongMap.has(key)) continue;
 
-      const parsedQ = paper.parsedQuestions.find((q) => q.questionNo === qNo);
-      if (!parsedQ || Object.keys(parsedQ.options || {}).length === 0) continue;
+      const parsedQ = parsedList.find((q) => q.questionNo === qNo);
+      const fallbackQuestion: ParsedQuestion = parsedQ || {
+        questionNo: qNo,
+        text: `Question ${qNo} · ${att.paperLabel || paper?.label || att.paperId} (Open paper/solution to recall)`,
+        options: {},
+        answer: ans.correctAnswer || paper?.answerKey?.[qNo],
+        explanation: ans.explanation || paper?.explanations?.[qNo],
+      };
 
       const attemptDate = new Date(att.finishedAt || att.startedAt);
       const defaultNext = addDays(attemptDate, 1);
@@ -170,13 +182,13 @@ export function getSrsQueue(
       wrongMap.set(key, {
         key,
         paperId: att.paperId,
-        paperLabel: att.paperLabel || paper.label,
+        paperLabel: att.paperLabel || paper?.label || att.paperId,
         questionNo: qNo,
-        question: parsedQ,
+        question: fallbackQuestion,
         correctAnswer:
-          ans.correctAnswer || paper.answerKey?.[qNo] || parsedQ.answer,
+          ans.correctAnswer || paper?.answerKey?.[qNo] || parsedQ?.answer,
         explanation:
-          ans.explanation || paper.explanations?.[qNo] || parsedQ.explanation,
+          ans.explanation || paper?.explanations?.[qNo] || parsedQ?.explanation,
         previousSelected: ans.selected,
         state,
         daysOverdue,

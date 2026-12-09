@@ -12,10 +12,38 @@ interface WeeklyCaQuizWidgetProps {
 
 export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
   const [weekLabel, setWeekLabel] = useState("This Week");
+  const [specificDate, setSpecificDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate(),
+    ).padStart(2, "0")}`;
+  });
   const [topics, setTopics] = useState("");
   const [count, setCount] = useState(5);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const effectivePeriodLabel = (() => {
+    if (weekLabel === "Today") {
+      return `Today (${new Date().toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })})`;
+    }
+    if (weekLabel === "Specific Date" && specificDate) {
+      const parsed = new Date(`${specificDate}T00:00:00`);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+      }
+      return specificDate;
+    }
+    return weekLabel;
+  })();
 
   const handleGenerate = async () => {
     setError(null);
@@ -33,7 +61,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weekLabel,
+          weekLabel: effectivePeriodLabel,
           topics,
           count,
           provider: cfg.provider,
@@ -56,7 +84,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
           const qNo = idx + 1;
           if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
           const refQuery = String(
-            q.referenceQuery || q.text || topics || weekLabel,
+            q.referenceQuery || q.text || topics || effectivePeriodLabel,
           )
             .slice(0, 100)
             .trim();
@@ -81,8 +109,8 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
 
       const caPaper: QuestionPaper = {
         id: paperId,
-        label: `[CA] Weekly Revision (${weekLabel} · ${parsedQuestions.length}Q)`,
-        title: `Weekly Current Affairs Quiz • ${weekLabel}`,
+        label: `[CA] Revision (${effectivePeriodLabel} · ${parsedQuestions.length}Q)`,
+        title: `Current Affairs Quiz • ${effectivePeriodLabel}`,
         year: String(new Date().getFullYear()),
         category: "prelims",
         examType: "objective",
@@ -130,23 +158,41 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
 
       <div className="p-5 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <select
-            value={weekLabel}
-            onChange={(e) => setWeekLabel(e.target.value)}
-            className="sm:col-span-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800"
+          <div
+            className={`${
+              weekLabel === "Specific Date" ? "sm:col-span-4" : "sm:col-span-3"
+            } flex items-center gap-2`}
           >
-            <option value="This Week">This Week</option>
-            <option value="Last Week">Last Week</option>
-            <option value="Last 2 Weeks">Last 2 Weeks</option>
-            <option value="Monthly Roundup">Monthly Roundup</option>
-          </select>
+            <select
+              value={weekLabel}
+              onChange={(e) => setWeekLabel(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800"
+            >
+              <option value="Today">Today</option>
+              <option value="Specific Date">Specific Date</option>
+              <option value="This Week">This Week</option>
+              <option value="Last Week">Last Week</option>
+              <option value="Last 2 Weeks">Last 2 Weeks</option>
+              <option value="Monthly Roundup">Monthly Roundup</option>
+            </select>
+            {weekLabel === "Specific Date" && (
+              <input
+                type="date"
+                value={specificDate}
+                onChange={(e) => setSpecificDate(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 shrink-0"
+              />
+            )}
+          </div>
 
           <input
             type="text"
             value={topics}
             onChange={(e) => setTopics(e.target.value)}
             placeholder="Optional focus themes (e.g., RBI MPC, COP, SC verdicts)..."
-            className="sm:col-span-6 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400"
+            className={`${
+              weekLabel === "Specific Date" ? "sm:col-span-5" : "sm:col-span-6"
+            } rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400`}
           />
 
           <div className="sm:col-span-3 flex items-center gap-2">

@@ -41,6 +41,7 @@ interface QuestionInspectorProps {
   getFullMarks: (qNo: number) => number;
   incorrectMarksPerQ: number;
   onSaveQuestionNote: (qNo: number, note: string) => void;
+  onToggleReviewed?: (qNo: number) => void;
   onSaveEvaluationComment?: (qNo: number, comment: string) => void;
   onSetSubjectiveAssessment: (
     qNo: number,
@@ -67,6 +68,7 @@ export function QuestionInspector({
   getFullMarks,
   incorrectMarksPerQ,
   onSaveQuestionNote,
+  onToggleReviewed,
   onSaveEvaluationComment,
   onSetSubjectiveAssessment,
   onNavigatePrev,
@@ -292,8 +294,8 @@ export function QuestionInspector({
             </span>
           )}
           {isSkipped && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-              Unattempted (0 pts)
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+              Skipped (0 pts)
             </span>
           )}
 
@@ -310,8 +312,27 @@ export function QuestionInspector({
           )}
         </div>
 
-        {/* Right: Confidence Tag & Time Spent */}
+        {/* Right: Confidence Tag, Reviewed Toggle & Time Spent */}
         <div className="flex items-center gap-2.5 text-xs">
+          {onToggleReviewed && (
+            <button
+              type="button"
+              onClick={() => onToggleReviewed(qNo)}
+              className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                question.reviewed
+                  ? "bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-teal-300 hover:text-teal-700"
+              }`}
+              title={
+                question.reviewed
+                  ? "Marked as reviewed (click to undo)"
+                  : "Mark this question as reviewed"
+              }
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{question.reviewed ? "Reviewed" : "Mark Reviewed"}</span>
+            </button>
+          )}
           {question.confidence && (
             <span className="text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-lg shadow-2xs">
               {question.confidence === "sure"
