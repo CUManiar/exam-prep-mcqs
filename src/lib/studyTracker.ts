@@ -41,21 +41,72 @@ const STOP_WORDS = new Set([
   "about",
   "today",
   "chapter",
+  "chap",
   "notes",
+  "note",
   "indian",
   "india",
+  "only",
+  "review",
+  "reviews",
+  "test",
+  "tests",
+  "mock",
+  "mocks",
+  "pyq",
+  "pyqs",
+  "mcq",
+  "mcqs",
+  "revision",
+  "revise",
+  "revised",
+  "practice",
+  "practiced",
+  "reading",
+  "laxmikanth",
+  "laxmikant",
+  "spectrum",
+  "ncert",
+  "oxford",
+  "atlas",
+  "book",
+  "part",
+  "unit",
+  "topic",
+  "topics",
+  "subject",
+  "page",
+  "pages",
+  "done",
+  "completed",
+  "daily",
+  "summary",
+  "themes",
 ]);
 
-export function matchReadingToSyllabus(
-  text: string,
-  syllabusItems: SyllabusItem[],
-): string[] {
-  const clean = text
+function tokenizeMeaningful(text: string): string[] {
+  return text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
-  if (clean.length === 0) return [];
+}
+
+/**
+ * Matches a daily reading entry to at most ONE clear syllabus topic.
+ * Returns [] when nothing clearly matches.
+ */
+export function matchReadingToSyllabus(
+  text: string,
+  syllabusItems: SyllabusItem[],
+): string[] {
+  const inputTokens = Array.from(new Set(tokenizeMeaningful(text)));
+  if (inputTokens.length === 0) return [];
+
+  const inputLower = text.toLowerCase();
+  const chapterNums = Array.from(
+    inputLower.matchAll(/\b(?:ch(?:apter)?\s*)(\d{1,3})\b/g),
+  ).map((m) => m[1]);
 
   const scored: Array<{ title: string; score: number }> = [];
   const seen = new Set<string>();
@@ -63,19 +114,36 @@ export function matchReadingToSyllabus(
   for (const item of syllabusItems) {
     const title = item.title?.trim();
     if (!title || seen.has(title.toLowerCase())) continue;
+
     const titleLower = title.toLowerCase();
-    let score = 0;
-    for (const token of clean) {
-      if (titleLower.includes(token)) score += 1;
+    const titleTokens = tokenizeMeaningful(title);
+    if (titleTokens.length === 0) continue;
+
+    const titleTokenSet = new Set(titleTokens);
+    const matchedTokens = inputTokens.filter((t) => titleTokenSet.has(t));
+    if (matchedTokens.length === 0) continue;
+
+    const coverage = matchedTokens.length / titleTokenSet.size;
+    const isStrongSingle =
+      matchedTokens.length === 1 &&
+      matchedTokens[0].length >= 5 &&
+      (titleLower.includes(inputLower.trim()) || coverage >= 0.34);
+
+    if (matchedTokens.length < 2 && !isStrongSingle) continue;
+
+    let score = matchedTokens.length * 10 + coverage * 5;
+    for (const num of chapterNums) {
+      if (new RegExp(`\\b(?:ch(?:apter)?\\s*)?${num}\\b`, "i").test(title)) {
+        score += 12;
+      }
     }
-    if (score > 0) {
-      seen.add(titleLower);
-      scored.push({ title, score });
-    }
+
+    seen.add(titleLower);
+    scored.push({ title, score });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, 5).map((s) => s.title);
+  return scored.length > 0 ? [scored[0].title] : [];
 }
 
 export function createReadingLogEntry(params: {
@@ -106,18 +174,45 @@ export function createReadingLogEntry(params: {
 
 export interface RevisionBucket {
   label: string;
+  isOverdue?: boolean;
   items: ReadingLogEntry[];
 }
 
 /**
- * Generates a calm 1, 3, 7, 30 day revision list from reading logs.
- * If 1-day-ago has no entries, falls back to the most recent prior day's entries.
+ * Computes consecutive daily reading log streak (independent of mock attempts).
+ */
+export function computeReadingStreak(
+  logs: ReadingLogEntry[],
+  now = new Date(),
+): number {
+  const activeDates = new Set(logs.map((l) => l.date).filter(Boolean));
+  if (activeDates.size === 0) return 0;
+
+  let streak = 0;
+  let cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!activeDates.has(toLocalDateKey(cursor))) {
+    cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  }
+  while (activeDates.has(toLocalDateKey(cursor))) {
+    streak += 1;
+    cursor = new Date(
+      cursor.getFullYear(),
+      cursor.getMonth(),
+      cursor.getDate() - 1,
+    );
+  }
+  return streak;
+}
+
+/**
+ * Generates overdue, due-today, and 1, 3, 7, 30 day spaced revision buckets.
  */
 export function getRevisionBuckets(
   logs: ReadingLogEntry[],
   now = new Date(),
 ): RevisionBucket[] {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = toLocalDateKey(today);
   const dateDaysAgo = (days: number) =>
     toLocalDateKey(
       new Date(today.getFullYear(), today.getMonth(), today.getDate() - days),
@@ -126,18 +221,44 @@ export function getRevisionBuckets(
   const buckets: RevisionBucket[] = [];
   const usedIds = new Set<string>();
 
+  // 0. Overdue revisions (recallDueDate < today and not yet revised)
+  const overdueItems = logs
+    .filter(
+      (l) =>
+        !l.recalled && Boolean(l.recallDueDate) && l.recallDueDate < todayKey,
+    )
+    .sort((a, b) => (a.recallDueDate < b.recallDueDate ? -1 : 1));
+  if (overdueItems.length > 0) {
+    overdueItems.forEach((i) => usedIds.add(i.id));
+    buckets.push({
+      label: `Overdue (${overdueItems.length})`,
+      isOverdue: true,
+      items: overdueItems,
+    });
+  }
+
+  // Due today (recallDueDate === today and not yet revised)
+  const dueTodayItems = logs.filter(
+    (l) => !l.recalled && l.recallDueDate === todayKey && !usedIds.has(l.id),
+  );
+  if (dueTodayItems.length > 0) {
+    dueTodayItems.forEach((i) => usedIds.add(i.id));
+    buckets.push({ label: "Due today", items: dueTodayItems });
+  }
+
   // 1 day ago (with graceful fallback to most recent prior day if empty)
   const d1Key = dateDaysAgo(1);
-  let d1Items = logs.filter((l) => l.date === d1Key);
+  let d1Items = logs.filter((l) => l.date === d1Key && !usedIds.has(l.id));
   let d1Label = "From 1 day ago";
   if (d1Items.length === 0) {
-    const todayKey = toLocalDateKey(today);
     const priorDates = Array.from(
       new Set(logs.map((l) => l.date).filter((d) => d < todayKey)),
     ).sort((a, b) => (a < b ? 1 : -1));
     if (priorDates.length > 0) {
       const latestPrior = priorDates[0];
-      d1Items = logs.filter((l) => l.date === latestPrior);
+      d1Items = logs.filter(
+        (l) => l.date === latestPrior && !usedIds.has(l.id),
+      );
       d1Label = `Latest prior (${latestPrior})`;
     }
   }

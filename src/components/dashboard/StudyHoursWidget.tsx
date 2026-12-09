@@ -7,15 +7,17 @@ import {
   BookmarkPlus,
   CheckCircle2,
   Flame,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { Attempt } from "../../lib/types";
 import {
   clearLegacyReadingLogsStorage,
-  computeStudyStats,
+  computeReadingStreak,
   createReadingLogEntry,
   getRevisionBuckets,
   matchReadingToSyllabus,
@@ -33,12 +35,20 @@ interface StudyHoursWidgetProps {
   attempts: Attempt[];
 }
 
-export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
+export function StudyHoursWidget({
+  attempts: _attempts,
+}: StudyHoursWidgetProps) {
   const { currentUser, syllabusItems = [] } = useApp();
   const [readingLogs, setReadingLogs] = useState<ReadingLogEntry[]>([]);
   const [whatRead, setWhatRead] = useState("");
   const [recallNote, setRecallNote] = useState("");
   const [pinToMistakes, setPinToMistakes] = useState<boolean>(false);
+  // undefined = auto-match; null = explicitly unbound; string = chosen single topic
+  const [topicOverride, setTopicOverride] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [isEditingFormTopic, setIsEditingFormTopic] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
 
   useEffect(() => {
     clearLegacyReadingLogsStorage(currentUser?.id);
@@ -59,15 +69,33 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
     };
   }, [currentUser?.id]);
 
-  const stats = useMemo(
-    () => computeStudyStats([], attempts, new Date(), readingLogs),
-    [attempts, readingLogs],
+  const readingStreak = useMemo(
+    () => computeReadingStreak(readingLogs),
+    [readingLogs],
   );
 
-  const liveSyllabusMatches = useMemo(
-    () => matchReadingToSyllabus(`${whatRead} ${recallNote}`, syllabusItems),
+  const syllabusTopicOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: string[] = [];
+    for (const item of syllabusItems) {
+      const t = item.title?.trim();
+      if (t && !seen.has(t.toLowerCase())) {
+        seen.add(t.toLowerCase());
+        opts.push(t);
+      }
+    }
+    return opts;
+  }, [syllabusItems]);
+
+  const autoMatchedTopic = useMemo(
+    () =>
+      matchReadingToSyllabus(`${whatRead} ${recallNote}`, syllabusItems)[0] ||
+      null,
     [whatRead, recallNote, syllabusItems],
   );
+
+  const selectedFormTopic =
+    topicOverride !== undefined ? topicOverride : autoMatchedTopic;
 
   const todayKey = toLocalDateKey(new Date());
   const todayLogs = useMemo(
@@ -85,7 +113,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
     const entry = createReadingLogEntry({
       whatRead,
       recallNote,
-      matchedTopics: liveSyllabusMatches,
+      matchedTopics: selectedFormTopic ? [selectedFormTopic] : [],
       recallInDays: 1,
       pinToMistakes,
     });
@@ -96,6 +124,23 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
     setWhatRead("");
     setRecallNote("");
     setPinToMistakes(false);
+    setTopicOverride(undefined);
+    setIsEditingFormTopic(false);
+  };
+
+  const handleUpdateEntryTopic = (id: string, topic: string | null) => {
+    let updatedEntry: ReadingLogEntry | undefined;
+    setReadingLogs((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        updatedEntry = { ...item, matchedTopics: topic ? [topic] : [] };
+        return updatedEntry;
+      }),
+    );
+    if (currentUser?.id && updatedEntry) {
+      void upsertUserReadingLogToSupabase(currentUser.id, updatedEntry);
+    }
+    setEditingEntryId(null);
   };
 
   const handleToggleRecalled = (id: string) => {
@@ -153,7 +198,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
 
         <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 shrink-0 self-start sm:self-auto">
           <Flame className="h-3.5 w-3.5" />
-          <span>{stats.currentStreak}d streak</span>
+          <span>{readingStreak}d streak</span>
         </span>
       </div>
 
@@ -180,21 +225,65 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden"
             />
 
-            {liveSyllabusMatches.length > 0 && (
+            {(whatRead.trim() || selectedFormTopic) && (
               <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
                   <Sparkles className="h-3 w-3" />
-                  Syllabus relevancy:
+                  Topic:
                 </span>
-                {liveSyllabusMatches.map((topic) => (
-                  <Link
-                    key={topic}
-                    href="/syllabus"
-                    className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                {isEditingFormTopic ? (
+                  <select
+                    value={selectedFormTopic || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTopicOverride(val ? val : null);
+                      setIsEditingFormTopic(false);
+                    }}
+                    onBlur={() => setIsEditingFormTopic(false)}
+                    autoFocus
+                    className="rounded-lg border border-indigo-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-800 max-w-[260px] focus:outline-hidden"
                   >
-                    {topic}
-                  </Link>
-                ))}
+                    <option value="">No syllabus topic</option>
+                    {syllabusTopicOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                ) : selectedFormTopic ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 max-w-full">
+                    <Link href="/syllabus" className="truncate hover:underline">
+                      {selectedFormTopic}
+                    </Link>
+                    {syllabusTopicOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingFormTopic(true)}
+                        className="text-indigo-500 hover:text-indigo-800 cursor-pointer"
+                        title="Change bound topic"
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTopicOverride(null)}
+                      className="text-indigo-500 hover:text-rose-600 cursor-pointer"
+                      title="Unbind topic"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingFormTopic(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:border-indigo-300 hover:text-indigo-700 cursor-pointer"
+                  >
+                    <span>No clear match · Pick topic</span>
+                    <Pencil className="h-2.5 w-2.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -237,7 +326,7 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
                       </p>
                       {entry.matchedTopics.length > 0 && (
                         <p className="text-[10px] text-indigo-600 truncate">
-                          {entry.matchedTopics.join(" · ")}
+                          {entry.matchedTopics[0]}
                         </p>
                       )}
                     </div>
@@ -290,34 +379,89 @@ export function StudyHoursWidget({ attempts }: StudyHoursWidgetProps) {
             <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
               {revisionBuckets.map((bucket) => (
                 <div key={bucket.label} className="space-y-1.5">
-                  <span className="inline-block rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                  <span
+                    className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      bucket.isOverdue
+                        ? "bg-rose-50 border-rose-200 text-rose-700"
+                        : "bg-indigo-50 border-indigo-200/80 text-indigo-700"
+                    }`}
+                  >
                     {bucket.label}
                   </span>
                   <div className="space-y-1.5">
                     {bucket.items.map((item) => (
                       <div
                         key={item.id}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-start justify-between gap-2"
+                        className={`rounded-xl border px-3 py-2 flex items-start justify-between gap-2 ${
+                          bucket.isOverdue
+                            ? "border-rose-200/80 bg-rose-50/30"
+                            : "border-slate-200 bg-white"
+                        }`}
                       >
                         <div className="min-w-0 space-y-0.5">
-                          <p
-                            className={`text-xs font-semibold ${
-                              item.recalled
-                                ? "line-through text-slate-400"
-                                : "text-slate-800"
-                            }`}
-                          >
-                            {item.whatRead}
-                          </p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p
+                              className={`text-xs font-semibold ${
+                                item.recalled
+                                  ? "line-through text-slate-400"
+                                  : "text-slate-800"
+                              }`}
+                            >
+                              {item.whatRead}
+                            </p>
+                            {bucket.isOverdue && item.recallDueDate && (
+                              <span className="text-[10px] font-mono font-semibold text-rose-600">
+                                Due {item.recallDueDate}
+                              </span>
+                            )}
+                          </div>
                           {item.recallNote && (
                             <p className="text-[11px] text-slate-500">
                               {item.recallNote}
                             </p>
                           )}
-                          {item.matchedTopics.length > 0 && (
-                            <p className="text-[10px] text-indigo-600">
-                              {item.matchedTopics.join(" · ")}
-                            </p>
+                          {editingEntryId === item.id ? (
+                            <select
+                              value={item.matchedTopics[0] || ""}
+                              onChange={(e) =>
+                                handleUpdateEntryTopic(
+                                  item.id,
+                                  e.target.value || null,
+                                )
+                              }
+                              onBlur={() => setEditingEntryId(null)}
+                              autoFocus
+                              className="mt-1 rounded-lg border border-indigo-300 bg-white px-2 py-0.5 text-[11px] text-slate-800 max-w-full focus:outline-hidden"
+                            >
+                              <option value="">No syllabus topic</option>
+                              {syllabusTopicOptions.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {item.matchedTopics.length > 0 ? (
+                                <span className="text-[10px] text-indigo-600">
+                                  {item.matchedTopics[0]}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">
+                                  No topic bound
+                                </span>
+                              )}
+                              {syllabusTopicOptions.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingEntryId(item.id)}
+                                  className="text-slate-400 hover:text-indigo-600 cursor-pointer"
+                                  title="Edit bound topic"
+                                >
+                                  <Pencil className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
