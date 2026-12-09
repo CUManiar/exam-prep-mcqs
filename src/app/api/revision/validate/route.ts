@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       try {
         const listRes = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`,
-          { signal: AbortSignal.timeout(15000) },
+          { signal: AbortSignal.timeout(8000) },
         );
 
         if (!listRes.ok) {
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
           headers: {
             Authorization: `Bearer ${key}`,
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (!res.ok) {
@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
           headers: {
             Authorization: `Bearer ${key}`,
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (!res.ok) {
@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
             "x-api-key": key,
             "anthropic-version": "2023-06-01",
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (res.ok) {
@@ -256,7 +256,7 @@ export async function POST(req: NextRequest) {
             max_tokens: 5,
             messages: [{ role: "user", content: "Ping" }],
           }),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (pingRes.ok || pingRes.status === 429) {
@@ -291,7 +291,7 @@ export async function POST(req: NextRequest) {
           headers: {
             Authorization: `Bearer ${key}`,
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (res.ok) {

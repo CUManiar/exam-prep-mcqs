@@ -425,7 +425,7 @@ export async function validateApiKey(
         model: options?.model?.trim() || undefined,
         customName: options?.customName?.trim() || undefined,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(9000),
     });
 
     const data = await res.json().catch(() => ({}));
