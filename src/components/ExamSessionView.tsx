@@ -1579,11 +1579,20 @@ export function ExamSessionView({
           ? rawCorrect || qMeta?.answer || undefined
           : correctAns;
 
+        const isEphemeralPaper =
+          paper.id.startsWith("retest-") || paper.qpUrl?.startsWith("local://");
+
         finalAnswers[i] = {
           ...a,
           confidence: a.selected ? a.confidence : undefined,
           correctAnswer: effectiveCorrectAnswer,
           explanation: explanation || undefined,
+          ...(isEphemeralPaper && qMeta
+            ? {
+                questionText: a.questionText || qMeta.text,
+                options: a.options || qMeta.options,
+              }
+            : {}),
           isCorrect,
           subjectiveAssessment,
           subjectiveMarks,

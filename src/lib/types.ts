@@ -84,6 +84,8 @@ export interface QuestionAnswer {
   evaluationSource?: "mcp" | "ai" | "manual";
   evaluationUpdatedAt?: string;
   explanation?: string;
+  questionText?: string;
+  options?: Record<string, string>;
   timeSpentSeconds?: number;
   changesCount?: number;
   answerHistory?: string[];

@@ -376,10 +376,22 @@ export function deleteAttempt(attemptId: string, userId?: string | null): void {
   }
 }
 
+const EPHEMERAL_PAPERS_MAP_KEY = "upsc_ephemeral_papers_map";
+
 export function saveEphemeralPracticePaper(paper: QuestionPaper): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEYS.EPHEMERAL_PAPER, JSON.stringify(paper));
+    const rawMap = localStorage.getItem(EPHEMERAL_PAPERS_MAP_KEY);
+    const map: Record<string, QuestionPaper> = rawMap ? JSON.parse(rawMap) : {};
+    map[paper.id] = paper;
+    const keys = Object.keys(map);
+    if (keys.length > 20) {
+      for (const oldKey of keys.slice(0, keys.length - 20)) {
+        delete map[oldKey];
+      }
+    }
+    localStorage.setItem(EPHEMERAL_PAPERS_MAP_KEY, JSON.stringify(map));
   } catch (err) {
     console.warn("Failed saving ephemeral practice paper:", err);
   }
@@ -390,6 +402,13 @@ export function getEphemeralPracticePaper(
 ): QuestionPaper | null {
   if (typeof window === "undefined") return null;
   try {
+    if (paperId) {
+      const rawMap = localStorage.getItem(EPHEMERAL_PAPERS_MAP_KEY);
+      if (rawMap) {
+        const map: Record<string, QuestionPaper> = JSON.parse(rawMap);
+        if (map[paperId]) return map[paperId];
+      }
+    }
     const raw = localStorage.getItem(STORAGE_KEYS.EPHEMERAL_PAPER);
     if (!raw) return null;
     const parsed: QuestionPaper = JSON.parse(raw);
