@@ -47,6 +47,7 @@ import {
   Check,
   Scale,
   RotateCcw,
+  Target,
 } from "lucide-react";
 
 interface PapersViewProps {
@@ -1510,8 +1511,8 @@ export function PapersView({
                     )}
                   </div>
 
-                  {/* Status Indicators row - strictly 28px (h-7) */}
-                  <div className="mt-2.5 pt-2 border-t border-slate-100 h-7 flex items-center gap-1.5 overflow-hidden text-[11px]">
+                  {/* Status Indicators row */}
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 min-h-7 flex flex-wrap items-center gap-1.5 text-[11px]">
                     {paper.examType === "objective" ? (
                       <>
                         {keyPresent ? (
@@ -1538,6 +1539,27 @@ export function PapersView({
                         <span>Subjective</span>
                       </div>
                     )}
+
+                    {paper.cutoffEnabled &&
+                      typeof paper.cutoffValue === "number" && (
+                        <div
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0"
+                          title={
+                            paper.cutoffType === "percentage" &&
+                            paper.totalMarks > 0
+                              ? `Qualifying target: ${paper.cutoffValue}% (${Math.round((paper.cutoffValue / 100) * paper.totalMarks * 10) / 10}/${paper.totalMarks} marks)`
+                              : `Qualifying target: ${paper.cutoffValue}${paper.cutoffType === "percentage" ? "%" : " marks"}`
+                          }
+                        >
+                          <Target className="h-3 w-3 text-amber-600" />
+                          <span>
+                            Qualifying:{" "}
+                            {paper.cutoffType === "percentage"
+                              ? `${paper.cutoffValue}%${paper.totalMarks > 0 ? ` (${Math.round((paper.cutoffValue / 100) * paper.totalMarks * 10) / 10})` : ""}`
+                              : `${paper.cutoffValue} M`}
+                          </span>
+                        </div>
+                      )}
 
                     {solutionPresent ? (
                       <button
