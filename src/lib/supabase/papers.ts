@@ -65,7 +65,7 @@ export async function updateOnlyCustomPapersInSupabase(
 }
 
 const CUSTOM_PAPER_METADATA_COLUMNS =
-  "id,user_id,title,year,subject,stage,exam_type,paper_stream,optional_name,label,total_questions,total_marks,correct_marks,incorrect_marks,time_minutes,qp_url,ak_url,exs_url,answer_key,cutoff_enabled,cutoff_type,cutoff_value,instructions,created_at";
+  "id,user_id,title,year,subject,stage,exam_type,paper_stream,optional_name,label,total_questions,total_marks,correct_marks,incorrect_marks,time_minutes,qp_url,ak_url,exs_url,answer_key,answer_key_text,cutoff_enabled,cutoff_type,cutoff_value,instructions,created_at";
 
 function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
   let paperLabel = row.label || row.title || "";

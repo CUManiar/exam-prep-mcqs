@@ -16,6 +16,7 @@ import {
 } from "../lib/defaults";
 import { attachToPaperOnServer } from "../lib/storage";
 import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
+import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
@@ -46,6 +47,7 @@ import {
   Check,
   Scale,
   RotateCcw,
+  Target,
 } from "lucide-react";
 
 interface PapersViewProps {
@@ -221,7 +223,13 @@ export function PapersView({
   onDeletePaper,
   onUpdatePaper,
 }: PapersViewProps) {
-  const { isPro, openProUpgradeModal, attempts = [], isLoading } = useApp();
+  const {
+    isPro,
+    openProUpgradeModal,
+    attempts = [],
+    isLoading,
+    currentUser,
+  } = useApp();
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<
@@ -416,6 +424,27 @@ export function PapersView({
     }
   };
 
+  const formatAnswerKeyAsText = (paper: QuestionPaper): string => {
+    if (paper.answerKeyText?.trim()) return paper.answerKeyText;
+    const keys = new Set<number>([
+      ...Object.keys(paper.answerKey || {}).map(Number),
+      ...Object.keys(paper.explanations || {}).map(Number),
+    ]);
+    const sortedNos = Array.from(keys)
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .sort((a, b) => a - b);
+    if (sortedNos.length === 0) return "";
+    return sortedNos
+      .map((qNo) => {
+        const ans = (paper.answerKey?.[qNo] || "").trim();
+        const exp = (paper.explanations?.[qNo] || "").trim();
+        if (ans && exp) return `${qNo}. ${ans} """${exp}"""`;
+        if (ans) return `${qNo}. ${ans}`;
+        return `${qNo}. """${exp}"""`;
+      })
+      .join("\n");
+  };
+
   const handleOpenAttachModal = (
     paper: QuestionPaper,
     tab: "key" | "solution" = "key",
@@ -423,7 +452,8 @@ export function PapersView({
   ) => {
     setAttachingPaper(paper);
     setModalActiveTab(tab);
-    setAttachAkText(paper.answerKeyText || "");
+    const initialAkText = formatAnswerKeyAsText(paper);
+    setAttachAkText(initialAkText);
     setAttachAkFile(null);
     setAttachExsFile(null);
     setAttachError(null);
@@ -432,6 +462,18 @@ export function PapersView({
         ? "Practice mode requires an answer key so you can see if choices are correct or wrong immediately. Attach an answer key below to unlock practice."
         : null,
     );
+
+    if (!paper.answerKeyText && !paper.explanations && currentUser?.id) {
+      void fetchCustomPaperByIdFromSupabase(paper.id, currentUser.id).then(
+        (hydrated) => {
+          if (!hydrated) return;
+          const hydratedText = formatAnswerKeyAsText(hydrated);
+          if (hydratedText) {
+            setAttachAkText((prev) => (prev.trim() ? prev : hydratedText));
+          }
+        },
+      );
+    }
   };
 
   const handleSaveAttachment = async () => {
@@ -609,6 +651,39 @@ export function PapersView({
     setCustomStartDate("");
     setCustomEndDate("");
     setSelectedAttemptFilter("all");
+  };
+
+  const handleExportMarkdownPdf = async (paper: QuestionPaper) => {
+    if (paper.parsedQuestions?.length || paper.markdownContent) {
+      exportQuestionPaperAsPDF(paper);
+      return;
+    }
+
+    const pdfWindow = window.open("", "_blank");
+    if (pdfWindow) {
+      pdfWindow.opener = null;
+      pdfWindow.document.title = "Preparing question paper PDF";
+      pdfWindow.document.body.textContent = "Loading paper & preparing PDF…";
+    }
+
+    let hydrated: QuestionPaper | null = null;
+    if (currentUser?.id) {
+      hydrated = await fetchCustomPaperByIdFromSupabase(
+        paper.id,
+        currentUser.id,
+      );
+    }
+    if (!hydrated?.parsedQuestions?.length && !hydrated?.markdownContent) {
+      try {
+        const res = await fetch(`/api/papers/${encodeURIComponent(paper.id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.paper) hydrated = data.paper;
+        }
+      } catch {}
+    }
+
+    exportQuestionPaperAsPDF(hydrated || paper, pdfWindow);
   };
 
   return (
@@ -1436,8 +1511,8 @@ export function PapersView({
                     )}
                   </div>
 
-                  {/* Status Indicators row - strictly 28px (h-7) */}
-                  <div className="mt-2.5 pt-2 border-t border-slate-100 h-7 flex items-center gap-1.5 overflow-hidden text-[11px]">
+                  {/* Status Indicators row */}
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 min-h-7 flex flex-wrap items-center gap-1.5 text-[11px]">
                     {paper.examType === "objective" ? (
                       <>
                         {keyPresent ? (
@@ -1464,6 +1539,27 @@ export function PapersView({
                         <span>Subjective</span>
                       </div>
                     )}
+
+                    {paper.cutoffEnabled &&
+                      typeof paper.cutoffValue === "number" && (
+                        <div
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0"
+                          title={
+                            paper.cutoffType === "percentage" &&
+                            paper.totalMarks > 0
+                              ? `Qualifying target: ${paper.cutoffValue}% (${Math.round((paper.cutoffValue / 100) * paper.totalMarks * 10) / 10}/${paper.totalMarks} marks)`
+                              : `Qualifying target: ${paper.cutoffValue}${paper.cutoffType === "percentage" ? "%" : " marks"}`
+                          }
+                        >
+                          <Target className="h-3 w-3 text-amber-600" />
+                          <span>
+                            Qualifying:{" "}
+                            {paper.cutoffType === "percentage"
+                              ? `${paper.cutoffValue}%${paper.totalMarks > 0 ? ` (${Math.round((paper.cutoffValue / 100) * paper.totalMarks * 10) / 10})` : ""}`
+                              : `${paper.cutoffValue} M`}
+                          </span>
+                        </div>
+                      )}
 
                     {solutionPresent ? (
                       <button
@@ -1549,7 +1645,7 @@ export function PapersView({
                       {paper.qpUrl?.startsWith("local://") ? (
                         <button
                           type="button"
-                          onClick={() => exportQuestionPaperAsPDF(paper)}
+                          onClick={() => void handleExportMarkdownPdf(paper)}
                           className="cursor-pointer inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 transition-colors"
                           title="Export Markdown question paper as PDF"
                         >
