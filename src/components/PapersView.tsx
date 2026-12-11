@@ -16,6 +16,7 @@ import {
 } from "../lib/defaults";
 import { attachToPaperOnServer } from "../lib/storage";
 import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
+import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
@@ -221,7 +222,13 @@ export function PapersView({
   onDeletePaper,
   onUpdatePaper,
 }: PapersViewProps) {
-  const { isPro, openProUpgradeModal, attempts = [], isLoading } = useApp();
+  const {
+    isPro,
+    openProUpgradeModal,
+    attempts = [],
+    isLoading,
+    currentUser,
+  } = useApp();
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<
@@ -609,6 +616,39 @@ export function PapersView({
     setCustomStartDate("");
     setCustomEndDate("");
     setSelectedAttemptFilter("all");
+  };
+
+  const handleExportMarkdownPdf = async (paper: QuestionPaper) => {
+    if (paper.parsedQuestions?.length || paper.markdownContent) {
+      exportQuestionPaperAsPDF(paper);
+      return;
+    }
+
+    const pdfWindow = window.open("", "_blank");
+    if (pdfWindow) {
+      pdfWindow.opener = null;
+      pdfWindow.document.title = "Preparing question paper PDF";
+      pdfWindow.document.body.textContent = "Loading paper & preparing PDF…";
+    }
+
+    let hydrated: QuestionPaper | null = null;
+    if (currentUser?.id) {
+      hydrated = await fetchCustomPaperByIdFromSupabase(
+        paper.id,
+        currentUser.id,
+      );
+    }
+    if (!hydrated?.parsedQuestions?.length && !hydrated?.markdownContent) {
+      try {
+        const res = await fetch(`/api/papers/${encodeURIComponent(paper.id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.paper) hydrated = data.paper;
+        }
+      } catch {}
+    }
+
+    exportQuestionPaperAsPDF(hydrated || paper, pdfWindow);
   };
 
   return (
@@ -1549,7 +1589,7 @@ export function PapersView({
                       {paper.qpUrl?.startsWith("local://") ? (
                         <button
                           type="button"
-                          onClick={() => exportQuestionPaperAsPDF(paper)}
+                          onClick={() => void handleExportMarkdownPdf(paper)}
                           className="cursor-pointer inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 transition-colors"
                           title="Export Markdown question paper as PDF"
                         >

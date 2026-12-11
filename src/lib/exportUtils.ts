@@ -971,7 +971,10 @@ export function exportMistakesAsPrintPDF(
  * Markdown papers use a local marker instead of a downloadable PDF URL, so
  * they are laid out directly from their persisted questions here.
  */
-export function exportQuestionPaperAsPDF(paper: QuestionPaper): void {
+export function exportQuestionPaperAsPDF(
+  paper: QuestionPaper,
+  existingWindow?: Window | null,
+): void {
   const questions = paper.parsedQuestions?.length
     ? paper.parsedQuestions
     : paper.markdownContent
@@ -979,6 +982,9 @@ export function exportQuestionPaperAsPDF(paper: QuestionPaper): void {
       : [];
 
   if (questions.length === 0) {
+    if (existingWindow && !existingWindow.closed) {
+      existingWindow.close();
+    }
     window.alert(
       "This Markdown paper has no parsed questions available to export.",
     );
@@ -997,7 +1003,7 @@ export function exportQuestionPaperAsPDF(paper: QuestionPaper): void {
 
   // Open the tab during the user gesture. Generating a multi-page PDF first
   // can otherwise make browsers treat the later open as an unsolicited popup.
-  const pdfWindow = window.open("", "_blank");
+  const pdfWindow = existingWindow ?? window.open("", "_blank");
   if (pdfWindow) {
     pdfWindow.opener = null;
     pdfWindow.document.title = "Preparing question paper PDF";
