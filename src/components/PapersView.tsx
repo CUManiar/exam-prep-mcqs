@@ -423,6 +423,27 @@ export function PapersView({
     }
   };
 
+  const formatAnswerKeyAsText = (paper: QuestionPaper): string => {
+    if (paper.answerKeyText?.trim()) return paper.answerKeyText;
+    const keys = new Set<number>([
+      ...Object.keys(paper.answerKey || {}).map(Number),
+      ...Object.keys(paper.explanations || {}).map(Number),
+    ]);
+    const sortedNos = Array.from(keys)
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .sort((a, b) => a - b);
+    if (sortedNos.length === 0) return "";
+    return sortedNos
+      .map((qNo) => {
+        const ans = (paper.answerKey?.[qNo] || "").trim();
+        const exp = (paper.explanations?.[qNo] || "").trim();
+        if (ans && exp) return `${qNo}. ${ans} """${exp}"""`;
+        if (ans) return `${qNo}. ${ans}`;
+        return `${qNo}. """${exp}"""`;
+      })
+      .join("\n");
+  };
+
   const handleOpenAttachModal = (
     paper: QuestionPaper,
     tab: "key" | "solution" = "key",
@@ -430,7 +451,8 @@ export function PapersView({
   ) => {
     setAttachingPaper(paper);
     setModalActiveTab(tab);
-    setAttachAkText(paper.answerKeyText || "");
+    const initialAkText = formatAnswerKeyAsText(paper);
+    setAttachAkText(initialAkText);
     setAttachAkFile(null);
     setAttachExsFile(null);
     setAttachError(null);
@@ -439,6 +461,18 @@ export function PapersView({
         ? "Practice mode requires an answer key so you can see if choices are correct or wrong immediately. Attach an answer key below to unlock practice."
         : null,
     );
+
+    if (!paper.answerKeyText && !paper.explanations && currentUser?.id) {
+      void fetchCustomPaperByIdFromSupabase(paper.id, currentUser.id).then(
+        (hydrated) => {
+          if (!hydrated) return;
+          const hydratedText = formatAnswerKeyAsText(hydrated);
+          if (hydratedText) {
+            setAttachAkText((prev) => (prev.trim() ? prev : hydratedText));
+          }
+        },
+      );
+    }
   };
 
   const handleSaveAttachment = async () => {
