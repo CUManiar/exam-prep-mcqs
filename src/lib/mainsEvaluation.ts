@@ -33,6 +33,8 @@ export interface MainsEvaluationResult {
   studentAnswer: string;
   paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
+  detectedPaperType?: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
+  detectedOptionalSubject?: string;
   maxMarks: 10 | 15 | 20 | 125;
   targetWordCount: number;
   actualWordCount: number;
@@ -85,6 +87,8 @@ export interface MainsQuestionItem {
   studentAnswer: string;
   paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
+  detectedPaperType?: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
+  detectedOptionalSubject?: string;
   maxMarks: 10 | 15 | 20 | 125;
   attachedImages?: Array<{ mimeType: string; data: string; name: string }>;
   evaluation?: MainsEvaluationResult;
@@ -97,6 +101,8 @@ export interface MainsEvaluationSession {
   updatedAt: string;
   paperType: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
   optionalSubject?: string;
+  detectedPaperType?: "GS-1" | "GS-2" | "GS-3" | "GS-4" | "Optional" | "Essay";
+  detectedOptionalSubject?: string;
   question?: string;
   maxMarks?: 10 | 15 | 20 | 125;
   attempts?: MainsAttemptItem[];
@@ -670,13 +676,17 @@ DIAGRAM & VISUALS QUALITY GATING (STRICT):
 - If no diagram is genuinely useful or high-yield for this specific question, set "diagramIdea": null. Strictly refrain from placeholder schemas.
 
 MODEL ANSWER (STRICT REQUIREMENT: COMPLETE EXAM ANSWER ONLY):
+- STRICT WORD LIMIT (±5%): Your modelAnswer MUST be between ${Math.round(wordLimit * 0.95)} and ${Math.round(wordLimit * 1.05)} words TOTAL (target: ${wordLimit} words). Count EVERY word including headings, bullets, and Markdown table cells. Do NOT exceed ${Math.round(wordLimit * 1.05)} words under any circumstances — edit ruthlessly for UPSC exam-hall conciseness.
 - Provide the complete, authentic model answer that a candidate should write on the UPSC Mains answer booklet.
 - Do NOT include labels like "Pure Model Answer", "Impure", "Topper Model Answer", or introductory meta-headers like "### Model Answer...". Start directly with the answer.
 - NEVER include artificial meta-boxes such as "> **Value-Addition Box**", "> **Box:**", or separate coaching-style value-addition callout boxes. Real UPSC exam copies do not have meta callout boxes. Any case laws, committee names, constitutional articles, or data points must be integrated directly and naturally into the sentences and arguments of the answer itself.
 - Visual & Infographic Data:
-  * If comparing multi-dimensional variables, data points, or differences, represent them appropriately using clean Markdown tables (e.g. | Parameter | Perspective A | Perspective B |).
+  * If comparing multi-dimensional variables, data points, or differences, represent them appropriately using clean Markdown tables (e.g. | Parameter | Perspective A | Perspective B |). Keep table cells crisp so total words stay within ${Math.round(wordLimit * 0.95)}-${Math.round(wordLimit * 1.05)}.
   * If presenting institutional frameworks, chronological stages, or causal linkages, format them cleanly using structured bullet workflows or concise visual markdown representations (e.g., A → B → C).
 - Structure: Start directly with the Introduction sentence -> Question Keyword Subheadings -> Numbered Points with Case/Article Citations -> Counterview / Balance -> Synthesis Conclusion.
+
+PAPER CATEGORY CHECK:
+- Selected category is ${paperType}${paperType === "Optional" && optionalSubject ? ` (${optionalSubject})` : ""}. If the question clearly belongs to a different UPSC paper (e.g., "GS-1", "GS-2", "GS-3", "GS-4", "Optional", or "Essay") or a different Optional subject (e.g., "Sociology", "PSIR", "Geography", "History", "Public Administration", "Anthropology", "Philosophy"), set "detectedPaperType" (and "detectedOptionalSubject" if Optional) to the true category; otherwise set "detectedPaperType" to "${paperType}".
 
 BREAKDOWN OF APPROACH TO ANSWER (IN-DEPTH SCORING & STRATEGY GUIDE):
 Provide a detailed pedagogical breakdown explaining what earns marks and why for this specific question:
@@ -716,6 +726,8 @@ OUTPUT FORMAT:
 Return ONLY a valid, parsable JSON object matching this schema exactly (grade dimensions as percentages 0-100):
 {
   "question": "${trimmedQ ? trimmedQ.replace(/"/g, '\\"') : "Exact UPSC question transcribed from submission"}",
+  "detectedPaperType": "${paperType}",
+  "detectedOptionalSubject": ${optionalSubject ? `"${optionalSubject}"` : "null"},
   "marksAwarded": 0.0,
   "maxMarks": ${maxMarks},
   "evaluatorVersion": "v2.5-po-calibrated",

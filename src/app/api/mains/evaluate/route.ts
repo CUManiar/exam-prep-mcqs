@@ -442,10 +442,17 @@ export async function POST(req: NextRequest) {
       throw new Error(`Unsupported provider: ${prov}`);
     };
 
+    let activeProvider: string | undefined;
+    let activeKey: string | undefined;
+
     // 1. User-configured primary provider
     if (userApiKey && provider) {
       try {
         rawOutput = await runProvider(provider, userApiKey);
+        if (rawOutput) {
+          activeProvider = provider;
+          activeKey = userApiKey;
+        }
       } catch (err: any) {
         const msg = `${provider.toUpperCase()}: ${err?.message || "Evaluation request failed"}`;
         console.warn("Primary evaluation failed:", msg);
@@ -459,7 +466,11 @@ export async function POST(req: NextRequest) {
         if (!fb?.provider || !fb?.apiKey?.trim()) continue;
         try {
           rawOutput = await runProvider(fb.provider, fb.apiKey.trim());
-          if (rawOutput) break;
+          if (rawOutput) {
+            activeProvider = fb.provider;
+            activeKey = fb.apiKey.trim();
+            break;
+          }
         } catch (err: any) {
           const msg = `${fb.provider.toUpperCase()}: ${err?.message || "Evaluation request failed"}`;
           console.warn("Vault fallback evaluation failed:", msg);
@@ -476,6 +487,10 @@ export async function POST(req: NextRequest) {
           evaluationPrompt,
           validImages,
         );
+        if (rawOutput) {
+          activeProvider = "gemini";
+          activeKey = serverGeminiKey;
+        }
       } catch (err: any) {
         const msg = `SERVER GEMINI: ${err?.message || "Evaluation request failed"}`;
         console.warn("Server Gemini evaluation failed:", msg);
@@ -870,6 +885,95 @@ export async function POST(req: NextRequest) {
         ? parsed.rubric.bodyContent.score
         : 0;
 
+    const cleanMeta = {
+      question: resolvedQuestion,
+      paperType,
+      optionalSubject,
+      maxMarks,
+      directive: parsed.directive || "Examine",
+    };
+
+    let finalModelAnswer = formatCleanModelAnswer(
+      parsed.modelAnswer || "",
+      cleanMeta,
+    );
+
+    const countWords = (text: string) =>
+      text.trim().split(/\s+/).filter(Boolean).length;
+    const minAllowedWords = Math.round(targetWordCount * 0.95);
+    const maxAllowedWords = Math.round(targetWordCount * 1.05);
+    const initialModelWords = countWords(finalModelAnswer);
+
+    if (initialModelWords > maxAllowedWords) {
+      const condensePrompt = `Condense the following UPSC CSE Mains model answer so that its TOTAL length is STRICTLY between ${minAllowedWords} and ${maxAllowedWords} words (target: ${targetWordCount} words).
+Count EVERY word including headings, bullets, and Markdown table cells.
+Preserve the direct introduction, question keyword subheadings, key thinkers/articles/committees/examples, and synthesis conclusion.
+Output ONLY the condensed Markdown model answer text. Do NOT wrap in JSON, do NOT add meta-headers like "Model Answer", and do NOT add word-count notes.
+
+QUESTION: ${resolvedQuestion}
+
+ORIGINAL MODEL ANSWER (${initialModelWords} words):
+${finalModelAnswer}`;
+
+      try {
+        let condensedRaw = "";
+        if (activeProvider === "gemini" && activeKey) {
+          condensedRaw = await callGeminiEvaluation(activeKey, condensePrompt);
+        } else if (activeProvider === "openai" && activeKey) {
+          condensedRaw = await callOpenAIEvaluation(activeKey, condensePrompt);
+        } else if (activeProvider === "anthropic" && activeKey) {
+          condensedRaw = await callAnthropicEvaluation(
+            activeKey,
+            condensePrompt,
+          );
+        } else if (activeProvider === "groq" && activeKey) {
+          condensedRaw = await callGroqEvaluation(activeKey, condensePrompt);
+        } else {
+          condensedRaw = await callFreeTier(condensePrompt);
+        }
+
+        const cleanedCondensed = formatCleanModelAnswer(
+          condensedRaw || "",
+          cleanMeta,
+        );
+        const condensedWords = countWords(cleanedCondensed);
+        if (
+          cleanedCondensed &&
+          condensedWords < initialModelWords &&
+          condensedWords >= Math.round(targetWordCount * 0.7)
+        ) {
+          finalModelAnswer = cleanedCondensed;
+        }
+      } catch (condenseErr) {
+        console.warn("Model answer condensation skipped:", condenseErr);
+      }
+    }
+
+    const VALID_PAPER_TYPES = [
+      "GS-1",
+      "GS-2",
+      "GS-3",
+      "GS-4",
+      "Optional",
+      "Essay",
+    ] as const;
+    const rawDetectedPaper =
+      typeof parsed.detectedPaperType === "string"
+        ? parsed.detectedPaperType.trim()
+        : "";
+    const detectedPaperType = VALID_PAPER_TYPES.includes(
+      rawDetectedPaper as any,
+    )
+      ? (rawDetectedPaper as MainsEvaluationResult["paperType"])
+      : undefined;
+    const detectedOptionalSubject =
+      detectedPaperType === "Optional" &&
+      typeof parsed.detectedOptionalSubject === "string" &&
+      parsed.detectedOptionalSubject.trim() &&
+      parsed.detectedOptionalSubject.trim().toLowerCase() !== "null"
+        ? parsed.detectedOptionalSubject.trim()
+        : undefined;
+
     const result: MainsEvaluationResult = {
       id: `eval_${Date.now()}`,
       question: resolvedQuestion,
@@ -883,6 +987,8 @@ export async function POST(req: NextRequest) {
       ocrWarning: ocrWarning || undefined,
       paperType,
       optionalSubject: optionalSubject?.trim() || undefined,
+      detectedPaperType,
+      detectedOptionalSubject,
       maxMarks,
       targetWordCount,
       actualWordCount,
@@ -939,13 +1045,7 @@ export async function POST(req: NextRequest) {
       missingDimensions,
       actionableRoadmap,
       diagramIdea: cleanDiagramIdea,
-      modelAnswer: formatCleanModelAnswer(parsed.modelAnswer || "", {
-        question: resolvedQuestion,
-        paperType,
-        optionalSubject,
-        maxMarks,
-        directive: parsed.directive || "Examine",
-      }),
+      modelAnswer: finalModelAnswer,
       approachBreakdown: parsed.approachBreakdown || undefined,
       evaluatedAt: new Date().toISOString(),
     };
