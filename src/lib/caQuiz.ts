@@ -1,9 +1,14 @@
+export const prelimsSyllabus =
+  "https://www.upsc.gov.in/uploads/2026/05/Civil-Services-Preliminary-Examination-2026-Notice-E.pdf#page=32";
+
 export interface CaQuestion {
   text: string;
   options: Record<string, string>;
   answer: string;
   explanation: string;
-  referenceQuery?: string;
+  sourceId: number;
+  evidence: string;
+  relevance: string;
 }
 
 function fingerprint(text: string) {
@@ -21,6 +26,9 @@ function validQuestion(value: unknown): value is CaQuestion {
   return (
     typeof q.text === "string" &&
     !!q.text.trim() &&
+    Number.isInteger(q.sourceId) &&
+    typeof q.relevance === "string" &&
+    !!q.relevance.trim() &&
     typeof q.answer === "string" &&
     /^[A-D]$/i.test(q.answer.trim()) &&
     typeof q.explanation === "string" &&

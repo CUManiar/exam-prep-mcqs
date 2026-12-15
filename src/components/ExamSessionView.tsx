@@ -165,7 +165,7 @@ export function ExamSessionView({
   const [filterMode, setFilterMode] = useState<
     "all" | "attempted" | "unattempted" | "flagged"
   >("all");
-  const [showNoteBox, setShowNoteBox] = useState<boolean>(true);
+  const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState<boolean>(false);
   const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
   const [solutionModalOpen, setSolutionModalOpen] = useState<boolean>(false);
@@ -1785,8 +1785,7 @@ export function ExamSessionView({
               </span>
               {paper.id.startsWith("retest-ca-") && (
                 <span className="block text-[10px] font-semibold text-amber-700 truncate">
-                  AI Generated · Session-only (not stored in DB). Leaving
-                  discards this quiz.
+                  AI quiz · Discarded on exit
                 </span>
               )}
             </div>
@@ -2348,72 +2347,11 @@ export function ExamSessionView({
               <>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 sm:gap-2">
-                    <span className="text-base sm:text-xl font-bold text-slate-900">
-                      Question {currentQuestion}
-                    </span>
-                    {currentQObj.selected && currentQuestionHasOptions && (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-2xs">
-                        <span className="text-[10px] uppercase font-bold text-indigo-200">
-                          Selected:
-                        </span>
-                        <span className="font-black text-white">
-                          Option {currentQObj.selected.toUpperCase()}
-                        </span>
+                    {!interactiveVisible && (
+                      <span className="text-sm font-semibold text-slate-900">
+                        Question {currentQuestion} of {paper.totalQuestions}
                       </span>
                     )}
-
-                    {/* Counts of Sure, 50:50, Eliminated, Guess and Flagged beside options selected */}
-                    <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-emerald-800"
-                        title={`${sureCount} questions marked Sure`}
-                      >
-                        <span>🎯 Sure</span>
-                        <span className="font-bold font-mono">
-                          ({sureCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800"
-                        title={`${fiftyFiftyCount} questions marked 50:50`}
-                      >
-                        <span>⚖️ 50:50</span>
-                        <span className="font-bold font-mono">
-                          ({fiftyFiftyCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-sky-800"
-                        title={`${eliminationCount} questions marked Eliminated`}
-                      >
-                        <span>✂️ Elim</span>
-                        <span className="font-bold font-mono">
-                          ({eliminationCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-purple-50 border border-purple-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-purple-800"
-                        title={`${guessCount} questions marked Guess`}
-                      >
-                        <span>🎲 Guess</span>
-                        <span className="font-bold font-mono">
-                          ({guessCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-100/70 border border-amber-300 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-900"
-                        title={`${flaggedCount} questions Flagged`}
-                      >
-                        <Bookmark className="h-3 w-3 fill-amber-600 text-amber-600" />
-                        <span>Flagged</span>
-                        <span className="font-bold font-mono">
-                          ({flaggedCount})
-                        </span>
-                      </span>
-                    </div>
-                    <span className="text-xs text-slate-500 font-medium">
-                      of {paper.totalQuestions}
-                    </span>
                     {mode === "mock" && !isSubjective && (
                       <span className="rounded bg-slate-100 border border-slate-200 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-mono font-semibold text-indigo-700">
                         ⏱ {qTimeSpent[currentQuestion] || 0}s
@@ -3081,7 +3019,7 @@ export function ExamSessionView({
             )}
           </div>
 
-          {currentQuestion !== null && (
+          {currentQuestion !== null && !interactiveVisible && (
             <div className="exam-question-footer flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-3.5 py-2.5 sm:px-5">
               <button
                 type="button"
@@ -3135,7 +3073,7 @@ export function ExamSessionView({
 
           {/* Question Palette Section - Responsive Grid with Correct Red/Green State in Practice */}
           <div className="exam-question-palette overflow-y-auto p-3 sm:p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+            <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-900 text-xs shrink-0">
                   {paletteViewMode === "omr"

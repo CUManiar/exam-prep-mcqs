@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
 import { ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { getProviderVault, getRevisionConfig } from "../../lib/revisionAi";
-import type { CaQuestion } from "../../lib/caQuiz";
+import { prelimsSyllabus } from "../../lib/caQuiz";
 import { recentCaQuestions } from "../../lib/storage";
 
 interface WeeklyCaQuizWidgetProps {
@@ -62,7 +62,8 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weekLabel: effectivePeriodLabel,
+          weekLabel,
+          specificDate,
           topics,
           count,
           provider: cfg.provider,
@@ -85,28 +86,25 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
       const answerKey: Record<number, string> = {};
       const explanations: Record<number, string> = {};
       const parsedQuestions: ParsedQuestion[] = data.questions.map(
-        (q: CaQuestion, idx: number) => {
+        (q: ParsedQuestion, idx: number) => {
           const qNo = idx + 1;
-          if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
-          const refQuery = String(
-            q.referenceQuery || q.text || topics || effectivePeriodLabel,
-          )
-            .slice(0, 100)
-            .trim();
-          const verifyHref = `https://www.google.com/search?q=${encodeURIComponent(
-            `${refQuery} UPSC PIB`,
-          )}`;
-          const rawExp = String(q.explanation || "").trim();
-          const expWithLink = rawExp
-            ? `${rawExp}<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`
-            : `<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`;
-          explanations[qNo] = expWithLink;
+          answerKey[qNo] = q.answer!.trim().toUpperCase();
+          const source = q.citation!;
+          const escape = (text: string) =>
+            text
+              .replaceAll("&", "&amp;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;")
+              .replaceAll('"', "&quot;");
+          explanations[qNo] =
+            `<p>${escape(q.explanation!)}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${source.date} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
           return {
             questionNo: qNo,
             text: String(q.text || ""),
             options: q.options || {},
             answer: answerKey[qNo],
-            explanation: explanations[qNo],
+            citation: source,
+            explanation: q.explanation,
             subject: "Current Affairs",
           };
         },

@@ -1,5 +1,6 @@
 "use client";
 
+import { prelimsSyllabus } from "../lib/caQuiz";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
@@ -322,13 +323,13 @@ export function InteractiveQuestionCard({
   return (
     <div
       ref={scroller}
-      className="question-scroll flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-6 lg:p-8 bg-slate-50 flex flex-col justify-between touch-pan-y"
+      className="question-scroll flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5 lg:p-6 bg-slate-50 flex flex-col justify-between touch-pan-y"
       style={{
         WebkitOverflowScrolling: "touch",
         touchAction: "pan-y",
       }}
     >
-      <div className="max-w-3xl w-full mx-auto space-y-5 animate-in fade-in">
+      <div className="max-w-3xl w-full mx-auto space-y-3 animate-in fade-in">
         {/* Top Question Status Bar */}
         <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
@@ -422,40 +423,66 @@ export function InteractiveQuestionCard({
         </div>
 
         {/* 3-Tier Hierarchy & Word Limit */}
-        {(qData.subject || qData.chapter || qData.topic || qData.wordLimit) && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-            {qData.subject && (
-              <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
-                {qData.subject}
-              </span>
-            )}
-            {qData.chapter && (
-              <>
-                <span className="text-slate-400">›</span>
-                <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 font-medium">
-                  {qData.chapter}
-                </span>
-              </>
-            )}
-            {qData.topic && (
-              <>
-                <span className="text-slate-400">›</span>
-                <span className="inline-flex items-center rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5 text-slate-600">
-                  {qData.topic}
-                </span>
-              </>
-            )}
-            {qData.wordLimit && (
-              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                <FileText className="h-3 w-3 text-amber-600" />
-                {qData.wordLimit} words
-              </span>
-            )}
+        {qData.citation ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-slate-600">
+            <a
+              className="font-semibold text-indigo-700 underline underline-offset-2"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={qData.citation.url}
+              title={qData.citation.title}
+            >
+              {qData.citation.publisher} · {qData.citation.date} ↗
+            </a>
+            <a
+              className="font-semibold text-indigo-700 underline underline-offset-2"
+              href={prelimsSyllabus}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Prelims GS I ↗
+            </a>
+            <span>{qData.citation.relevance}</span>
           </div>
+        ) : (
+          (qData.subject ||
+            qData.chapter ||
+            qData.topic ||
+            qData.wordLimit) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+              {qData.subject && (
+                <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
+                  {qData.subject}
+                </span>
+              )}
+              {qData.chapter && (
+                <>
+                  <span className="text-slate-400">›</span>
+                  <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 font-medium">
+                    {qData.chapter}
+                  </span>
+                </>
+              )}
+              {qData.topic && (
+                <>
+                  <span className="text-slate-400">›</span>
+                  <span className="inline-flex items-center rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5 text-slate-600">
+                    {qData.topic}
+                  </span>
+                </>
+              )}
+              {qData.wordLimit && (
+                <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                  <FileText className="h-3 w-3 text-amber-600" />
+                  {qData.wordLimit} words
+                </span>
+              )}
+            </div>
+          )
         )}
 
         {/* Question Text Box */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-2xs space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
           <div
             className={`text-slate-900 ${questionTextSize} font-medium leading-relaxed whitespace-pre-wrap select-text`}
           >
@@ -475,12 +502,10 @@ export function InteractiveQuestionCard({
         )}
         {/* Options List or cloze response */}
         {hasOptions ? (
-          <div className="space-y-2.5 pt-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block px-1">
-              Select Your Answer
-            </span>
-
-            <div className="grid grid-cols-1 gap-2.5">
+          <div role="group" aria-label="Select your answer">
+            <div
+              className={`grid grid-cols-1 gap-2 ${Object.values(qData.options ?? {}).every((text) => text.length <= 42) ? "sm:grid-cols-2" : ""}`}
+            >
               {["A", "B", "C", "D"].map((optKey) => {
                 const optText = qData.options?.[optKey] || `Option ${optKey}`;
                 const isSelected = selectedOpt === optKey;
@@ -517,7 +542,7 @@ export function InteractiveQuestionCard({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => onSelectOption(currentQuestion, optKey)}
-                    className={`group w-full rounded-2xl border p-3.5 sm:p-4 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
+                    className={`group w-full rounded-xl border p-2.5 sm:p-3 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
                   >
                     <span
                       className={`inline-flex items-center justify-center h-7 w-7 rounded-xl font-black text-xs shrink-0 border transition-all mt-0.5 ${badgeStyle}`}
@@ -609,7 +634,7 @@ export function InteractiveQuestionCard({
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                     <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                      Official Solution & Conceptual Breakdown
+                      Answer explanation
                     </h4>
                     <button
                       type="button"
@@ -646,6 +671,19 @@ export function InteractiveQuestionCard({
             </div>
 
             <HtmlExplanation text={explanation} className="text-slate-700" />
+            {qData.citation && (
+              <div className="border-l-2 border-indigo-300 pl-3 text-sm text-slate-700">
+                <p>“{qData.citation.evidence}”</p>
+                <a
+                  href={qData.citation.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-medium text-indigo-700 underline"
+                >
+                  {qData.citation.title} ↗
+                </a>
+              </div>
+            )}
             {isAiChatOpen && qData && (
               <InlineQuestionAiChat
                 paperId={paper.id}
@@ -667,7 +705,7 @@ export function InteractiveQuestionCard({
       </div>
 
       {/* Quick Navigation Footer */}
-      <div className="question-navigation max-w-3xl w-full mx-auto pt-4 sm:pt-6 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
+      <div className="question-navigation sticky bottom-0 z-10 shrink-0 bg-slate-50 max-w-3xl w-full mx-auto pt-2 pb-2 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
         <button
           type="button"
           disabled={currentQuestion <= 1}

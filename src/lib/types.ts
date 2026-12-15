@@ -5,6 +5,10 @@ export type ExamCategory = "prelims" | "mains";
 export type CutoffType = "percentage" | "marks";
 
 export interface ParsedQuestion {
+  citation?: import("./caSources").CaSource & {
+    relevance: string;
+    evidence: string;
+  };
   questionNo: number;
   text: string;
   /** Empty for a cloze/free-text question. */
