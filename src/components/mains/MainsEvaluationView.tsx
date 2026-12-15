@@ -72,6 +72,7 @@ import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
 import { MainsDiagramRenderer } from "./MainsDiagramRenderer";
 import { MainsDissectionsPanel } from "./MainsDissectionsPanel";
 import { MainsPyqGenerator, GeneratedMainsPyq } from "./MainsPyqGenerator";
+import { WritingPractice } from "./WritingPractice";
 import { MainsBookletSidebar } from "./MainsBookletSidebar";
 import { SAMPLE_QUESTIONS } from "./mainsConstants";
 
@@ -142,8 +143,7 @@ export function MainsEvaluationView() {
   const [optionalSubject, setOptionalSubject] = useState("");
   const [maxMarks, setMaxMarks] = useState<10 | 15 | 20 | 125>(10);
   const [isWritingTimerRunning, setIsWritingTimerRunning] = useState(false);
-  const [writingRemainingSec, setWritingRemainingSec] = useState(7 * 60);
-
+  const [writingElapsed, setWritingElapsed] = useState(0);
   const recommendedSeconds =
     paperType === "Essay" || maxMarks === 125
       ? 90 * 60
@@ -153,16 +153,20 @@ export function MainsEvaluationView() {
           ? 11 * 60
           : 20 * 60;
 
+  const writingRemainingSec = Math.max(0, recommendedSeconds - writingElapsed);
   useEffect(() => {
-    if (!isWritingTimerRunning) {
-      setWritingRemainingSec(recommendedSeconds);
-    }
-  }, [recommendedSeconds, isWritingTimerRunning]);
-
+    setWritingElapsed(0);
+    setIsWritingTimerRunning(false);
+  }, [currentSessionId, activeAttemptIndex]);
   useEffect(() => {
     if (!isWritingTimerRunning) return;
+    let start = Date.now();
     const id = setInterval(() => {
-      setWritingRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+      const seconds = Math.floor((Date.now() - start) / 1000);
+      if (seconds > 0) {
+        start += seconds * 1000;
+        setWritingElapsed((t) => t + seconds);
+      }
     }, 1000);
     return () => clearInterval(id);
   }, [isWritingTimerRunning]);
@@ -919,6 +923,7 @@ export function MainsEvaluationView() {
     paperType?: MainsEvaluationResult["paperType"];
     optionalSubject?: string;
   }) => {
+    setIsWritingTimerRunning(false);
     const effectivePaperType = overrides?.paperType ?? paperType;
     const effectiveOptionalSubject =
       effectivePaperType === "Optional"
@@ -1045,6 +1050,11 @@ export function MainsEvaluationView() {
             : 0);
 
       evalResult.actualWordCount = computedActualWords;
+      delete evalResult.measuredWritingSpeedWpm;
+      if (writingElapsed > 0 && computedActualWords > 0)
+        evalResult.measuredWritingSpeedWpm = Math.round(
+          (computedActualWords * 60) / writingElapsed,
+        );
       if (trimmedAnswer) {
         evalResult.studentAnswer = trimmedAnswer;
       } else if (evalResult.transcribedAnswer) {
@@ -2381,7 +2391,7 @@ EXAMINER RESPONSE REQUIREMENTS:
                             type="button"
                             onClick={() => {
                               setIsWritingTimerRunning(false);
-                              setWritingRemainingSec(recommendedSeconds);
+                              setWritingElapsed(0);
                             }}
                             className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                             title="Reset timer"
@@ -2393,6 +2403,15 @@ EXAMINER RESPONSE REQUIREMENTS:
                     </div>
                   </div>
 
+                  {currentUser && (
+                    <WritingPractice
+                      key={currentUser.id}
+                      userId={currentUser.id}
+                      elapsed={writingElapsed}
+                      words={wordCount}
+                      previous={attempts[activeAttemptIndex - 1]?.evaluation}
+                    />
+                  )}
                   {/* Question Textarea */}
                   <div>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
@@ -3352,6 +3371,13 @@ EXAMINER RESPONSE REQUIREMENTS:
                                   <span>This Answer&apos;s Specific Flaws</span>
                                 </h4>
                                 <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
+                                  {evaluation.measuredWritingSpeedWpm && (
+                                    <p>
+                                      Timed pace ·{" "}
+                                      {evaluation.measuredWritingSpeedWpm}{" "}
+                                      words/min
+                                    </p>
+                                  )}
                                   {evaluation.weaknesses &&
                                   evaluation.weaknesses.length > 0 ? (
                                     evaluation.weaknesses.map((w, idx) => (
