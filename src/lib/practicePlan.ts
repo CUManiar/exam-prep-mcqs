@@ -61,3 +61,66 @@ export function buildPractice(
     ),
   };
 }
+
+export function diagnostics(attempts: Attempt[], now = Date.now()) {
+  const methods = new Map<
+    string,
+    { correct: number; total: number; net: number; penalties: number }
+  >();
+  const causes = new Map<string, number>(),
+    days = new Map<string, number>(),
+    missed = new Map<string, number>();
+  let retained = 0,
+    retested = 0;
+  for (const a of [...attempts].sort(
+    (a, b) => Date.parse(a.finishedAt!) - Date.parse(b.finishedAt!),
+  )) {
+    const time = Date.parse(a.finishedAt || a.startedAt);
+    const day = new Date(time).toDateString();
+    if (
+      time >= now - 14 * 86400000 &&
+      time < now &&
+      day !== new Date(now).toDateString() &&
+      a.answered
+    )
+      days.set(day, (days.get(day) || 0) + a.answered);
+    for (const q of Object.values(a.answers)) {
+      if (!q.selected || q.isCorrect == null) continue;
+      const key =
+        q.questionText?.trim().toLowerCase() || a.paperId + "::" + q.questionNo;
+      const first = missed.get(key);
+      if (first !== undefined && time - first >= 7 * 86400000) {
+        retested++;
+        if (q.isCorrect) retained++;
+        missed.delete(key);
+      }
+      if (!q.isCorrect && !missed.has(key)) missed.set(key, time);
+      if (!q.isCorrect && q.mistakeCause)
+        causes.set(q.mistakeCause, (causes.get(q.mistakeCause) || 0) + 1);
+      if (!q.confidence) continue;
+      const row = methods.get(q.confidence) || {
+        correct: 0,
+        total: 0,
+        net: 0,
+        penalties: 0,
+      };
+      row.total++;
+      if (q.isCorrect) {
+        row.correct++;
+        row.net += a.correctMarks;
+      } else {
+        row.penalties += Math.abs(a.incorrectMarks);
+        row.net -= Math.abs(a.incorrectMarks);
+      }
+      methods.set(q.confidence, row);
+    }
+  }
+  const counts = [...days.values()].sort((a, b) => a - b);
+  return {
+    methods,
+    causes,
+    retained,
+    retested,
+    target: counts.length >= 3 ? counts[Math.floor(counts.length / 2)] : null,
+  };
+}

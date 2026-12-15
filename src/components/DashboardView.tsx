@@ -41,6 +41,7 @@ const PracticeBuilder = dynamic(() =>
   import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
 );
 import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
+import { PracticeDiagnostics } from "./dashboard/PracticeDiagnostics";
 import { ReadinessScoreWidget } from "./dashboard/ReadinessScoreWidget";
 
 interface DashboardViewProps {
@@ -570,9 +571,15 @@ export function DashboardView({
 
           {dashboardSection === "diagnostics" && (
             <>
+              <PracticeDiagnostics attempts={objectiveCompleted} />
               <McqAndMockTrendsChart
                 attempts={officialMocks}
-                dailyTarget={50}
+                dailyTarget={
+                  typeof window === "undefined"
+                    ? 50
+                    : Number(localStorage.getItem("exam_prep_daily_target")) ||
+                      50
+                }
               />
               <StrategicDiagnosticsWidget
                 attempts={officialMocks}
