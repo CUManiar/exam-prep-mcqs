@@ -1,5 +1,6 @@
 "use client";
 
+import { isClozeAttempt } from "../lib/attemptAnalytics";
 import {
   AlertTriangle,
   Award,
@@ -26,7 +27,7 @@ import {
   formatTimeSeconds,
   getAttemptPercentage,
   getPaperCutoffStatus,
-  isOfficialMockAttempt,
+  isCompletedMockAttempt,
   isRetestAttempt,
 } from "../lib/defaults";
 import { Attempt } from "../lib/types";
@@ -121,7 +122,7 @@ export function HistoryView({
     return attempts.filter(
       (a) =>
         !isSubjectiveAttempt(a) &&
-        isOfficialMockAttempt(a, paperMap.get(a.paperId)),
+        isCompletedMockAttempt(a, paperMap.get(a.paperId)),
     );
   }, [attempts, paperMap]);
 
@@ -268,18 +269,33 @@ export function HistoryView({
     );
   }, [groupedByPaper, search]);
 
+  // Retain Cloze papers in the review list, separate from aggregate metrics.
+  const clozeIds = useMemo(
+    () =>
+      new Set(
+        objectiveAttemptsAll
+          .filter((a) => isClozeAttempt(a, paperMap.get(a.paperId)))
+          .map((a) => a.id),
+      ),
+    [objectiveAttemptsAll, paperMap],
+  );
+  const scoredAttempts = useMemo(
+    () => mockAttempts.filter((a) => !clozeIds.has(a.id)),
+    [mockAttempts, clozeIds],
+  );
   // Calculate quick metrics if mock attempts exist
-  const totalMocks = mockAttempts.length;
+  const totalMocks = scoredAttempts.length;
   const avgScore =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + a.score, 0) / totalMocks) * 10,
+          (scoredAttempts.reduce((acc, a) => acc + a.score, 0) / totalMocks) *
+            10,
         ) / 10
       : 0;
   const avgAccuracy =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + a.accuracyPct, 0) /
+          (scoredAttempts.reduce((acc, a) => acc + a.accuracyPct, 0) /
             totalMocks) *
             10,
         ) / 10
@@ -288,7 +304,7 @@ export function HistoryView({
   const avgMaxScore =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + (a.maxScore || 200), 0) /
+          (scoredAttempts.reduce((acc, a) => acc + (a.maxScore || 200), 0) /
             totalMocks) *
             10,
         ) / 10
@@ -335,7 +351,7 @@ export function HistoryView({
               <span
                 className={`text-[11px] font-mono px-1.5 py-0.2 rounded-full ${paperTypeFilter === "objective" ? "bg-indigo-50 text-indigo-700" : "bg-slate-200/70 text-slate-600"}`}
               >
-                {objectiveAttemptsAll.length}
+                {objectiveAttemptsAll.length - clozeIds.size}
               </span>
             </button>
             <button
@@ -470,9 +486,9 @@ export function HistoryView({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="relative flex-1 sm:flex-initial">
-                  <Calendar className="pointer-events-none absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:shrink-0">
+                <div className="relative min-w-0">
+                  <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <select
                     aria-label="Filter attempts by date"
                     value={dateFilter}
@@ -481,7 +497,7 @@ export function HistoryView({
                       setDateFilter(val);
                       if (val !== "custom") setCustomDate("");
                     }}
-                    className="w-full sm:w-auto rounded-2xl border border-slate-200 bg-white pl-8 pr-7 py-2.5 text-xs sm:text-sm font-medium text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs cursor-pointer"
+                    className="w-full min-h-11 sm:w-auto rounded-2xl border border-slate-200 bg-white pl-9 pr-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs cursor-pointer"
                   >
                     <option value="all">All Dates</option>
                     <option value="today">Today</option>
@@ -498,14 +514,19 @@ export function HistoryView({
                     aria-label="Pick specific attempt date"
                     value={customDate}
                     onChange={(e) => setCustomDate(e.target.value)}
-                    className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs"
+                    className="w-full min-w-0 min-h-11 sm:w-auto rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs"
                   />
                 )}
               </div>
             </div>
           )}
 
-          {/* Aggregate Overview Bar (if attempts exist) */}
+          {mockAttempts.length > scoredAttempts.length && !search && (
+            <p className="text-xs text-slate-600">
+              Cloze tests remain available for review and are excluded from
+              overall statistics.
+            </p>
+          )}
           {totalMocks > 0 && !search && (
             <div className="grid grid-cols-3 gap-2 sm:gap-4">
               <div className="bi-card p-2.5 sm:p-4 flex items-center gap-2 sm:gap-3 rounded-xl sm:rounded-2xl">
@@ -513,10 +534,10 @@ export function HistoryView({
                   <Award className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     Attempts
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 break-words">
                     {totalMocks}
                   </div>
                 </div>
@@ -527,12 +548,12 @@ export function HistoryView({
                   <Target className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     Avg Score
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 break-words">
                     {avgScore}{" "}
-                    <span className="text-[10px] sm:text-xs text-slate-400 font-normal">
+                    <span className="block sm:inline text-[10px] sm:text-xs text-slate-500 font-normal">
                       /{avgMaxScore}
                     </span>
                   </div>
@@ -544,14 +565,14 @@ export function HistoryView({
                   <Zap className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     {paperTypeFilter === "subjective"
                       ? "Evaluated"
                       : "Accuracy"}
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-teal-700 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-teal-700 font-mono mt-0.5 break-words">
                     {paperTypeFilter === "subjective"
-                      ? `${mockAttempts.filter((a) => a.score > 0 || Boolean(a.generalNotes)).length}/${totalMocks}`
+                      ? `${scoredAttempts.filter((a) => a.score > 0 || Boolean(a.generalNotes)).length}/${totalMocks}`
                       : `${avgAccuracy}%`}
                   </div>
                 </div>
@@ -562,7 +583,7 @@ export function HistoryView({
           {/* Longitudinal Performance Trajectory & Direction Breakdown (Default Closed) */}
           {totalMocks > 0 && !search && (
             <LongitudinalTrendChart
-              attempts={mockAttempts}
+              attempts={scoredAttempts}
               papers={papers}
               onSelectAttempt={onViewAttempt}
             />

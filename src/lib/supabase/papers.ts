@@ -148,7 +148,7 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
 
 export async function fetchUserCustomPapersFromSupabase(
   userId: string,
-  options?: { includeContent?: boolean },
+  options?: { includeContent?: boolean; paperIds?: string[] },
 ): Promise<QuestionPaper[]> {
   const supabase = getSupabaseClient();
   if (!supabase) return [];
@@ -156,11 +156,15 @@ export async function fetchUserCustomPapersFromSupabase(
     const selectCols = options?.includeContent
       ? "*"
       : CUSTOM_PAPER_METADATA_COLUMNS;
-    const { data, error } = await supabase
+    if (options?.paperIds?.length === 0) return [];
+    let query = supabase
       .from("custom_papers")
       .select(selectCols)
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false });
+      .eq("user_id", userId);
+    if (options?.paperIds) query = query.in("id", options.paperIds);
+    const { data, error } = await query.order("created_at", {
+      ascending: false,
+    });
 
     if (error || !data) return [];
     return (data as Record<string, any>[]).map(mapCustomPaperRow);

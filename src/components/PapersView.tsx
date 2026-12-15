@@ -17,7 +17,7 @@ import {
 import { attachToPaperOnServer } from "../lib/storage";
 import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
 import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
-import { parseQuestionnaireMarkdown } from "../lib/markdownPaperParser";
+import { getObjectiveQuestionFormat } from "../lib/attemptAnalytics";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
@@ -193,49 +193,6 @@ export function matchesDateRange(
     default:
       return true;
   }
-}
-
-function getObjectiveQuestionFormat(
-  paper: QuestionPaper,
-): "mcq" | "cloze" | "mixed" | null {
-  if (paper.examType !== "objective") return null;
-
-  const parsed = paper.parsedQuestions?.length
-    ? paper.parsedQuestions
-    : paper.markdownContent
-      ? parseQuestionnaireMarkdown(paper.markdownContent)
-      : [];
-
-  if (parsed.length > 0) {
-    const hasMcq = parsed.some((q) => Object.keys(q.options || {}).length > 0);
-    const hasCloze = parsed.some(
-      (q) => Object.keys(q.options || {}).length === 0,
-    );
-    if (hasMcq && hasCloze) return "mixed";
-    if (hasCloze) return "cloze";
-    return "mcq";
-  }
-
-  if (!paper.qpUrl?.startsWith("local://")) {
-    return "mcq";
-  }
-
-  const label = `${paper.label || ""} ${paper.title || ""}`;
-  if (/\bcloze\b/i.test(label)) {
-    return "cloze";
-  }
-
-  const keyVals = Object.values(paper.answerKey || {}).filter((v) =>
-    String(v || "").trim(),
-  );
-  if (
-    keyVals.length > 0 &&
-    keyVals.some((v) => !/^\(?[a-dA-D]\)?$/.test(String(v).trim()))
-  ) {
-    return "cloze";
-  }
-
-  return "mcq";
 }
 
 interface PapersFilterState {

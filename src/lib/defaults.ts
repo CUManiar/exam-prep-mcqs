@@ -1,3 +1,4 @@
+import { isClozeAttempt } from "./attemptAnalytics";
 import { Attempt, QuestionPaper, SubjectiveAssessment } from "./types";
 import { SAMPLE_MARKDOWN_PAPER } from "../data/sampleMarkdownPaper";
 
@@ -55,7 +56,7 @@ export function isRetestAttempt(
  * Practice sessions, re-tests, and abandoned mocks (no finishedAt or 0 answered)
  * are excluded from all score KPIs, projections, and analytics pointers.
  */
-export function isOfficialMockAttempt(
+export function isCompletedMockAttempt(
   attempt: Attempt,
   paper?: QuestionPaper | null,
 ): boolean {
@@ -64,6 +65,15 @@ export function isOfficialMockAttempt(
     Boolean(attempt.finishedAt) &&
     (attempt.answered || 0) > 0 &&
     !isRetestAttempt(attempt, paper)
+  );
+}
+
+export function isOfficialMockAttempt(
+  attempt: Attempt,
+  paper?: QuestionPaper | null,
+): boolean {
+  return (
+    isCompletedMockAttempt(attempt, paper) && !isClozeAttempt(attempt, paper)
   );
 }
 

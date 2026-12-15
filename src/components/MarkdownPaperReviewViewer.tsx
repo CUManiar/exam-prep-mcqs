@@ -38,6 +38,7 @@ interface MarkdownPaperReviewViewerProps {
   instructions?: string[];
   header?: ParsedMarkdownHeader | string[] | null;
   activeQuestionNo?: number | null;
+  onToggleReviewed?: (qNo: number) => void;
   onSelectQuestion?: (qNo: number) => void;
   onClose?: () => void;
   hasActiveFilters?: boolean;
@@ -54,6 +55,7 @@ export function MarkdownPaperReviewViewer({
   instructions = [],
   header,
   activeQuestionNo,
+  onToggleReviewed,
   onSelectQuestion,
   onClose,
   hasActiveFilters,
@@ -72,6 +74,7 @@ export function MarkdownPaperReviewViewer({
     onViewModeChange?.(mode);
   };
   const [showPaperDetails, setShowPaperDetails] = useState<boolean>(false);
+  const [marking, setMarking] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [openAiQuestionNo, setOpenAiQuestionNo] = useState<number | null>(null);
   const [expandedEvalMap, setExpandedEvalMap] = useState<
@@ -247,7 +250,7 @@ export function MarkdownPaperReviewViewer({
     <div className="flex flex-col h-full bg-slate-50 overflow-hidden relative">
       {/* 1. Header Toolbar */}
       <div className="flex items-center justify-between px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white border-b border-slate-200 shrink-0 gap-2">
-        <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-800 min-w-0">
+        <div className="hidden xl:flex items-center gap-2 text-xs font-medium text-slate-800 min-w-0">
           <span
             className="truncate max-w-[150px] sm:max-w-[220px]"
             title={displayTitle}
@@ -260,7 +263,7 @@ export function MarkdownPaperReviewViewer({
           </span>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center justify-between xl:justify-end w-full xl:w-auto gap-1.5 sm:gap-2 shrink-0">
           {/* View mode toggle - Desktop only, mobile defaults to focused single question */}
           <div className="hidden sm:flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             {(
@@ -284,12 +287,30 @@ export function MarkdownPaperReviewViewer({
             ))}
           </div>
 
+          {viewMode === "single" &&
+            activeQuestionNo &&
+            currentIndex >= 0 &&
+            onToggleReviewed && (
+              <button
+                type="button"
+                onClick={() => onToggleReviewed(activeQuestionNo)}
+                aria-pressed={!!answers[activeQuestionNo]?.reviewed}
+                className="min-h-11 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 aria-pressed:bg-emerald-600 aria-pressed:text-white"
+              >
+                {answers[activeQuestionNo]?.reviewed
+                  ? "✓ Reviewed"
+                  : "Mark reviewed"}
+              </button>
+            )}
           {/* Question Palette Trigger Button */}
           {questions.length > 0 && (
             <button
               type="button"
-              onClick={() => setIsPaletteOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all shadow-2xs cursor-pointer"
+              onClick={() => {
+                setMarking(false);
+                setIsPaletteOpen(true);
+              }}
+              className="min-h-11 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all shadow-2xs cursor-pointer"
               title="Open Visual Question Palette"
             >
               <Grid3X3 className="h-3.5 w-3.5 text-indigo-600" />
@@ -522,6 +543,16 @@ export function MarkdownPaperReviewViewer({
                       Q{q.questionNo}
                     </span>
 
+                    {viewMode === "all" && onToggleReviewed && (
+                      <button
+                        type="button"
+                        className="min-h-11 px-2 text-xs font-semibold text-indigo-700"
+                        aria-pressed={!!ans?.reviewed}
+                        onClick={() => onToggleReviewed(q.questionNo)}
+                      >
+                        {ans?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
+                      </button>
+                    )}
                     {/* Status Pill */}
                     {isPartial ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shadow-2xs">
@@ -884,7 +915,10 @@ export function MarkdownPaperReviewViewer({
 
           <button
             type="button"
-            onClick={() => setIsPaletteOpen(true)}
+            onClick={() => {
+              setMarking(false);
+              setIsPaletteOpen(true);
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition-colors shadow-2xs cursor-pointer"
           >
             <Grid3X3 className="h-3.5 w-3.5" />
@@ -920,13 +954,15 @@ export function MarkdownPaperReviewViewer({
           />
 
           {/* Modal / Sheet Container */}
-          <div className="relative z-10 flex max-h-[85vh] lg:max-h-[80vh] w-full lg:max-w-xl flex-col rounded-t-3xl lg:rounded-3xl bg-white shadow-2xl animate-in slide-in-from-bottom duration-200">
+          <div className="relative z-10 flex max-h-[90dvh] pb-[env(safe-area-inset-bottom)] lg:max-h-[80vh] w-full lg:max-w-xl flex-col rounded-t-3xl lg:rounded-3xl bg-white shadow-2xl animate-in slide-in-from-bottom duration-200">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div className="flex items-center gap-2">
                 <Grid3X3 className="h-4 w-4 text-indigo-600" />
                 <h3 className="text-sm font-bold text-slate-900">
-                  Question Palette ({questions.length} Questions)
+                  {marking
+                    ? "Tap numbers to mark or undo"
+                    : `Questions (${questions.length})`}
                 </h3>
               </div>
               <button
@@ -940,7 +976,7 @@ export function MarkdownPaperReviewViewer({
             </div>
 
             {/* Status Legend */}
-            <div className="flex items-center gap-3 overflow-x-auto border-b border-slate-100 px-4 py-2 text-[11px] font-medium text-slate-600 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-[11px] font-medium text-slate-600 shrink-0">
               <span className="inline-flex items-center gap-1 shrink-0">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
                 Correct ({correctCount})
@@ -1016,12 +1052,26 @@ export function MarkdownPaperReviewViewer({
                       key={q.questionNo}
                       type="button"
                       onClick={() => {
+                        if (marking && onToggleReviewed) {
+                          onToggleReviewed(q.questionNo);
+                          return;
+                        }
                         onSelectQuestion?.(q.questionNo);
                         setIsPaletteOpen(false);
                       }}
+                      aria-label={`Question ${q.questionNo}, ${ans?.reviewed ? "reviewed" : "not reviewed"}`}
+                      aria-pressed={marking ? !!ans?.reviewed : undefined}
                       className={`relative flex h-11 items-center justify-center rounded-xl border text-xs transition-all ${badgeColor}`}
                     >
                       <span>{q.questionNo}</span>
+                      {ans?.reviewed && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -left-1 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-white ring-1 ring-white"
+                        >
+                          ✓
+                        </span>
+                      )}
                       {isFlagged && (
                         <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-amber-400 ring-1 ring-white" />
                       )}
@@ -1033,9 +1083,16 @@ export function MarkdownPaperReviewViewer({
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 bg-slate-50 rounded-b-3xl">
-              <span className="text-xs text-slate-500">
-                Tap any question to review
-              </span>
+              {onToggleReviewed && (
+                <button
+                  type="button"
+                  className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 aria-pressed:bg-indigo-600 aria-pressed:text-white"
+                  aria-pressed={marking}
+                  onClick={() => setMarking(!marking)}
+                >
+                  {marking ? "Done marking" : "Mark reviewed"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(false)}

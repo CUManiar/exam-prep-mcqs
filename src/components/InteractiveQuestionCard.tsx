@@ -1,7 +1,12 @@
 "use client";
 
+import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { QuestionPaper, QuestionAnswer } from "../lib/types";
+import type {
+  QuestionPaper,
+  QuestionAnswer,
+  ConfidenceLevel,
+} from "../lib/types";
 import { MatchingItemsTable } from "./MatchingItemsTable";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { InlineQuestionAiChat } from "./InlineQuestionAiChat";
@@ -30,24 +35,13 @@ interface InteractiveQuestionCardProps {
   mode: "practice" | "mock";
   idleTimeSeconds: number;
   fontScale?: "normal" | "large" | "xlarge";
-  confidenceCounts?: {
-    sure: number;
-    fiftyFifty: number;
-    elimination: number;
-    guess: number;
-    flagged: number;
-  };
-  onEscapeBlur?: () => void;
   onSelectOption: (qNo: number, option: string) => void;
   onUpdateAnswer: (qNo: number, answer: string) => void;
   onClearOption: (qNo: number) => void;
   onNavigateQuestion: (qNo: number) => void;
   onStartExam: () => void;
   onToggleFlag?: (qNo: number) => void;
-  onSetConfidence?: (
-    qNo: number,
-    conf: "sure" | "50-50" | "elimination" | "guess",
-  ) => void;
+  onSetConfidence?: (qNo: number, conf: ConfidenceLevel) => void;
   onOpenPalette?: () => void;
   onOpenScratchpad?: () => void;
   hasScratchpadNote?: boolean;
@@ -57,14 +51,12 @@ interface ClozeAnswerInputProps {
   questionNo: number;
   initialValue: string;
   onSave: (qNo: number, value: string) => void;
-  onEscapeBlur?: () => void;
 }
 
 function ClozeAnswerInput({
   questionNo,
   initialValue,
   onSave,
-  onEscapeBlur,
 }: ClozeAnswerInputProps) {
   const [draft, setDraft] = useState<string>(initialValue);
   const draftRef = useRef<string>(initialValue);
@@ -107,7 +99,7 @@ function ClozeAnswerInput({
         >
           Your Answer
         </label>
-        <span className="text-[10px] font-mono font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+        <span className="hidden lg:inline text-[10px] font-mono font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
           T to focus • ⌘S to save & exit
         </span>
       </div>
@@ -134,11 +126,10 @@ function ClozeAnswerInput({
         onBlur={handleFlush}
         rows={2}
         placeholder="Type a one- or two-line answer..."
-        className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-800 shadow-2xs outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+        className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-base leading-relaxed text-slate-800 shadow-2xs outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
       />
       <p className="px-1 text-[11px] text-slate-400">
-        This is a free-text cloze question. No options are provided. Answer is
-        saved when switching questions.
+        Saved when you switch questions.
       </p>
     </div>
   );
@@ -151,8 +142,6 @@ export function InteractiveQuestionCard({
   mode,
   idleTimeSeconds,
   fontScale = "normal",
-  confidenceCounts,
-  onEscapeBlur,
   onSelectOption,
   onUpdateAnswer,
   onClearOption,
@@ -168,7 +157,10 @@ export function InteractiveQuestionCard({
     useState<boolean>(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
 
+  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+    setShowExplanationManual(false);
     setIsAiChatOpen(false);
   }, [currentQuestion]);
 
@@ -329,7 +321,8 @@ export function InteractiveQuestionCard({
 
   return (
     <div
-      className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-6 lg:p-8 bg-slate-50 flex flex-col justify-between touch-pan-y"
+      ref={scroller}
+      className="question-scroll flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-6 lg:p-8 bg-slate-50 flex flex-col justify-between touch-pan-y"
       style={{
         WebkitOverflowScrolling: "touch",
         touchAction: "pan-y",
@@ -343,7 +336,7 @@ export function InteractiveQuestionCard({
               Q{currentQuestion}
             </span>
             <span className="text-xs font-semibold text-slate-500">
-              of {paper.totalQuestions} Questions
+              of {paper.totalQuestions}
             </span>
             {paper.examType === "subjective" ? (
               <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
@@ -474,6 +467,12 @@ export function InteractiveQuestionCard({
           />
         </div>
 
+        {onSetConfidence && (
+          <ConfidencePicker
+            value={currentAnswer?.confidence}
+            onSelect={(level) => onSetConfidence(currentQuestion, level)}
+          />
+        )}
         {/* Options List or cloze response */}
         {hasOptions ? (
           <div className="space-y-2.5 pt-1">
@@ -516,6 +515,7 @@ export function InteractiveQuestionCard({
                   <button
                     key={optKey}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => onSelectOption(currentQuestion, optKey)}
                     className={`group w-full rounded-2xl border p-3.5 sm:p-4 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
                   >
@@ -555,83 +555,47 @@ export function InteractiveQuestionCard({
             questionNo={currentQuestion}
             initialValue={selectedText}
             onSave={onUpdateAnswer}
-            onEscapeBlur={onEscapeBlur}
           />
         )}
 
-        {/* Certainty & Mobile Auxiliary Controls */}
-        <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-          {/* Certainty / Confidence Level */}
-          {onSetConfidence && (
-            <div className="flex items-center gap-1 bg-slate-100/80 p-0.5 rounded-xl border border-slate-200 text-xs">
-              {(
-                [
-                  { id: "sure", label: "Sure", icon: "🎯" },
-                  { id: "50-50", label: "50:50", icon: "⚖️" },
-                  { id: "elimination", label: "Elim", icon: "✂️" },
-                  { id: "guess", label: "Guess", icon: "🎲" },
-                ] as const
-              ).map((conf) => {
-                const isSelected = currentAnswer?.confidence === conf.id;
-                return (
-                  <button
-                    key={conf.id}
-                    type="button"
-                    onClick={() => onSetConfidence(currentQuestion, conf.id)}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-slate-900 text-white shadow-2xs font-bold"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-white"
-                    }`}
-                    title={`Mark ${conf.label} certainty`}
-                  >
-                    <span>{conf.icon}</span>
-                    <span className="hidden xs:inline">{conf.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="flex items-center gap-1.5 lg:hidden">
+          {onToggleFlag && (
+            <button
+              type="button"
+              onClick={() => onToggleFlag(currentQuestion)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                currentAnswer?.flagged
+                  ? "bg-amber-500 border-amber-500 text-white shadow-2xs"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              aria-pressed={!!currentAnswer?.flagged}
+              title="Flag for review"
+            >
+              <Bookmark
+                className={`h-3.5 w-3.5 ${currentAnswer?.flagged ? "fill-white text-white" : "text-amber-600"}`}
+              />
+              <span>{currentAnswer?.flagged ? "Flagged" : "Flag"}</span>
+            </button>
           )}
 
-          {/* Mobile Tools: Flag & Scratchpad */}
-          <div className="flex items-center gap-1.5 lg:hidden">
-            {onToggleFlag && (
-              <button
-                type="button"
-                onClick={() => onToggleFlag(currentQuestion)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                  currentAnswer?.flagged
-                    ? "bg-amber-500 border-amber-500 text-white shadow-2xs"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-                title="Flag for review"
-              >
-                <Bookmark
-                  className={`h-3.5 w-3.5 ${currentAnswer?.flagged ? "fill-white text-white" : "text-amber-600"}`}
-                />
-                <span>{currentAnswer?.flagged ? "Flagged" : "Flag"}</span>
-              </button>
-            )}
-
-            {onOpenScratchpad && (
-              <button
-                type="button"
-                onClick={onOpenScratchpad}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                  hasScratchpadNote
-                    ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-                title="Open scratchpad notes"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Notes</span>
-                {hasScratchpadNote && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                )}
-              </button>
-            )}
-          </div>
+          {onOpenScratchpad && (
+            <button
+              type="button"
+              onClick={onOpenScratchpad}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                hasScratchpadNote
+                  ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              title="Open scratchpad notes"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Notes</span>
+              {hasScratchpadNote && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Practice Mode Detailed Explanation Card */}
@@ -703,7 +667,7 @@ export function InteractiveQuestionCard({
       </div>
 
       {/* Quick Navigation Footer */}
-      <div className="max-w-3xl w-full mx-auto pt-4 sm:pt-6 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
+      <div className="question-navigation max-w-3xl w-full mx-auto pt-4 sm:pt-6 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
         <button
           type="button"
           disabled={currentQuestion <= 1}
@@ -723,13 +687,14 @@ export function InteractiveQuestionCard({
             title="Open question palette"
           >
             <Grid3X3 className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Palette ({paper.totalQuestions})</span>
+            <span>Palette</span>
           </button>
         )}
 
         {hasAnswered && (
           <button
             type="button"
+            aria-label="Clear answer"
             onClick={() => onClearOption(currentQuestion)}
             className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
           >

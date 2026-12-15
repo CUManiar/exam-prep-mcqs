@@ -14,7 +14,7 @@ export interface DueSrsItem {
   key: string;
   paperId: string;
   paperLabel: string;
-  questionNo: number;
+  wrongCount: number;
   question: ParsedQuestion;
   correctAnswer?: string;
   explanation?: string;
@@ -126,13 +126,15 @@ export function getSrsQueue(
   papers: QuestionPaper[],
   userId?: string | null,
   now = new Date(),
-): { due: DueSrsItem[]; upcomingCount: number } {
+): { due: DueSrsItem[]; upcomingCount: number; unavailableCount: number } {
   const paperMap = new Map(papers.map((p) => [p.id, p]));
   const storedStates = loadSrsStates(userId);
   const todayStr = toDateStr(now);
   const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
 
   // Latest wrong answer per (paperId, questionNo)
+  const unavailable = new Set<string>();
+  const wrongAttempts = new Map<string, Set<string>>();
   const wrongMap = new Map<string, DueSrsItem>();
   const sortedAttempts = [...attempts]
     .filter((a) => a.examType === "objective" && a.finishedAt)
@@ -155,15 +157,46 @@ export function getSrsQueue(
       const qNo = Number(qNoStr);
       if (!ans || ans.isCorrect !== false) continue;
       const key = `${att.paperId}::${qNo}`;
-      if (wrongMap.has(key)) continue;
+      const ids = wrongAttempts.get(key) ?? new Set<string>();
+      ids.add(att.id);
+      wrongAttempts.set(key, ids);
+      const existing = wrongMap.get(key);
+      if (existing) {
+        existing.wrongCount = ids.size;
+        continue;
+      }
 
       const parsedQ = parsedList.find((q) => q.questionNo === qNo);
-      const fallbackQuestion: ParsedQuestion = parsedQ || {
+      const text = [parsedQ?.text, ans.questionText]
+        .map((value) => value?.trim())
+        .find(
+          (value) =>
+            value &&
+            value !== att.paperLabel &&
+            !/^Question \d+ · .*\(Open paper\/solution to recall\)$/i.test(
+              value,
+            ),
+        );
+      const options = Object.keys(parsedQ?.options ?? {}).length
+        ? parsedQ?.options
+        : ans.options;
+      if (
+        !text ||
+        (!Object.keys(options ?? {}).length &&
+          /^[A-D]$/i.test(ans.selected?.trim() ?? ""))
+      ) {
+        unavailable.add(key);
+        continue;
+      }
+      unavailable.delete(key);
+      const question: ParsedQuestion = {
+        ...parsedQ,
         questionNo: qNo,
-        text: `Question ${qNo} · ${att.paperLabel || paper?.label || att.paperId} (Open paper/solution to recall)`,
-        options: {},
-        answer: ans.correctAnswer || paper?.answerKey?.[qNo],
-        explanation: ans.explanation || paper?.explanations?.[qNo],
+        text,
+        options: options ?? {},
+        answer: ans.correctAnswer || paper?.answerKey?.[qNo] || parsedQ?.answer,
+        explanation:
+          ans.explanation || paper?.explanations?.[qNo] || parsedQ?.explanation,
       };
 
       const attemptDate = new Date(att.finishedAt || att.startedAt);
@@ -182,13 +215,12 @@ export function getSrsQueue(
       wrongMap.set(key, {
         key,
         paperId: att.paperId,
-        paperLabel: att.paperLabel || paper?.label || att.paperId,
-        questionNo: qNo,
-        question: fallbackQuestion,
-        correctAnswer:
-          ans.correctAnswer || paper?.answerKey?.[qNo] || parsedQ?.answer,
-        explanation:
-          ans.explanation || paper?.explanations?.[qNo] || parsedQ?.explanation,
+        paperLabel:
+          att.paperLabel?.trim() || paper?.title || paper?.label || att.paperId,
+        wrongCount: ids.size,
+        question,
+        correctAnswer: question.answer,
+        explanation: question.explanation,
         previousSelected: ans.selected,
         state,
         daysOverdue,
@@ -202,5 +234,5 @@ export function getSrsQueue(
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
   const upcomingCount = allItems.length - due.length;
 
-  return { due, upcomingCount };
+  return { due, upcomingCount, unavailableCount: unavailable.size };
 }

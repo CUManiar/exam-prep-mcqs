@@ -15,6 +15,7 @@ interface PaperPreviewPanelProps {
   markdownHeader?: ParsedMarkdownHeader | string[];
   answers: Record<number, QuestionAnswer>;
   activeQuestionNo: number;
+  onToggleReviewed: (qNo: number) => void;
   onSelectQuestion: (qNo: number) => void;
   onClose: () => void;
   hasActiveFilters?: boolean;
@@ -39,6 +40,7 @@ export function PaperPreviewPanel({
   markdownHeader,
   answers,
   activeQuestionNo,
+  onToggleReviewed,
   onSelectQuestion,
   onClose,
   hasActiveFilters,
@@ -88,6 +90,7 @@ export function PaperPreviewPanel({
           }
           header={markdownHeader}
           activeQuestionNo={activeQuestionNo}
+          onToggleReviewed={onToggleReviewed}
           onSelectQuestion={onSelectQuestion}
           onClose={onClose}
           hasActiveFilters={hasActiveFilters}

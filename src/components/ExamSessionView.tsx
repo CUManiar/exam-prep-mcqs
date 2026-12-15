@@ -35,6 +35,7 @@ import { useApp } from "../context/AppContext";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { ConfirmationModal } from "./ConfirmationModal";
 import { PdfViewer } from "./PdfViewer";
+import { ConfidencePicker } from "./ConfidencePicker";
 import { InteractiveQuestionCard } from "./InteractiveQuestionCard";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
@@ -549,6 +550,12 @@ export function ExamSessionView({
     effectivePaper.markdownContent ||
     effectivePaper.qpUrl?.startsWith("local://") ||
     effectivePaper.parsedQuestions?.length,
+  );
+  const interactiveVisible = Boolean(
+    effectivePaper.parsedQuestions?.length &&
+    (leftViewMode === "interactive" ||
+      !effectivePaper.qpUrl ||
+      effectivePaper.qpUrl.startsWith("local://")),
   );
   const isSubjectiveScanPaper = isSubjective && !isMarkdownPaper;
 
@@ -1394,17 +1401,6 @@ export function ExamSessionView({
     (a) => a.confidence === "guess",
   ).length;
 
-  const confidenceCounts = useMemo(
-    () => ({
-      sure: sureCount,
-      fiftyFifty: fiftyFiftyCount,
-      elimination: eliminationCount,
-      guess: guessCount,
-      flagged: flaggedCount,
-    }),
-    [sureCount, fiftyFiftyCount, eliminationCount, guessCount, flaggedCount],
-  );
-
   const unattemptedCount = paper.totalQuestions - attemptedCount;
   const alteredCount = allAnswerValues.filter(
     (a) => (a.changesCount || 0) > 0,
@@ -1587,7 +1583,7 @@ export function ExamSessionView({
           confidence: a.selected ? a.confidence : undefined,
           correctAnswer: effectiveCorrectAnswer,
           explanation: explanation || undefined,
-          ...(isEphemeralPaper && qMeta
+          ...((isEphemeralPaper || isCorrect === false) && qMeta
             ? {
                 questionText: a.questionText || qMeta.text,
                 options: a.options || qMeta.options,
@@ -1739,7 +1735,7 @@ export function ExamSessionView({
   return (
     <div className="exam-session-shell bg-slate-50 text-slate-800 font-sans">
       {/* Top Session Bar - Highly Responsive 2-Row Layout */}
-      <div className="flex flex-col border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 gap-2 shrink-0 shadow-2xs">
+      <div className="session-controls flex flex-col border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 gap-2 shrink-0 shadow-2xs">
         {/* Top Row: Exit, Pause, Solution Key, Title & Mode, Continuous Timer, Finish Exam */}
         <div className="flex items-center justify-between gap-2">
           {/* Exit, Pause & Title */}
@@ -1916,7 +1912,7 @@ export function ExamSessionView({
         {/* Second Row: Counters & Mobile/Tablet View Switcher */}
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
           {/* Status Counters */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-[11px] font-medium sm:gap-3 sm:text-xs">
+          <div className="exam-counts flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-[11px] font-medium sm:gap-3 sm:text-xs">
             <div className="flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 shrink-0">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
               <span>Answered: {attemptedCount}</span>
@@ -1924,7 +1920,10 @@ export function ExamSessionView({
 
             <div className="flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 shrink-0">
               <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-              <span>Unanswered: {unattemptedCount}</span>
+              <span>
+                <span className="hidden lg:inline">Unanswered</span>
+                <span className="lg:hidden">Left</span>: {unattemptedCount}
+              </span>
             </div>
 
             <div className="flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800 shrink-0">
@@ -1934,7 +1933,13 @@ export function ExamSessionView({
           </div>
 
           {/* Mobile/Tablet Controls (< lg) */}
-          <div className="flex lg:hidden items-center gap-1 shrink-0 text-[11px]">
+          <div
+            className={
+              interactiveVisible && currentQuestion !== null
+                ? "hidden"
+                : "flex lg:hidden items-center gap-1 shrink-0 text-[11px]"
+            }
+          >
             {isMarkdownPaper ? (
               <button
                 type="button"
@@ -2033,9 +2038,7 @@ export function ExamSessionView({
                   </div>
                 )}
 
-              {leftViewMode === "interactive" ||
-              !effectivePaper.qpUrl ||
-              effectivePaper.qpUrl.startsWith("local://") ? (
+              {interactiveVisible ? (
                 <InteractiveQuestionCard
                   paper={effectivePaper}
                   currentQuestion={currentQuestion}
@@ -2047,7 +2050,6 @@ export function ExamSessionView({
                   mode={mode}
                   idleTimeSeconds={idleTimeSeconds}
                   fontScale={fontScale}
-                  confidenceCounts={confidenceCounts}
                   onSelectOption={handleSelectOption}
                   onUpdateAnswer={handleUpdateAnswer}
                   onClearOption={handleClearSelection}
@@ -2057,9 +2059,7 @@ export function ExamSessionView({
                     currentQuestion !== null &&
                     handleToggleFlag(currentQuestion)
                   }
-                  onSetConfidence={(qNo, conf) =>
-                    handleSetConfidence(qNo, conf)
-                  }
+                  onSetConfidence={handleSetConfidence}
                   onOpenPalette={() => setIsMobilePaletteOpen(true)}
                   onOpenScratchpad={() => setIsMobileScratchpadOpen(true)}
                   hasScratchpadNote={
@@ -2106,131 +2106,148 @@ export function ExamSessionView({
           )}
 
           {/* Quick-Answer Sticky Bar when viewing full-screen Paper on Mobile/Tablet */}
-          {mobileTab === "paper" && (
-            <div className="lg:hidden sticky bottom-0 z-30 flex items-center justify-between bg-white/95 backdrop-blur-md border-t border-slate-200 p-2 gap-2 shadow-lg shrink-0">
-              {currentQuestion === null ? (
-                <div className="flex items-center justify-between w-full gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[11px] sm:text-xs text-slate-700 font-medium truncate">
-                      📖 Instructions / Reading Buffer
-                    </span>
-                    <span className="text-[10px] font-mono text-indigo-700 shrink-0 font-bold">
-                      ⏱ {formatTimeSeconds(idleTimeSeconds)}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => navigateToQuestion(1)}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs hover:bg-indigo-700 shrink-0"
-                  >
-                    <span>Begin</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+          {mobileTab === "paper" && !interactiveVisible && (
+            <div className="lg:hidden shrink-0 bg-white">
+              {currentQuestion !== null && currentQuestionHasOptions && (
+                <div className="px-2 pt-2">
+                  <ConfidencePicker
+                    value={currentQObj.confidence}
+                    onSelect={(level) =>
+                      handleSetConfidence(currentQuestion, level)
+                    }
+                  />
                 </div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-1 shrink-0">
+              )}
+              <div className="exam-quick-bar lg:hidden sticky bottom-0 z-30 flex items-center justify-between bg-white/95 backdrop-blur-md border-t border-slate-200 p-2 gap-2 shadow-lg shrink-0">
+                {currentQuestion === null ? (
+                  <div className="flex items-center justify-between w-full gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[11px] sm:text-xs text-slate-700 font-medium truncate">
+                        📖 Instructions / Reading Buffer
+                      </span>
+                      <span className="text-[10px] font-mono text-indigo-700 shrink-0 font-bold">
+                        ⏱ {formatTimeSeconds(idleTimeSeconds)}
+                      </span>
+                    </div>
                     <button
-                      disabled={currentQuestion <= 1}
-                      onClick={() =>
-                        navigateToQuestion((prev) =>
-                          Math.max(1, (prev || 1) - 1),
-                        )
-                      }
-                      className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      onClick={() => navigateToQuestion(1)}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs hover:bg-indigo-700 shrink-0"
                     >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <span className="text-xs font-bold text-slate-900 px-1">
-                      Q{currentQuestion}
-                    </span>
-                    <button
-                      disabled={currentQuestion >= paper.totalQuestions}
-                      onClick={() =>
-                        navigateToQuestion((prev) =>
-                          Math.min(paper.totalQuestions, (prev || 1) + 1),
-                        )
-                      }
-                      className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
-                    >
-                      <ChevronRight className="h-4 w-4" />
+                      <span>Begin</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        aria-label="Previous question"
+                        disabled={currentQuestion <= 1}
+                        onClick={() =>
+                          navigateToQuestion((prev) =>
+                            Math.max(1, (prev || 1) - 1),
+                          )
+                        }
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="text-xs font-bold text-slate-900 px-1">
+                        Q{currentQuestion}
+                      </span>
+                      <button
+                        aria-label="Next question"
+                        disabled={currentQuestion >= paper.totalQuestions}
+                        onClick={() =>
+                          navigateToQuestion((prev) =>
+                            Math.min(paper.totalQuestions, (prev || 1) + 1),
+                          )
+                        }
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
 
-                  {/* Quick Options A, B, C, D */}
-                  {currentQuestionHasOptions ? (
-                    <div className="grid grid-cols-4 gap-1 flex-1 max-w-[200px] xs:max-w-[240px]">
-                      {["A", "B", "C", "D"].map((opt) => {
-                        const isSelected =
-                          currentQObj.selected?.toUpperCase() === opt;
-                        const correctAns =
-                          getCorrectAnswerForQ(currentQuestion);
-                        const isRevealed = revealedAnswers[currentQuestion];
-                        const isCorrectChoice =
-                          correctAns && opt === correctAns;
+                    {/* Quick Options A, B, C, D */}
+                    {currentQuestionHasOptions ? (
+                      <div className="quick-options grid grid-cols-4 gap-2 flex-1">
+                        {["A", "B", "C", "D"].map((opt) => {
+                          const isSelected =
+                            currentQObj.selected?.toUpperCase() === opt;
+                          const correctAns =
+                            getCorrectAnswerForQ(currentQuestion);
+                          const isRevealed = revealedAnswers[currentQuestion];
+                          const isCorrectChoice =
+                            correctAns && opt === correctAns;
 
-                        let s =
-                          "bg-white border-slate-200 text-slate-800 hover:border-slate-400";
-                        if (isSelected)
-                          s =
-                            "bg-indigo-600 border-indigo-600 text-white font-bold shadow-xs";
+                          let s =
+                            "bg-white border-slate-200 text-slate-800 hover:border-slate-400";
+                          if (isSelected)
+                            s =
+                              "bg-indigo-600 border-indigo-600 text-white font-bold shadow-xs";
 
-                        // Practice mode live feedback: red for wrong, green for correct!
-                        if (isPractice) {
-                          if (currentQObj.selected && correctAns) {
-                            if (isSelected) {
-                              s = isCorrectChoice
-                                ? "bg-emerald-600 border-emerald-600 text-white font-bold"
-                                : "bg-rose-600 border-rose-600 text-white font-bold";
-                            } else if (isCorrectChoice) {
+                          // Practice mode live feedback: red for wrong, green for correct!
+                          if (isPractice) {
+                            if (currentQObj.selected && correctAns) {
+                              if (isSelected) {
+                                s = isCorrectChoice
+                                  ? "bg-emerald-600 border-emerald-600 text-white font-bold"
+                                  : "bg-rose-600 border-rose-600 text-white font-bold";
+                              } else if (isCorrectChoice) {
+                                s =
+                                  "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
+                              }
+                            } else if (isRevealed && isCorrectChoice) {
                               s =
                                 "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
                             }
-                          } else if (isRevealed && isCorrectChoice) {
-                            s =
-                              "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
                           }
-                        }
-                        return (
-                          <button
-                            key={opt}
-                            onClick={() =>
-                              handleSelectOption(currentQuestion, opt)
-                            }
-                            className={`h-9 rounded-lg border text-xs font-bold flex items-center justify-center transition-all ${s}`}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-indigo-700 font-medium truncate">
-                      Mains question
-                    </span>
-                  )}
+                          return (
+                            <button
+                              key={opt}
+                              aria-pressed={isSelected}
+                              onClick={() =>
+                                handleSelectOption(currentQuestion, opt)
+                              }
+                              className={`h-9 rounded-lg border text-xs font-bold flex items-center justify-center transition-all ${s}`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-indigo-700 font-medium truncate">
+                        {isSubjective ? "Mains" : "Text"}
+                      </span>
+                    )}
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleToggleFlag(currentQuestion)}
-                      className={`p-1.5 rounded-lg border text-xs ${
-                        currentQObj.flagged
-                          ? "bg-amber-50 text-amber-800 border-amber-300"
-                          : "bg-white border-slate-200 text-slate-600"
-                      }`}
-                    >
-                      <Bookmark
-                        className={`h-4 w-4 ${currentQObj.flagged ? "fill-amber-400" : ""}`}
-                      />
-                    </button>
-                    <button
-                      onClick={() => setMobileTab("questions")}
-                      className="px-2 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold whitespace-nowrap"
-                    >
-                      Questions →
-                    </button>
-                  </div>
-                </>
-              )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        aria-label="Flag question"
+                        aria-pressed={!!currentQObj.flagged}
+                        onClick={() => handleToggleFlag(currentQuestion)}
+                        className={`p-1.5 rounded-lg border text-xs ${
+                          currentQObj.flagged
+                            ? "bg-amber-50 text-amber-800 border-amber-300"
+                            : "bg-white border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Bookmark
+                          className={`h-4 w-4 ${currentQObj.flagged ? "fill-amber-400" : ""}`}
+                        />
+                      </button>
+                      <button
+                        onClick={() => setMobileTab("questions")}
+                        className="px-2 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold whitespace-nowrap"
+                      >
+                        Questions →
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -2581,101 +2598,14 @@ export function ExamSessionView({
 
                 {/* Elimination Certainty & Option Selection Section */}
                 {currentQuestionHasOptions ? (
-                  mode === "mock" || !isMarkdownPaper ? (
-                    <div className="mt-3 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3 sm:p-3.5 space-y-3 shadow-2xs">
-                      {/* Elimination Certainty Bar */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-800 tracking-tight">
-                            Elimination Certainty:
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">
-                            (Confidence level)
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/90 shadow-2xs">
-                          {(
-                            [
-                              {
-                                id: "sure",
-                                label: "Sure",
-                                count: sureCount,
-                                icon: "🎯",
-                                activeClass:
-                                  "bg-emerald-600 text-white shadow-xs font-bold ring-2 ring-emerald-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/60",
-                              },
-                              {
-                                id: "50-50",
-                                label: "50:50",
-                                count: fiftyFiftyCount,
-                                icon: "⚖️",
-                                activeClass:
-                                  "bg-amber-500 text-white shadow-xs font-bold ring-2 ring-amber-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-amber-700 hover:bg-amber-50/60",
-                              },
-                              {
-                                id: "elimination",
-                                label: "Elimination",
-                                count: eliminationCount,
-                                icon: "✂️",
-                                activeClass:
-                                  "bg-sky-600 text-white shadow-xs font-bold ring-2 ring-sky-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-sky-700 hover:bg-sky-50/60",
-                              },
-                              {
-                                id: "guess",
-                                label: "Guess",
-                                count: guessCount,
-                                icon: "🎲",
-                                activeClass:
-                                  "bg-purple-600 text-white shadow-xs font-bold ring-2 ring-purple-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-purple-700 hover:bg-purple-50/60",
-                              },
-                            ] as const
-                          ).map((conf) => {
-                            const isConfSelected =
-                              currentQObj.confidence === conf.id;
-                            return (
-                              <button
-                                key={conf.id}
-                                type="button"
-                                onClick={() =>
-                                  handleSetConfidence(currentQuestion, conf.id)
-                                }
-                                title={
-                                  isConfSelected
-                                    ? `Certainty: ${conf.label} (${conf.count}) (Click to remove)`
-                                    : `Mark certainty: ${conf.label} (${conf.count})`
-                                }
-                                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                                  isConfSelected
-                                    ? `${conf.activeClass}`
-                                    : `${conf.inactiveClass}`
-                                }`}
-                              >
-                                <span className="text-xs">{conf.icon}</span>
-                                <span>{conf.label}</span>
-                                <span
-                                  className={`text-[10px] font-mono font-bold ${
-                                    isConfSelected
-                                      ? "opacity-90"
-                                      : "text-slate-400"
-                                  }`}
-                                >
-                                  ({conf.count})
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
+                  !interactiveVisible ? (
+                    <div className="mt-3 space-y-3">
+                      <ConfidencePicker
+                        value={currentQObj.confidence}
+                        onSelect={(level) =>
+                          handleSetConfidence(currentQuestion, level)
+                        }
+                      />
                       {/* Answer Options A, B, C, D (hidden for Markdown papers; answer there is selected on the paper) */}
                       {!isMarkdownPaper && (
                         <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5 pt-0.5">

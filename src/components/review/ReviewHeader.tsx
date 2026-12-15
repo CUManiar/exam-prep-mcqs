@@ -72,6 +72,7 @@ export function ReviewHeader({
   onRefresh,
   isRefreshing = false,
 }: ReviewHeaderProps) {
+  const [expanded, setExpanded] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const [isExportingPacket, setIsExportingPacket] = useState(false);
@@ -146,7 +147,7 @@ export function ReviewHeader({
   };
 
   return (
-    <header className="screen-only flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
+    <header className="screen-only flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5 sm:gap-4 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
       {/* Title & Metadata */}
       <div className="flex flex-1 min-w-0 items-center gap-2.5 sm:gap-3">
         <button
@@ -190,10 +191,30 @@ export function ReviewHeader({
             )
           )}
         </div>
+        <button
+          type="button"
+          className="xl:hidden min-h-11 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
+          aria-expanded={expanded}
+          aria-controls="review-actions"
+          onClick={() => {
+            setExpanded(!expanded);
+            setShowExportMenu(false);
+          }}
+        >
+          {expanded ? "Close" : "Actions"}
+        </button>
       </div>
-
-      {/* Action Controls */}
-      <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto pr-1 sm:pr-2">
+      <div
+        id="review-actions"
+        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full xl:w-auto`}
+        onClick={(event) => {
+          if (
+            (event.target as Element).closest("button") &&
+            !exportContainerRef.current?.contains(event.target as Node)
+          )
+            setExpanded(false);
+        }}
+      >
         {/* Sync / Refresh button */}
         {onRefresh && (
           <button
@@ -302,10 +323,10 @@ export function ReviewHeader({
           {showExportMenu && (
             <>
               <div
-                className="fixed inset-0 z-40"
+                className="hidden xl:block fixed inset-0 z-40"
                 onClick={() => setShowExportMenu(false)}
               />
-              <div className="absolute right-0 top-full mt-2 z-50 min-w-[280px] w-max max-w-xs rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl space-y-0.5 animate-in fade-in zoom-in-95">
+              <div className="static xl:absolute right-0 top-full mt-2 z-50 min-w-[260px] w-max max-w-[min(20rem,85vw)] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl space-y-0.5 animate-in fade-in zoom-in-95">
                 {matchedPaper && canPreviewPaper && (
                   <button
                     onClick={() => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Brain,
   CheckCircle2,
   ChevronLeft,
@@ -21,10 +22,12 @@ import {
 } from "../../lib/spacedRepetition";
 import {
   fetchUserSrsCardsFromSupabase,
+  fetchUserCustomPapersFromSupabase,
   upsertUserSrsCardToSupabase,
 } from "../../lib/supabase";
-import { saveEphemeralPracticePaper } from "../../lib/storage";
+import { getCustomPapers, saveEphemeralPracticePaper } from "../../lib/storage";
 import { useApp } from "../../context/AppContext";
+import { MatchingItemsTable } from "../MatchingItemsTable";
 import { HtmlExplanation } from "../HtmlExplanation";
 
 interface SpacedRepetitionWidgetProps {
@@ -69,15 +72,97 @@ export function SpacedRepetitionWidget({
   const [selectedOpt, setSelectedOpt] = useState<string | null>(null);
   const [isRevealed, setIsRevealed] = useState(false);
 
-  const { due, upcomingCount } = useMemo(() => {
-    if (!mounted) return { due: [], upcomingCount: 0 };
-    const res = getSrsQueue(attempts, papers, currentUser?.id);
+  const sources = useMemo(() => {
+    if (!mounted) return papers;
+    const byId = new Map(papers.map((p) => [p.id, p]));
+    for (const local of getCustomPapers(currentUser?.id)) {
+      const existing = byId.get(local.id);
+      if (!existing?.parsedQuestions?.length && !existing?.markdownContent)
+        byId.set(local.id, local);
+    }
+    return [...byId.values()];
+  }, [mounted, papers, currentUser?.id]);
+
+  const userId = currentUser?.id;
+  const missingIds = useMemo(() => {
+    if (!mounted || !userId) return [];
+    const available = new Set(
+      sources
+        .filter((p) => p.markdownContent || p.parsedQuestions?.length)
+        .map((p) => p.id),
+    );
+    return [
+      ...new Set(
+        attempts
+          .filter(
+            (a) =>
+              a.finishedAt &&
+              a.examType === "objective" &&
+              !available.has(a.paperId) &&
+              !a.paperId.startsWith("retest-") &&
+              Object.values(a.answers ?? {}).some(
+                (answer) =>
+                  answer?.isCorrect === false &&
+                  (!answer.questionText?.trim() ||
+                    !Object.keys(answer.options ?? {}).length),
+              ),
+          )
+          .map((a) => a.paperId),
+      ),
+    ].sort();
+  }, [attempts, sources, mounted, userId]);
+
+  const requestKey = JSON.stringify([userId, missingIds]);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    papers: QuestionPaper[];
+  }>();
+  const loading = missingIds.length > 0 && loaded?.key !== requestKey;
+  useEffect(() => {
+    if (!loading || !userId) return;
+    let cancelled = false;
+    async function loadQuestions(id: string) {
+      const full: QuestionPaper[] = [];
+      for (let i = 0; i < missingIds.length; i += 20) {
+        const batch = await fetchUserCustomPapersFromSupabase(id, {
+          includeContent: true,
+          paperIds: missingIds.slice(i, i + 20),
+        });
+        if (cancelled) return;
+        full.push(...batch);
+      }
+      setLoaded({ key: requestKey, papers: full });
+    }
+    void loadQuestions(userId);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, loading, requestKey, missingIds]);
+
+  const { due, upcomingCount, unavailableCount } = useMemo(() => {
+    if (!mounted || loading)
+      return { due: [], upcomingCount: 0, unavailableCount: 0 };
+    const res = getSrsQueue(
+      attempts,
+      loaded?.key === requestKey ? [...sources, ...loaded.papers] : sources,
+      userId,
+    );
     return {
       due: shuffleArray(res.due),
       upcomingCount: res.upcomingCount,
+      unavailableCount: res.unavailableCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempts, papers, currentUser?.id, refreshTick, mounted]);
+  }, [
+    attempts,
+    sources,
+    userId,
+    refreshTick,
+    mounted,
+    loading,
+    loaded,
+    requestKey,
+  ]);
 
   const currentItem = due[activeIndex] || due[0] || null;
 
@@ -155,11 +240,15 @@ export function SpacedRepetitionWidget({
               Spaced Repetition (Wrong Answers)
             </h3>
             <p className="text-xs text-slate-500">
-              {due.length > 0
-                ? `${due.length} due today · ${upcomingCount} scheduled later`
-                : upcomingCount > 0
-                  ? `All caught up · ${upcomingCount} scheduled for later`
-                  : "Complete an objective test to schedule wrong answers"}
+              {loading
+                ? "Loading questions…"
+                : due.length > 0
+                  ? `${due.length} due today · ${upcomingCount} scheduled later`
+                  : upcomingCount > 0
+                    ? `All caught up · ${upcomingCount} scheduled for later`
+                    : unavailableCount
+                      ? "No complete questions available"
+                      : "Complete an objective test to schedule wrong answers"}
             </p>
           </div>
         </div>
@@ -176,13 +265,38 @@ export function SpacedRepetitionWidget({
         )}
       </div>
 
-      {currentItem ? (
-        <div className="p-5 space-y-4">
+      {unavailableCount > 0 && (
+        <p className="px-5 pt-3 text-xs text-slate-500">
+          {unavailableCount} excluded because question text or options are
+          missing.
+        </p>
+      )}
+      {loading ? null : currentItem ? (
+        <div
+          className={`p-4 sm:p-5 space-y-4 ${currentItem.wrongCount > 1 ? "border-l-4 border-rose-500" : ""}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
+              {currentItem.paperLabel} · Q{currentItem.question.questionNo}
+            </span>
+            {currentItem.wrongCount > 1 && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-700 px-2 py-1 text-xs font-semibold text-white">
+                <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
+                Wrong {currentItem.wrongCount} times
+              </span>
+            )}
+          </div>
+          <p className="whitespace-pre-wrap text-base text-slate-800 leading-relaxed font-medium">
+            {currentItem.question.text}
+          </p>
+
+          <MatchingItemsTable
+            items={currentItem.question.matchingItems}
+            headers={currentItem.question.matchingHeaders}
+          />
+
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                {currentItem.paperLabel} · Q{currentItem.questionNo}
-              </span>
               <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                 <Clock className="h-3 w-3" />
                 {currentItem.daysOverdue > 0
@@ -244,10 +358,6 @@ export function SpacedRepetitionWidget({
               )}
             </div>
           </div>
-
-          <p className="text-sm text-slate-800 leading-relaxed font-medium">
-            {currentItem.question.text}
-          </p>
 
           {Object.keys(currentItem.question.options || {}).length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

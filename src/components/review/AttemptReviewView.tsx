@@ -133,6 +133,7 @@ export function AttemptReviewView({
   const [reviewViewMode, setReviewViewMode] = useState<"all" | "single">(
     "single",
   );
+  const [filtersVisible, setFiltersVisible] = useState(false);
   const [activeMobileView, setActiveMobileView] = useState<"review" | "score">(
     "review",
   );
@@ -953,25 +954,25 @@ export function AttemptReviewView({
       )}
 
       {/* 2. Mobile Responsive Tab Switcher */}
-      <div className="lg:hidden px-3 pt-1.5 shrink-0">
+      <div className="xl:hidden px-3 pt-1.5 shrink-0">
         <div className="flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
           <button
             type="button"
             onClick={() => setActiveMobileView("review")}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+            className={`flex-1 min-h-11 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
               activeMobileView === "review"
                 ? "bg-slate-900 text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <Columns className="h-3.5 w-3.5" />
-            <span>Paper & Questions</span>
+            <span>Review</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveMobileView("score")}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+            className={`flex-1 min-h-11 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
               activeMobileView === "score"
                 ? "bg-slate-900 text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -979,27 +980,42 @@ export function AttemptReviewView({
           >
             <BarChart3 className="h-3.5 w-3.5" />
             <span>
-              Scorecard ({formatReviewNumber(attempt.score)}/{effectiveMaxScore}
-              )
+              Score {formatReviewNumber(attempt.score)}/{effectiveMaxScore}
             </span>
           </button>
+          {activeMobileView === "review" && (
+            <button
+              type="button"
+              aria-expanded={filtersVisible}
+              className="px-3 min-h-11 text-xs font-semibold text-indigo-700"
+              onClick={() => setFiltersVisible(!filtersVisible)}
+            >
+              {filtersVisible
+                ? "Done"
+                : hasActiveFilters
+                  ? "Filters •"
+                  : "Filters"}
+            </button>
+          )}
         </div>
       </div>
 
       {/* 3. Main Workspace: 70/30 Separation on Larger Screens, Vertical Split on Mobile */}
-      <main className="max-w-[1720px] w-full mx-auto px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3.5 flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4 sm:gap-5 items-stretch flex-1 min-h-0 h-full">
+      <main className="max-w-[1720px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-2.5 sm:py-3.5 flex-1 min-h-0 overflow-hidden flex flex-col">
+        <div className="grid grid-cols-1 xl:grid-cols-10 gap-4 sm:gap-5 items-stretch flex-1 min-h-0 h-full">
           {/* ============================================================
               LEFT COLUMN (70% on lg+): PRIMARY WORKBENCH (Paper & Filters)
               On mobile: visible when activeMobileView === "review"
               ============================================================ */}
           <section
-            className={`lg:col-span-7 flex flex-col h-full min-h-0 space-y-2.5 ${
-              activeMobileView === "review" ? "flex" : "hidden lg:flex"
+            className={`xl:col-span-7 min-w-0 flex-col h-full min-h-0 space-y-2.5 ${
+              activeMobileView === "review" ? "flex" : "hidden xl:flex"
             }`}
           >
             {/* Filter Bar: on top of the left panel (fixed, never scrolls) */}
-            <div className="w-full shrink-0">
+            <div
+              className={`w-full shrink-0 xl:block ${filtersVisible ? "max-xl:max-h-[38dvh] max-xl:overflow-auto" : "hidden"}`}
+            >
               <QuestionFilterBar
                 filters={filters}
                 onToggleOutcome={handleToggleOutcome}
@@ -1051,6 +1067,7 @@ export function AttemptReviewView({
                   markdownQuestions={displayedMarkdownQuestions}
                   markdownHeader={markdownHeader}
                   answers={synchronizedAnswers}
+                  onToggleReviewed={handleToggleReviewed}
                   activeQuestionNo={activeQuestionNo}
                   onSelectQuestion={jumpToQuestion}
                   onClose={() => {
@@ -1127,14 +1144,14 @@ export function AttemptReviewView({
               Scorecard & Reflections are shown in "score" mode.
               ============================================================ */}
           <aside
-            className={`lg:col-span-3 flex flex-col h-full min-h-0 space-y-3.5 overflow-y-auto pr-1 scrollbar-thin ${
-              activeMobileView === "score" ? "flex" : "hidden lg:flex"
+            className={`xl:col-span-3 min-w-0 flex-col h-full min-h-0 space-y-3.5 overflow-y-auto pr-1 scrollbar-thin ${
+              activeMobileView === "score" ? "flex" : "hidden xl:flex"
             }`}
           >
             {/* 1. Scorecard & Cutoff Target (Collapsible, Analytics holds Diagnostics) */}
             <div
               className={`${
-                activeMobileView === "score" ? "block" : "hidden lg:block"
+                activeMobileView === "score" ? "block" : "hidden xl:block"
               } shrink-0`}
             >
               <ReviewScoreHero
@@ -1155,7 +1172,7 @@ export function AttemptReviewView({
             {/* 2. Visual Question Palette (1..N grid with accordion for question details on click) */}
             <div
               className={`${
-                activeMobileView === "review" ? "block" : "hidden lg:block"
+                activeMobileView === "review" ? "block" : "hidden xl:block"
               } shrink-0`}
             >
               <QuestionPalette
@@ -1188,7 +1205,7 @@ export function AttemptReviewView({
             {/* 3. General Strategy Reflections */}
             <div
               className={`${
-                activeMobileView === "score" ? "block" : "hidden lg:block"
+                activeMobileView === "score" ? "block" : "hidden xl:block"
               } shrink-0`}
             >
               <GeneralNotesCard
