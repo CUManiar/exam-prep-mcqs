@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
 import { ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { getProviderVault, getRevisionConfig } from "../../lib/revisionAi";
-import { saveEphemeralPracticePaper } from "../../lib/storage";
+import type { CaQuestion } from "../../lib/caQuiz";
+import { recentCaQuestions } from "../../lib/storage";
 
 interface WeeklyCaQuizWidgetProps {
   onStartExam: (paper: QuestionPaper, mode: "practice" | "mock") => void;
@@ -66,12 +67,16 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
           count,
           provider: cfg.provider,
           apiKey: cfg.apiKey,
-          model: cfg.model,
+          recentQuestions: recentCaQuestions(),
           vault: getProviderVault(),
         }),
       });
       const data = await res.json();
-      if (!data.ok || !Array.isArray(data.questions)) {
+      if (
+        !data.ok ||
+        !Array.isArray(data.questions) ||
+        data.questions.length !== count
+      ) {
         setError(data.error || "Failed to generate weekly quiz.");
         return;
       }
@@ -80,7 +85,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
       const answerKey: Record<number, string> = {};
       const explanations: Record<number, string> = {};
       const parsedQuestions: ParsedQuestion[] = data.questions.map(
-        (q: any, idx: number) => {
+        (q: CaQuestion, idx: number) => {
           const qNo = idx + 1;
           if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
           const refQuery = String(
@@ -127,7 +132,6 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         isCustom: true,
       };
 
-      saveEphemeralPracticePaper(caPaper);
       onStartExam(caPaper, "practice");
     } catch (err) {
       setError(

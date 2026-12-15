@@ -378,6 +378,25 @@ export function deleteAttempt(attemptId: string, userId?: string | null): void {
 
 const EPHEMERAL_PAPERS_MAP_KEY = "upsc_ephemeral_papers_map";
 
+export function recentCaQuestions(): string[] {
+  try {
+    const papers: Record<string, QuestionPaper> = JSON.parse(
+      localStorage.getItem(EPHEMERAL_PAPERS_MAP_KEY) || "{}",
+    );
+    return Object.values(papers)
+      .reverse()
+      .filter(
+        (paper) =>
+          paper.id.startsWith("retest-ca-") &&
+          (!paper.userId || paper.userId === activeStorageUserId),
+      )
+      .flatMap((paper) => paper.parsedQuestions?.map((q) => q.text) ?? [])
+      .slice(0, 60);
+  } catch {
+    return [];
+  }
+}
+
 export function saveEphemeralPracticePaper(paper: QuestionPaper): void {
   if (typeof window === "undefined") return;
   try {
