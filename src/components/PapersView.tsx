@@ -17,6 +17,7 @@ import {
 import { attachToPaperOnServer } from "../lib/storage";
 import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
 import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
+import { parseQuestionnaireMarkdown } from "../lib/markdownPaperParser";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
@@ -194,10 +195,54 @@ export function matchesDateRange(
   }
 }
 
+function getObjectiveQuestionFormat(
+  paper: QuestionPaper,
+): "mcq" | "cloze" | "mixed" | null {
+  if (paper.examType !== "objective") return null;
+
+  const parsed = paper.parsedQuestions?.length
+    ? paper.parsedQuestions
+    : paper.markdownContent
+      ? parseQuestionnaireMarkdown(paper.markdownContent)
+      : [];
+
+  if (parsed.length > 0) {
+    const hasMcq = parsed.some((q) => Object.keys(q.options || {}).length > 0);
+    const hasCloze = parsed.some(
+      (q) => Object.keys(q.options || {}).length === 0,
+    );
+    if (hasMcq && hasCloze) return "mixed";
+    if (hasCloze) return "cloze";
+    return "mcq";
+  }
+
+  if (!paper.qpUrl?.startsWith("local://")) {
+    return "mcq";
+  }
+
+  const label = `${paper.label || ""} ${paper.title || ""}`;
+  if (/\bcloze\b/i.test(label)) {
+    return "cloze";
+  }
+
+  const keyVals = Object.values(paper.answerKey || {}).filter((v) =>
+    String(v || "").trim(),
+  );
+  if (
+    keyVals.length > 0 &&
+    keyVals.some((v) => !/^\(?[a-dA-D]\)?$/.test(String(v).trim()))
+  ) {
+    return "cloze";
+  }
+
+  return "mcq";
+}
+
 interface PapersFilterState {
   searchQuery?: string;
   selectedCategory?: "all" | "prelims" | "mains" | "custom";
   selectedSource?: "all" | "custom" | "predefined" | "retest";
+  selectedObjectiveFormat?: "all" | "mcq" | "cloze";
   selectedDateRange?: DateRangePreset;
   customStartDate?: string;
   customEndDate?: string;
@@ -237,6 +282,9 @@ export function PapersView({
   >("all");
   const [selectedSource, setSelectedSource] = useState<
     "all" | "custom" | "predefined" | "retest"
+  >("all");
+  const [selectedObjectiveFormat, setSelectedObjectiveFormat] = useState<
+    "all" | "mcq" | "cloze"
   >("all");
   const [selectedDateRange, setSelectedDateRange] =
     useState<DateRangePreset>("all");
@@ -278,6 +326,12 @@ export function PapersView({
       setSelectedSource(
         saved.selectedSource as "all" | "custom" | "predefined" | "retest",
       );
+    }
+    if (
+      saved.selectedObjectiveFormat &&
+      ["all", "mcq", "cloze"].includes(saved.selectedObjectiveFormat)
+    ) {
+      setSelectedObjectiveFormat(saved.selectedObjectiveFormat);
     }
     if (
       saved.selectedDateRange &&
@@ -326,6 +380,7 @@ export function PapersView({
           searchQuery,
           selectedCategory,
           selectedSource,
+          selectedObjectiveFormat,
           selectedDateRange,
           customStartDate,
           customEndDate,
@@ -339,6 +394,7 @@ export function PapersView({
     searchQuery,
     selectedCategory,
     selectedSource,
+    selectedObjectiveFormat,
     selectedDateRange,
     customStartDate,
     customEndDate,
@@ -593,6 +649,26 @@ export function PapersView({
       return false;
     if (selectedCategory === "mains" && p.category !== "mains") return false;
 
+    // 2b. Objective Question Format filter: MCQ vs Cloze
+    if (selectedObjectiveFormat !== "all") {
+      const fmt = getObjectiveQuestionFormat(p);
+      if (!fmt) return false;
+      if (
+        selectedObjectiveFormat === "mcq" &&
+        fmt !== "mcq" &&
+        fmt !== "mixed"
+      ) {
+        return false;
+      }
+      if (
+        selectedObjectiveFormat === "cloze" &&
+        fmt !== "cloze" &&
+        fmt !== "mixed"
+      ) {
+        return false;
+      }
+    }
+
     // 3. Date range filter
     if (
       !matchesDateRange(p, selectedDateRange, customStartDate, customEndDate)
@@ -634,6 +710,7 @@ export function PapersView({
     Boolean(searchQuery.trim()) ||
     selectedCategory !== "all" ||
     selectedSource !== "all" ||
+    selectedObjectiveFormat !== "all" ||
     selectedDateRange !== "all" ||
     selectedAttemptFilter !== "all";
 
@@ -641,12 +718,14 @@ export function PapersView({
     (selectedAttemptFilter !== "all" ? 1 : 0) +
     (selectedSource !== "all" ? 1 : 0) +
     (selectedCategory !== "all" ? 1 : 0) +
+    (selectedObjectiveFormat !== "all" ? 1 : 0) +
     (selectedDateRange !== "all" ? 1 : 0);
 
   const handleResetFilters = () => {
     setSearchQuery("");
     setSelectedCategory("all");
     setSelectedSource("all");
+    setSelectedObjectiveFormat("all");
     setSelectedDateRange("all");
     setCustomStartDate("");
     setCustomEndDate("");
@@ -810,11 +889,28 @@ export function PapersView({
                       </span>
                     </>
                   )}
-                  {selectedDateRange !== "all" && (
+                  {selectedObjectiveFormat !== "all" && (
                     <>
                       {(selectedAttemptFilter !== "all" ||
                         selectedSource !== "all" ||
                         selectedCategory !== "all") && (
+                        <span className="text-[10px] font-bold text-slate-400">
+                          AND
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-cyan-50 text-cyan-800 border border-cyan-200">
+                        {selectedObjectiveFormat === "mcq"
+                          ? "MCQ Only"
+                          : "Cloze Only"}
+                      </span>
+                    </>
+                  )}
+                  {selectedDateRange !== "all" && (
+                    <>
+                      {(selectedAttemptFilter !== "all" ||
+                        selectedSource !== "all" ||
+                        selectedCategory !== "all" ||
+                        selectedObjectiveFormat !== "all") && (
                         <span className="text-[10px] font-bold text-slate-400">
                           AND
                         </span>
@@ -832,6 +928,7 @@ export function PapersView({
                       {(selectedAttemptFilter !== "all" ||
                         selectedSource !== "all" ||
                         selectedCategory !== "all" ||
+                        selectedObjectiveFormat !== "all" ||
                         selectedDateRange !== "all") && (
                         <span className="text-[10px] font-bold text-slate-400">
                           AND
@@ -1194,6 +1291,48 @@ export function PapersView({
                   {mainsCount}
                 </span>
               </button>
+
+              {/* Vertical Divider */}
+              <div className="h-4 w-px bg-slate-300 mx-1" />
+
+              {/* Objective Format: All / MCQ / Cloze */}
+              <div className="inline-flex items-center gap-1">
+                {(
+                  [
+                    { id: "all", label: "All Formats" },
+                    { id: "mcq", label: "MCQ" },
+                    { id: "cloze", label: "Cloze" },
+                  ] as const
+                ).map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedObjectiveFormat(
+                        selectedObjectiveFormat === fmt.id && fmt.id !== "all"
+                          ? "all"
+                          : fmt.id,
+                      )
+                    }
+                    className={`cursor-pointer inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                      selectedObjectiveFormat === fmt.id
+                        ? fmt.id === "all"
+                          ? "bg-cyan-700 text-white shadow-2xs font-semibold"
+                          : "border border-cyan-600 bg-cyan-600 text-white font-semibold shadow-xs ring-1 ring-cyan-600"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                    }`}
+                    title={
+                      fmt.id === "all"
+                        ? "Show both MCQ and Cloze objective papers"
+                        : fmt.id === "mcq"
+                          ? "Show Objective papers with MCQ options"
+                          : "Show Objective papers with Cloze / free-text blanks"
+                    }
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
 
               {/* Vertical Divider */}
               <div className="h-4 w-px bg-slate-300 mx-1" />

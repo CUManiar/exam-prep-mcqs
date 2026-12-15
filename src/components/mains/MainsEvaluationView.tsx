@@ -194,6 +194,8 @@ export function MainsEvaluationView() {
   >([]);
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [copiedModel, setCopiedModel] = useState(false);
+  const [categoryChangedNeedsReeval, setCategoryChangedNeedsReeval] =
+    useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -832,8 +834,97 @@ export function MainsEvaluationView() {
     setUploadedImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const updateSessionCategory = (
+    nextPaperType: MainsEvaluationResult["paperType"],
+    nextOptionalSubject?: string,
+  ) => {
+    const resolvedOptional =
+      nextPaperType === "Optional"
+        ? nextOptionalSubject ||
+          optionalSubject ||
+          globalOptionalSubject ||
+          "Sociology"
+        : undefined;
+
+    setPaperType(nextPaperType);
+    if (resolvedOptional) {
+      setOptionalSubject(resolvedOptional);
+      setGlobalOptionalSubject(resolvedOptional);
+    }
+
+    if (evaluation) {
+      setCategoryChangedNeedsReeval(true);
+      setEvaluation((prev) =>
+        prev
+          ? {
+              ...prev,
+              paperType: nextPaperType,
+              optionalSubject: resolvedOptional,
+              detectedPaperType: nextPaperType,
+              detectedOptionalSubject: resolvedOptional,
+            }
+          : prev,
+      );
+    }
+
+    const updatedAttempts = attempts.map((att) =>
+      att.evaluation
+        ? {
+            ...att,
+            evaluation: {
+              ...att.evaluation,
+              paperType: nextPaperType,
+              optionalSubject: resolvedOptional,
+              detectedPaperType: nextPaperType,
+              detectedOptionalSubject: resolvedOptional,
+            },
+          }
+        : att,
+    );
+    if (updatedAttempts.length > 0) {
+      setAttempts(updatedAttempts);
+    }
+
+    setSessions((prev) => {
+      const existing = prev.find((s) => s.id === currentSessionId);
+      if (!existing) return prev;
+      const updated = prev.map((s) =>
+        s.id === currentSessionId
+          ? {
+              ...s,
+              paperType: nextPaperType,
+              optionalSubject: resolvedOptional,
+              updatedAt: new Date().toISOString(),
+              attempts:
+                updatedAttempts.length > 0 ? updatedAttempts : s.attempts,
+              evaluation: s.evaluation
+                ? {
+                    ...s.evaluation,
+                    paperType: nextPaperType,
+                    optionalSubject: resolvedOptional,
+                    detectedPaperType: nextPaperType,
+                    detectedOptionalSubject: resolvedOptional,
+                  }
+                : s.evaluation,
+            }
+          : s,
+      );
+      persistSessions(updated);
+      return updated;
+    });
+  };
+
   // Execute Mains Evaluation
-  const handleEvaluate = async () => {
+  const runEvaluate = async (overrides?: {
+    paperType?: MainsEvaluationResult["paperType"];
+    optionalSubject?: string;
+  }) => {
+    const effectivePaperType = overrides?.paperType ?? paperType;
+    const effectiveOptionalSubject =
+      effectivePaperType === "Optional"
+        ? (overrides?.optionalSubject ?? optionalSubject)
+        : undefined;
+    setCategoryChangedNeedsReeval(false);
     const trimmedAnswer = answerText.trim();
     const hasAnyText = Boolean(trimmedAnswer);
     const hasUploads = uploadedImages.length > 0;
@@ -924,9 +1015,8 @@ export function MainsEvaluationView() {
         body: JSON.stringify({
           question: question.trim(),
           answerText: trimmedAnswer,
-          paperType,
-          optionalSubject:
-            paperType === "Optional" ? optionalSubject : undefined,
+          paperType: effectivePaperType,
+          optionalSubject: effectiveOptionalSubject,
           maxMarks,
           images: uploadedImages.map((img) => ({
             mimeType: img.mimeType,
@@ -1005,8 +1095,8 @@ export function MainsEvaluationView() {
         title: sessionTitle,
         isCustomTitle: Boolean(existingSession?.isCustomTitle || resolvedQ),
         updatedAt: new Date().toISOString(),
-        paperType,
-        optionalSubject: paperType === "Optional" ? optionalSubject : undefined,
+        paperType: effectivePaperType,
+        optionalSubject: effectiveOptionalSubject,
         question: resolvedQ,
         maxMarks,
         attempts: updatedAttempts,
@@ -1036,6 +1126,8 @@ export function MainsEvaluationView() {
       abortControllerRef.current = null;
     }
   };
+
+  const handleEvaluate = () => runEvaluate();
 
   // Follow-up examiner chat
   const handleSendFollowUp = async (customPrompt?: string) => {
@@ -1810,12 +1902,55 @@ EXAMINER RESPONSE REQUIREMENTS:
                   {/* Question metadata & text */}
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                      <span className="px-2 sm:px-2.5 py-0.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 font-mono">
-                        {paperType}{" "}
-                        {paperType === "Optional" && optionalSubject
-                          ? `(${optionalSubject})`
-                          : ""}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <select
+                          value={paperType}
+                          onChange={(e) =>
+                            updateSessionCategory(
+                              e.target
+                                .value as MainsEvaluationResult["paperType"],
+                            )
+                          }
+                          disabled={isLoading}
+                          aria-label="Change paper category"
+                          title="Fix or switch UPSC paper category"
+                          className="px-2 py-0.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono cursor-pointer outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        >
+                          <option value="GS-1">GS-1</option>
+                          <option value="GS-2">GS-2</option>
+                          <option value="GS-3">GS-3</option>
+                          <option value="GS-4">GS-4</option>
+                          <option value="Optional">Optional</option>
+                          <option value="Essay">Essay</option>
+                        </select>
+                        {paperType === "Optional" && (
+                          <div className="min-w-[140px] max-w-[200px]">
+                            <OptionalSubjectSelect
+                              value={
+                                optionalSubject ||
+                                globalOptionalSubject ||
+                                "Sociology"
+                              }
+                              onChange={(sub) =>
+                                updateSessionCategory("Optional", sub)
+                              }
+                              placeholder="Optional..."
+                            />
+                          </div>
+                        )}
+                        {evaluation && categoryChangedNeedsReeval && (
+                          <button
+                            type="button"
+                            disabled={isLoading}
+                            onClick={() => runEvaluate()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/40 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 cursor-pointer transition-colors"
+                            title="Re-evaluate answer under the updated paper category"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Re-evaluate</span>
+                          </button>
+                        )}
+                      </div>
                       <span className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase">
                         • {maxMarks} Marks ({targetWords} Words)
                       </span>
@@ -1843,6 +1978,59 @@ EXAMINER RESPONSE REQUIREMENTS:
                       </button>
                     </div>
                   </div>
+
+                  {/* Category mismatch banner */}
+                  {evaluation?.detectedPaperType &&
+                    (evaluation.detectedPaperType !== paperType ||
+                      (evaluation.detectedPaperType === "Optional" &&
+                        evaluation.detectedOptionalSubject &&
+                        evaluation.detectedOptionalSubject.toLowerCase() !==
+                          (optionalSubject || "").toLowerCase())) && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>
+                            Question appears to belong to{" "}
+                            <strong className="font-bold">
+                              {evaluation.detectedPaperType}
+                              {evaluation.detectedPaperType === "Optional" &&
+                              evaluation.detectedOptionalSubject
+                                ? ` (${evaluation.detectedOptionalSubject})`
+                                : ""}
+                            </strong>{" "}
+                            rather than {paperType}
+                            {paperType === "Optional" && optionalSubject
+                              ? ` (${optionalSubject})`
+                              : ""}
+                            .
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isLoading}
+                          onClick={() => {
+                            const nextPaper = evaluation.detectedPaperType!;
+                            const nextOpt = evaluation.detectedOptionalSubject;
+                            updateSessionCategory(nextPaper, nextOpt);
+                            runEvaluate({
+                              paperType: nextPaper,
+                              optionalSubject: nextOpt,
+                            });
+                          }}
+                          className="self-start sm:self-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>
+                            Switch to {evaluation.detectedPaperType}
+                            {evaluation.detectedPaperType === "Optional" &&
+                            evaluation.detectedOptionalSubject
+                              ? ` (${evaluation.detectedOptionalSubject})`
+                              : ""}{" "}
+                            &amp; Re-evaluate
+                          </span>
+                        </button>
+                      </div>
+                    )}
 
                   {/* Question Prompt display (hidden when form is expanded to prevent duplicate prompt card) */}
                   {!isFormExpanded && (
