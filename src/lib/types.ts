@@ -78,6 +78,7 @@ export interface QuestionAnswer {
   selected: string | null;
   correctAnswer?: string;
   isCorrect?: boolean | null;
+  mistakeCause?: string;
   confidence?: ConfidenceLevel;
   flagged?: boolean;
   reviewed?: boolean;

@@ -1061,6 +1061,41 @@ export function AttemptReviewView({
             {/* Paper Preview Panel (PDF Booklet or Markdown Paper) */}
             {showPaperSplit && canPreviewPaper ? (
               <div className="w-full flex-1 min-h-0 flex flex-col">
+                {attempt.category === "prelims" &&
+                  attempt.answers[activeQuestionNo]?.isCorrect === false && (
+                    <label className="py-2 text-sm">
+                      Q{activeQuestionNo} · Mistake cause{" "}
+                      <select
+                        value={
+                          attempt.answers[activeQuestionNo].mistakeCause || ""
+                        }
+                        onChange={(e) =>
+                          onUpdate({
+                            ...attempt,
+                            answers: {
+                              ...attempt.answers,
+                              [activeQuestionNo]: {
+                                ...attempt.answers[activeQuestionNo],
+                                mistakeCause: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                      >
+                        <option value="">Choose cause</option>
+                        {[
+                          "Concept gap",
+                          "Recall",
+                          "Misread",
+                          "Elimination",
+                          "Guess",
+                          "Time pressure",
+                        ].map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 <PaperPreviewPanel
                   matchedPaper={matchedPaper}
                   isMarkdownPaper={isMarkdownPaper}

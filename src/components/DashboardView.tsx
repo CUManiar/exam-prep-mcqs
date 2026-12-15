@@ -36,6 +36,10 @@ import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidg
 import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
+import dynamic from "next/dynamic";
+const PracticeBuilder = dynamic(() =>
+  import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
+);
 import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
 import { ReadinessScoreWidget } from "./dashboard/ReadinessScoreWidget";
 
@@ -109,6 +113,7 @@ export function DashboardView({
   onResumeDraft,
   onDiscardDraft,
 }: DashboardViewProps) {
+  const [buildOpen, setBuildOpen] = useState(false);
   const [analyticsMode, setAnalyticsMode] = useState<
     "objective" | "subjective"
   >("objective");
@@ -543,6 +548,15 @@ export function DashboardView({
               <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && (
                 <>
+                  <details
+                    className="surface-card p-4"
+                    onToggle={(e) => setBuildOpen(e.currentTarget.open)}
+                  >
+                    <summary className="cursor-pointer font-semibold">
+                      Custom Prelims practice
+                    </summary>
+                    {buildOpen && <PracticeBuilder />}
+                  </details>
                   <WeeklyCaQuizWidget onStartExam={onStartExam} />
                   <SpacedRepetitionWidget
                     attempts={analyticsAttempts}
