@@ -11,6 +11,7 @@ export interface SrsCardState {
 }
 
 export interface DueSrsItem {
+  note?: string;
   key: string;
   paperId: string;
   paperLabel: string;
@@ -126,7 +127,12 @@ export function getSrsQueue(
   papers: QuestionPaper[],
   userId?: string | null,
   now = new Date(),
-): { due: DueSrsItem[]; upcomingCount: number; unavailableCount: number } {
+): {
+  allItems: DueSrsItem[];
+  due: DueSrsItem[];
+  upcomingCount: number;
+  unavailableCount: number;
+} {
   const paperMap = new Map(papers.map((p) => [p.id, p]));
   const storedStates = loadSrsStates(userId);
   const todayStr = toDateStr(now);
@@ -191,6 +197,10 @@ export function getSrsQueue(
       unavailable.delete(key);
       const question: ParsedQuestion = {
         ...parsedQ,
+        subject: parsedQ?.subject || ans.subject || paper?.subject,
+        chapter: parsedQ?.chapter || ans.chapter,
+        topic: parsedQ?.topic || ans.topic,
+        citation: parsedQ?.citation || ans.citation,
         questionNo: qNo,
         text,
         options: options ?? {},
@@ -213,6 +223,7 @@ export function getSrsQueue(
       const daysOverdue = Math.round((todayMs - nextMs) / 86400000);
 
       wrongMap.set(key, {
+        note: ans.note,
         key,
         paperId: att.paperId,
         paperLabel:
@@ -234,5 +245,5 @@ export function getSrsQueue(
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
   const upcomingCount = allItems.length - due.length;
 
-  return { due, upcomingCount, unavailableCount: unavailable.size };
+  return { allItems, due, upcomingCount, unavailableCount: unavailable.size };
 }

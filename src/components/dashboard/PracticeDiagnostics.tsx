@@ -22,7 +22,10 @@ export function PracticeDiagnostics({ attempts }: { attempts: Attempt[] }) {
       )}
       {gaps.map(([k, v]) => (
         <div key={k}>
-          <a href="/syllabus" className="text-blue-700">
+          <a
+            href={"/syllabus?q=" + encodeURIComponent(k)}
+            className="text-blue-700"
+          >
             {k}
           </a>{" "}
           · {v.wrong} missed in {v.seen} attempts

@@ -1,5 +1,6 @@
 "use client";
 
+import { RevisionIndex } from "./RevisionIndex";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -139,16 +140,17 @@ export function SpacedRepetitionWidget({
     };
   }, [userId, loading, requestKey, missingIds]);
 
-  const { due, upcomingCount, unavailableCount } = useMemo(() => {
+  const { allItems, due, upcomingCount, unavailableCount } = useMemo(() => {
     if (!mounted || loading)
-      return { due: [], upcomingCount: 0, unavailableCount: 0 };
+      return { allItems: [], due: [], upcomingCount: 0, unavailableCount: 0 };
     const res = getSrsQueue(
       attempts,
       loaded?.key === requestKey ? [...sources, ...loaded.papers] : sources,
       userId,
     );
     return {
-      due: shuffleArray(res.due),
+      allItems: res.allItems,
+      due: res.due,
       upcomingCount: res.upcomingCount,
       unavailableCount: res.unavailableCount,
     };
@@ -265,6 +267,9 @@ export function SpacedRepetitionWidget({
         )}
       </div>
 
+      {userId && allItems.length > 0 && (
+        <RevisionIndex userId={userId} items={allItems} />
+      )}
       {unavailableCount > 0 && (
         <p className="px-5 pt-3 text-xs text-slate-500">
           {unavailableCount} excluded because question text or options are
