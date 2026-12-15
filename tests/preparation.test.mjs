@@ -1,0 +1,144 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildPractice,
+  diagnostics,
+  topicStats,
+} from "../src/lib/practicePlan.ts";
+import {
+  queueAttempt,
+  pending,
+  mergeAttempts,
+  retryAttempts,
+  recent,
+  forgetAttempt,
+} from "../src/lib/attemptRecovery.ts";
+import { recordUsage } from "../src/lib/aiUsage.ts";
+const storage = {};
+Object.defineProperty(globalThis, "localStorage", {
+  value: Object.defineProperties(storage, {
+    getItem: { value: (k) => storage[k] ?? null },
+    setItem: { value: (k, v) => (storage[k] = v) },
+    removeItem: { value: (k) => delete storage[k] },
+  }),
+  configurable: true,
+});
+const q = {
+  text: "Which is correct?",
+  options: { A: "First", B: "Second" },
+  answer: "B",
+  questionNo: 10,
+};
+const a = {
+  id: "a",
+  paperId: "x",
+  answered: 1,
+  startedAt: "2026-01-01",
+  finishedAt: "2026-01-01",
+  correctMarks: 2,
+  incorrectMarks: 2 / 3,
+  answers: {
+    1: {
+      questionNo: 1,
+      selected: "A",
+      isCorrect: false,
+      topic: "Parliament",
+      confidence: "guess",
+    },
+  },
+};
+test("unique keyed questions retain answer and citation after renumbering", () => {
+  const p = buildPractice(
+    [q, { ...q, text: " Which is correct? ", citation: { title: "Article" } }],
+    10,
+    false,
+  );
+  assert.equal(p.totalQuestions, 1);
+  assert.equal(p.answerKey[1], "B");
+  assert.equal(p.parsedQuestions[0].citation.title, "Article");
+  assert.equal(q.questionNo, 10);
+});
+test("full GS and CSAT mocks last 120 minutes and carry 200 marks", () => {
+  for (const csat of [true, false]) {
+    const p = buildPractice(
+      Array.from({ length: csat ? 80 : 100 }, (_, i) => ({
+        ...q,
+        text: String(i),
+      })),
+      100,
+      csat,
+    );
+    assert.equal(p.timeMinutes, 120);
+    assert.equal(p.totalMarks, 200);
+    assert.equal(p.incorrectMarks, p.correctMarks / 3);
+  }
+  assert.throws(() => buildPractice([], 10, true));
+});
+test("retention excludes immediate retests and preserves negative marks", () => {
+  const b = {
+    ...a,
+    finishedAt: "2026-01-08",
+    answers: { 1: { ...a.answers[1], isCorrect: true } },
+  };
+  const d = diagnostics([b, a]);
+  assert.equal(d.retained, 1);
+  assert.equal(d.methods.get("guess").penalties, 2 / 3);
+  assert.equal(
+    diagnostics([a, { ...b, finishedAt: "2026-01-02" }]).retested,
+    0,
+  );
+  assert.equal(topicStats([a, b])[0][1].wrong, 1);
+});
+test("failed saves stay isolated and restore on retry", async () => {
+  assert.equal(await queueAttempt(a, "one", async () => false), false);
+  assert.equal(pending("two").length, 0);
+  assert.equal(mergeAttempts("one", [], new Set())[0].id, a.id);
+  await retryAttempts("one", new Set(), async () => true);
+  assert.equal(pending("one").length, 0);
+  assert.equal(recent("one").length, 1);
+  forgetAttempt("one", a.id);
+  assert.equal(recent("one").length, 0);
+});
+test("deleted attempts never replay", async () => {
+  await queueAttempt(a, "two", async () => false);
+  let calls = 0;
+  await retryAttempts("two", new Set(["a"]), async () => {
+    calls++;
+    return true;
+  });
+  assert.equal(calls, 0);
+  assert.equal(pending("two").length, 0);
+});
+test("older in-flight saves cannot clear newer edits", async () => {
+  let release;
+  const first = queueAttempt(
+    a,
+    "three",
+    () => new Promise((r) => (release = r)),
+  );
+  await Promise.resolve();
+  const second = queueAttempt({ ...a, score: 12 }, "three", async () => false);
+  release(true);
+  await Promise.all([first, second]);
+  assert.equal(pending("three")[0].score, 12);
+});
+test("AI usage omits prompts and only estimates configured rates", (t) => {
+  const logs = [];
+  t.mock.method(console, "info", (msg) => logs.push(JSON.parse(msg)));
+  process.env.AI_USD_PER_MILLION = '{"sample":{"input":1,"output":2}}';
+  for (const model of ["sample", "other"])
+    recordUsage(model, {
+      prompt: "sensitive",
+      usage: { prompt_tokens: 10, completion_tokens: 5 },
+    });
+  assert.equal(logs[0].estimatedUsd, 0.00002);
+  assert.equal(logs[1].estimatedUsd, null);
+  assert.ok(!JSON.stringify(logs).includes("sensitive"));
+});
+import { formatDateTime } from "../src/lib/displayDates.ts";
+test("24-hour dates preserve calendar days and pad September and midnight", () => {
+  assert.equal(formatDateTime("2026-09-01T00:04"), "01 Sep 2026 00:04");
+  assert.equal(formatDateTime("2026-12-15T23:30"), "15 Dec 2026 23:30");
+  assert.equal(formatDateTime("2026-01-02"), "02 Jan 2026");
+  assert.equal(formatDateTime("invalid"), "invalid");
+});

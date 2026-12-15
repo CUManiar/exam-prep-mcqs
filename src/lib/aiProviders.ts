@@ -1,3 +1,4 @@
+import { recordUsage } from "./aiUsage";
 export interface MediaAttachment {
   mimeType: string;
   data: string;
@@ -428,6 +429,7 @@ export async function callGeminiMultimodal({
 
       if (res.ok) {
         const data = await res.json();
+        recordUsage(cleanModel, data);
         const text = (data.candidates?.[0]?.content?.parts || [])
           .map((p: any) => p.text || "")
           .join("")
@@ -590,6 +592,7 @@ export async function callOpenAIMultimodal({
 
       if (res.ok) {
         const data = await res.json();
+        recordUsage(model, data);
         const text = data.choices?.[0]?.message?.content || "";
         if (text) return text;
         lastError = "Empty response from OpenAI";
@@ -686,6 +689,7 @@ export async function callAnthropicMultimodal({
 
       if (res.ok) {
         const data = await res.json();
+        recordUsage(model, data);
         const text = data.content?.[0]?.text || "";
         if (text) return text;
         lastError = "Empty response from Anthropic";
@@ -768,6 +772,7 @@ export async function callGroqMultimodal({
 
       if (res.ok) {
         const data = await res.json();
+        recordUsage(model, data);
         const text = data.choices?.[0]?.message?.content || "";
         if (text) return text;
         lastError = "Empty response from Groq";

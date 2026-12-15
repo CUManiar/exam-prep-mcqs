@@ -1,3 +1,5 @@
+import type { QuestionPaper } from "../../lib/types";
+import { fetchUserCustomPapersFromSupabase } from "../../lib/supabase";
 import { useMemo, useState } from "react";
 import { useApp } from "../../context/AppContext";
 import { isCsatPaper, isPaperFree } from "../../lib/defaults";
@@ -12,8 +14,38 @@ export function PracticeBuilder() {
     [topic, setTopic] = useState(""),
     [limit, setLimit] = useState(10),
     [mock, setMock] = useState(false);
+  const [loaded, setLoaded] = useState<QuestionPaper[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const missing = papers.filter(
+    (p) =>
+      p.isCustom &&
+      p.category === "prelims" &&
+      p.examType === "objective" &&
+      isCsatPaper(p) === csat &&
+      !p.parsedQuestions?.length &&
+      !p.markdownContent &&
+      !loaded.some((item) => item.id === p.id),
+  );
+  async function loadBatch() {
+    if (!currentUser || loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      const batch = await fetchUserCustomPapersFromSupabase(currentUser.id, {
+        includeContent: true,
+        paperIds: missing.slice(0, 15).map((p) => p.id),
+      });
+      if (!batch.length) setError("No papers loaded. Check your connection.");
+      else setLoaded((prev) => [...prev, ...batch]);
+    } catch {
+      setError("Could not load papers.");
+    } finally {
+      setLoading(false);
+    }
+  }
   const sources = useMemo(() => {
-    const byId = new Map(papers.map((p) => [p.id, p]));
+    const byId = new Map([...papers, ...loaded].map((p) => [p.id, p]));
     for (const p of getCustomPapers(currentUser?.id))
       if (!byId.get(p.id)?.parsedQuestions?.length) byId.set(p.id, p);
     return [...byId.values()]
@@ -48,7 +80,7 @@ export function PracticeBuilder() {
         }),
       }))
       .filter((s) => s.questions.length);
-  }, [papers, currentUser?.id, isPro, csat]);
+  }, [papers, loaded, currentUser?.id, isPro, csat]);
   const pool = useMemo(
     () =>
       sources
@@ -73,6 +105,8 @@ export function PracticeBuilder() {
           value={Number(csat)}
           onChange={(e) => {
             setCsat(!!Number(e.target.value));
+            setLimit(10);
+            setError("");
             setIds([]);
             setTopic("");
           }}
@@ -103,6 +137,19 @@ export function PracticeBuilder() {
           ))}
         </select>
       </div>
+      {missing.length > 0 && (
+        <button
+          type="button"
+          className="text-blue-700"
+          disabled={loading}
+          onClick={loadBatch}
+        >
+          {loading
+            ? "Loading…"
+            : "Load more saved papers (" + missing.length + " remaining)"}
+        </button>
+      )}
+      {error && <p role="status">{error}</p>}
       <details>
         <summary>Source papers · {ids.length || "All"} selected</summary>
         <div className="max-h-48 overflow-auto">

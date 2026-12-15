@@ -1595,6 +1595,7 @@ export function ExamSessionView({
           timeSpentSeconds: spentSecs,
           citation: qMeta?.citation ?? a.citation,
           subject: a.subject || qMeta?.subject || undefined,
+          chapter: a.chapter || qMeta?.chapter,
           topic: a.topic || qMeta?.topic || undefined,
           previousYears: a.previousYears || qMeta?.previousYears || undefined,
         };

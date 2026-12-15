@@ -8,6 +8,13 @@ import {
   useCallback,
   useRef,
 } from "react";
+import {
+  queueAttempt,
+  forgetAttempt,
+  mergeAttempts,
+  recent,
+  retryAttempts,
+} from "../lib/attemptRecovery";
 import { useRouter } from "next/navigation";
 import {
   QuestionPaper,
@@ -166,6 +173,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isStartingExam, setIsStartingExam] = useState(false);
   const startExamLockRef = useRef(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  useEffect(() => {
+    const user = currentUser?.id;
+    if (!user || isLoading) return;
+    const retry = () => {
+      if (navigator.onLine)
+        void retryAttempts(
+          user,
+          getDeletedAttemptIds(user),
+          saveUserAttemptToSupabase,
+        );
+    };
+    retry();
+    window.addEventListener("online", retry);
+    const interval = setInterval(retry, 60000);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("online", retry);
+    };
+  }, [currentUser?.id, isLoading]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [proModalOpen, setProModalOpen] = useState<boolean>(false);
@@ -388,6 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setCurrentUser(user);
 
           if (user) {
+            let attemptsLoaded = false;
             // Authenticated User: Load their isolated attempts, drafts, custom papers, and profile from Supabase
             try {
               const [
@@ -402,7 +429,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     "Falling back to local attempts after Supabase error:",
                     err,
                   );
-                  return getAttempts();
+                  return recent(user.id);
                 }),
                 fetchUserDraftFromSupabase(user.id),
                 getAllPapers(Boolean(options?.forceLoading), user.id),
@@ -412,10 +439,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 getUserProfile(user.id),
               ]);
               const deletedIds = getDeletedAttemptIds(user.id);
-              const filteredAttempts = userAttempts.filter(
-                (a) => !deletedIds.has(a.id),
+              const filteredAttempts = mergeAttempts(
+                user.id,
+                userAttempts,
+                deletedIds,
               );
               setAttempts(filteredAttempts);
+              attemptsLoaded = true;
               // Supabase is the source of truth for authenticated users; clear stale local attempts cache
               try {
                 localStorage.removeItem("exam_prep_attempts_v2");
@@ -602,6 +632,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               }
             } catch (err) {
               console.warn("Failed loading user data from Supabase:", err);
+              if (!attemptsLoaded)
+                setAttempts(
+                  mergeAttempts(
+                    user.id,
+                    recent(user.id),
+                    getDeletedAttemptIds(user.id),
+                  ),
+                );
             }
             return;
           }
@@ -821,8 +859,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       attempt,
       ...previous.filter((existing) => existing.id !== attempt.id),
     ]);
+    let synced = true;
     if (currentUser && !isAiGeneratedSessionOnly) {
-      await saveUserAttemptToSupabase(attempt, currentUser.id);
+      synced = await queueAttempt(
+        attempt,
+        currentUser.id,
+        saveUserAttemptToSupabase,
+      );
     }
     clearActiveDraft();
     setActiveDraft(null);
@@ -832,7 +875,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     addNotification({
       type: "result",
-      title: "Assessment complete",
+      title: synced
+        ? "Assessment complete"
+        : "Assessment complete · cloud sync pending",
       message: `${attempt.paperLabel}: ${attempt.score} / ${attempt.maxScore}.`,
       href: `/history/${encodeURIComponent(attempt.id)}`,
     });
@@ -876,7 +921,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // 3. Sync to Supabase if authenticated
     if (currentUser && !isAiGeneratedSessionOnly) {
-      void saveUserAttemptToSupabase(updated, currentUser.id).then((ok) => {
+      void queueAttempt(
+        updated,
+        currentUser.id,
+        saveUserAttemptToSupabase,
+      ).then((ok) => {
         if (!ok) {
           console.warn(
             "Failed to sync updated attempt to Supabase:",
@@ -902,6 +951,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteAttempt(attemptId, currentUser?.id);
         setAttempts((prev) => prev.filter((a) => a.id !== attemptId));
         if (currentUser) {
+          forgetAttempt(currentUser.id, attemptId);
           await deleteUserAttemptFromSupabase(attemptId, currentUser.id);
         }
         router.push("/history");
