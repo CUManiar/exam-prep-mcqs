@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "../lib/defaults";
 import { prelimsSyllabus } from "../lib/caQuiz";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -432,7 +433,8 @@ export function InteractiveQuestionCard({
               href={qData.citation.url}
               title={qData.citation.title}
             >
-              {qData.citation.publisher} · {qData.citation.date} ↗
+              {qData.citation.publisher} · {formatDateTime(qData.citation.date)}{" "}
+              ↗
             </a>
             <a
               className="font-semibold text-indigo-700 underline underline-offset-2"

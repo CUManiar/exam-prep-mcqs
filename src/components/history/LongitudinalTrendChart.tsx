@@ -73,10 +73,7 @@ function getAttemptDiagnostics(
 
   let shortDate = "";
   try {
-    shortDate = new Date(att.startedAt).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-    });
+    shortDate = formatDateTime(new Date(att.startedAt));
   } catch {
     shortDate = "";
   }

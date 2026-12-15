@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "../lib/defaults";
 import { useRef, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QuestionPaper, ParsedQuestion, QuestionAnswer } from "../lib/types";
@@ -515,7 +516,17 @@ export function MarkdownPaperReviewViewer({
               );
             const isSelectedActive = activeQuestionNo === q.questionNo;
 
+            const citation = q.citation ?? ans?.citation;
+            const savedSource =
+              !citation && paper.label?.startsWith("[CA]")
+                ? [
+                    paper.explanations?.[q.questionNo],
+                    explanations[q.questionNo],
+                    ans?.explanation,
+                  ].find((html) => html?.includes("<a href="))
+                : undefined;
             const explanationText =
+              savedSource ||
               q.explanation ||
               explanations[q.questionNo] ||
               paper.explanations?.[q.questionNo] ||
@@ -838,6 +849,27 @@ export function MarkdownPaperReviewViewer({
                 )}
 
                 {/* Explanation Box (Below Student Note, Improvised Typography) */}
+                {citation &&
+                  /^https?:\/\//i.test(citation.url) &&
+                  !explanationText?.includes(citation.url) && (
+                    <aside className="mt-3 rounded-lg border border-slate-200 p-3 text-sm">
+                      <a
+                        href={citation.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        {citation.publisher} · {formatDateTime(citation.date)} —{" "}
+                        {citation.title} ↗
+                      </a>
+                      <blockquote className="mt-1">
+                        “{citation.evidence}”
+                      </blockquote>
+                      <p className="mt-1 text-slate-600">
+                        {citation.relevance}
+                      </p>
+                    </aside>
+                  )}
                 {explanationText && (
                   <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200/90 p-3.5 sm:p-4 space-y-2 shadow-2xs">
                     <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">

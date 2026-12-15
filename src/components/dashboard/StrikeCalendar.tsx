@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/defaults";
 import { useState, useMemo } from "react";
 import { Attempt } from "../../lib/types";
 import {
@@ -499,15 +500,7 @@ export function StrikeCalendar({
           <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-3 text-xs space-y-1">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-900">
-                {new Date(`${hoveredDay.dateStr}T00:00:00`).toLocaleDateString(
-                  undefined,
-                  {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  },
-                )}
+                {formatCalendarDate(new Date(`${hoveredDay.dateStr}T00:00:00`))}
                 {hoveredDay.isToday && " (Today)"}
               </span>
               <span className="font-semibold text-blue-700">

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, formatDateTime } from "@/lib/defaults";
 import { useState } from "react";
 import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
 import { ParsedQuestion, QuestionPaper } from "../../lib/types";
@@ -26,20 +27,12 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
 
   const effectivePeriodLabel = (() => {
     if (weekLabel === "Today") {
-      return `Today (${new Date().toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })})`;
+      return `Today (${formatCalendarDate(new Date())})`;
     }
     if (weekLabel === "Specific Date" && specificDate) {
       const parsed = new Date(`${specificDate}T00:00:00`);
       if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        });
+        return formatCalendarDate(parsed);
       }
       return specificDate;
     }
@@ -97,7 +90,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
               .replaceAll(">", "&gt;")
               .replaceAll('"', "&quot;");
           explanations[qNo] =
-            `<p>${escape(q.explanation!)}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${source.date} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
+            `<p>${escape(q.explanation!)}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${escape(formatDateTime(source.date))} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
           return {
             questionNo: qNo,
             text: String(q.text || ""),

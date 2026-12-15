@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -1591,17 +1592,8 @@ export function PapersView({
                     {paper.createdAt && isUserUploadedPaper(paper) && (
                       <>
                         <span>•</span>
-                        <span
-                          title={new Date(paper.createdAt).toLocaleString()}
-                        >
-                          {new Date(paper.createdAt).toLocaleDateString(
-                            "en-IN",
-                            {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            },
-                          )}
+                        <span title={formatDateTime(paper.createdAt)}>
+                          {formatDateTime(new Date(paper.createdAt))}
                         </span>
                       </>
                     )}

@@ -73,6 +73,7 @@ export type SubjectiveAssessment =
   "strong" | "partial" | "needs-work" | "no-attempt";
 
 export interface QuestionAnswer {
+  citation?: ParsedQuestion["citation"];
   questionNo: number;
   selected: string | null;
   correctAnswer?: string;

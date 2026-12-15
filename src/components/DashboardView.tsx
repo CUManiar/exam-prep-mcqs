@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { isClozeAttempt } from "../lib/attemptAnalytics";
 import { useMemo, useState } from "react";
 import { ActiveSessionDraft, Attempt, QuestionPaper } from "../lib/types";
@@ -54,11 +55,7 @@ interface DashboardViewProps {
 function formatAttemptDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateTime(date);
 }
 
 function calculatePracticeStreak(attempts: Attempt[]) {

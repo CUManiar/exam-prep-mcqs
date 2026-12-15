@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { useState } from "react";
 import {
   BookOpen,
@@ -295,13 +296,7 @@ export function MainsBookletSidebar({
                         </p>
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
                           <span>
-                            {new Date(sess.updatedAt).toLocaleDateString(
-                              "en-IN",
-                              {
-                                day: "numeric",
-                                month: "short",
-                              },
-                            )}
+                            {formatDateTime(new Date(sess.updatedAt))}
                           </span>
                           {latestEval?.verdict && (
                             <>
