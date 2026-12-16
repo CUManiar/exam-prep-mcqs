@@ -1,5 +1,7 @@
 "use client";
 
+import { SolutionPanel } from "./SolutionPanel";
+
 import { useState, useEffect } from "react";
 import {
   QuestionAnswer,
@@ -13,7 +15,6 @@ import {
   XCircle,
   Clock,
   FileText,
-  Lightbulb,
   Edit3,
   Check,
   ChevronLeft,
@@ -907,13 +908,10 @@ export function QuestionInspector({
 
         {/* 5. Official Solution & Conceptual Breakdown */}
         {officialExplanation && (
-          <div className="rounded-xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/40 via-white to-slate-50 p-4 sm:p-5 shadow-2xs space-y-2.5 transition-all">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800">
-                <Lightbulb className="h-4 w-4 text-indigo-600 shrink-0" />
-                <span>Official Explanation & Solution</span>
-              </div>
-              {isExplanationLong && (
+          <SolutionPanel
+            title="Official Explanation & Solution"
+            action={
+              isExplanationLong && (
                 <button
                   type="button"
                   onClick={() =>
@@ -928,8 +926,9 @@ export function QuestionInspector({
                     <ChevronDown className="h-3 w-3" />
                   )}
                 </button>
-              )}
-            </div>
+              )
+            }
+          >
             <div
               className={
                 isExplanationLong && !isExplanationExpanded
@@ -942,7 +941,7 @@ export function QuestionInspector({
                 className="text-xs sm:text-sm text-slate-800 leading-relaxed"
               />
               {isExplanationLong && !isExplanationExpanded && (
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-50 via-slate-50/85 to-transparent flex items-end justify-center pb-0.5">
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-violet-50 via-violet-50/85 to-transparent flex items-end justify-center pb-0.5">
                   <button
                     type="button"
                     onClick={() => setIsExplanationExpanded(true)}
@@ -954,7 +953,7 @@ export function QuestionInspector({
                 </div>
               )}
             </div>
-          </div>
+          </SolutionPanel>
         )}
       </div>
 

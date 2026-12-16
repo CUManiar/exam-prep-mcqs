@@ -1,5 +1,7 @@
 "use client";
 
+import { SolutionPanel } from "./review/SolutionPanel";
+
 import { signedMarks } from "../lib/markDisplay";
 
 import { formatDateTime } from "../lib/defaults";
@@ -13,7 +15,6 @@ import {
   BookOpen,
   CheckCircle2,
   XCircle,
-  Lightbulb,
   Clock,
   Check,
   X,
@@ -840,54 +841,54 @@ export function MarkdownPaperReviewViewer({
                     </aside>
                   )}
                 {explanationText && (
-                  <div className="mt-5 border-t border-slate-200 py-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      <div className="flex items-center gap-2">
-                        <Lightbulb className="h-4 w-4 text-indigo-600" />
-                        <span>Solution</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenAiQuestionNo((prev) =>
-                            prev === q.questionNo ? null : q.questionNo,
-                          )
-                        }
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
-                          openAiQuestionNo === q.questionNo
-                            ? "bg-indigo-800 text-white"
-                            : "text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
-                        }`}
-                        title="Ask quick follow-up questions right here"
-                      >
-                        <Sparkles className="h-3 w-3 flex-shrink-0" />
-                        <span>
-                          {openAiQuestionNo === q.questionNo
-                            ? "Hide AI Doubt"
-                            : "Discuss with AI"}
-                        </span>
-                      </button>
-                    </div>
-                    <HtmlExplanation
-                      text={explanationText}
-                      className="text-sm sm:text-[15px] text-slate-900"
-                    />
-                    {openAiQuestionNo === q.questionNo && (
-                      <InlineQuestionAiChat
-                        paperId={paper.id}
-                        paperTitle={paper.title}
-                        questionNo={q.questionNo}
-                        questionText={q.text}
-                        options={Object.entries(q.options || {}).map(
-                          ([id, text]) => ({ id, text }),
-                        )}
-                        userAnswer={userSelected || ans?.selected || null}
-                        correctAnswer={correctOpt || null}
-                        explanation={explanationText}
-                        studentNote={ans?.note}
-                        onClose={() => setOpenAiQuestionNo(null)}
+                  <div className="mt-3">
+                    <SolutionPanel
+                      title="Solution"
+                      action={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenAiQuestionNo((prev) =>
+                              prev === q.questionNo ? null : q.questionNo,
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
+                            openAiQuestionNo === q.questionNo
+                              ? "bg-indigo-800 text-white"
+                              : "text-indigo-700 bg-white ring-1 ring-violet-200 hover:bg-indigo-50"
+                          }`}
+                          title="Ask quick follow-up questions right here"
+                        >
+                          <Sparkles className="h-3 w-3 flex-shrink-0" />
+                          <span>
+                            {openAiQuestionNo === q.questionNo
+                              ? "Hide AI Doubt"
+                              : "Discuss with AI"}
+                          </span>
+                        </button>
+                      }
+                    >
+                      <HtmlExplanation
+                        text={explanationText}
+                        className="text-sm sm:text-[15px] text-slate-900"
                       />
-                    )}
+                      {openAiQuestionNo === q.questionNo && (
+                        <InlineQuestionAiChat
+                          paperId={paper.id}
+                          paperTitle={paper.title}
+                          questionNo={q.questionNo}
+                          questionText={q.text}
+                          options={Object.entries(q.options || {}).map(
+                            ([id, text]) => ({ id, text }),
+                          )}
+                          userAnswer={userSelected || ans?.selected || null}
+                          correctAnswer={correctOpt || null}
+                          explanation={explanationText}
+                          studentNote={ans?.note}
+                          onClose={() => setOpenAiQuestionNo(null)}
+                        />
+                      )}
+                    </SolutionPanel>
                   </div>
                 )}
               </div>

@@ -887,7 +887,7 @@ export function AttemptReviewView({
               setMobileEvaluationOpen(false);
               setFiltersVisible((open) => !open);
             }}
-            className={`inline-flex shrink-0 items-center gap-1.5 min-h-10 rounded-xl px-2.5 text-sm font-semibold ${filtersVisible || hasActiveFilters ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"}`}
+            className={`inline-flex justify-center items-center gap-1.5 min-h-10 sm:min-w-36 rounded-xl border px-2.5 text-sm font-semibold ${filtersVisible || hasActiveFilters ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"}`}
           >
             <ListFilter size={16} />
             <span className="hidden sm:inline">

@@ -1,5 +1,7 @@
 "use client";
 
+import { SolutionPanel } from "./SolutionPanel";
+
 import { useState, useEffect } from "react";
 import {
   QuestionAnswer,
@@ -14,7 +16,6 @@ import {
   ChevronUp,
   ChevronLeft,
   ChevronRight,
-  Lightbulb,
   ArrowRight,
   Sparkles,
   Check,
@@ -658,16 +659,12 @@ export function QuestionPalette({
           {/* Official Solution & Explanation: Shown only for PDF papers; in Markdown papers, solutions are already displayed in the main review center */}
           {!isMarkdownPaper &&
             (explanationText ? (
-              <div className="rounded-xl border border-indigo-200/90 bg-indigo-50/30 p-3 space-y-1 shadow-2xs overflow-hidden">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-900">
-                  <Lightbulb className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                  <span>Official Solution</span>
-                </div>
+              <SolutionPanel title="Official Solution" compact>
                 <HtmlExplanation
                   text={explanationText}
                   className="text-xs text-slate-800"
                 />
-              </div>
+              </SolutionPanel>
             ) : (
               <div className="text-[11px] text-slate-400 italic">
                 No explanation recorded for this question.

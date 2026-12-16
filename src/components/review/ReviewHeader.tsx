@@ -152,52 +152,54 @@ export function ReviewHeader({
   return (
     <header className="screen-only flex flex-col gap-2 shrink-0 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
       {/* Title & Metadata */}
-      <div className="flex flex-1 min-w-0 items-center gap-2.5 sm:gap-3">
-        <button
-          onClick={onBack}
-          aria-label="Go back"
-          title="Return to tests history"
-          className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 flex-wrap">
-            <span className="font-semibold text-slate-700 uppercase tracking-wider text-[9px] sm:text-[10px] bg-slate-100 px-1.5 py-0.2 rounded-md">
-              {attempt.mode === "mock" ? "Timed Mock" : "Practice"}
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              •
-            </span>
-            <span>{formatDateTime(attempt.startedAt)}</span>
-          </div>
-          <h1 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 tracking-tight truncate leading-tight mt-0.5">
-            {displayPaperTitle}
-          </h1>
-          {attempt.paperId.startsWith("retest-ca-") ? (
-            <div className="mt-1 flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                <Sparkles className="h-3 w-3" />
-                AI Generated · Not stored in DB
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <button
+            onClick={onBack}
+            aria-label="Go back"
+            title="Return to tests history"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 flex-wrap">
+              <span className="font-semibold text-slate-700 uppercase tracking-wider text-[9px] sm:text-[10px] bg-slate-100 px-1.5 py-0.2 rounded-md">
+                {attempt.mode === "mock" ? "Timed Mock" : "Practice"}
               </span>
-              <SaveLocalAiAttemptButton attempt={attempt} />
+              <span aria-hidden="true" className="text-slate-300">
+                •
+              </span>
+              <span>{formatDateTime(attempt.startedAt)}</span>
             </div>
-          ) : (
-            paperDeleted && (
-              <span
-                className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
-                title="Original paper record was modified or removed, but local results are fully preserved."
-              >
-                <AlertTriangle className="h-3 w-3" />
-                Original paper detached
-              </span>
-            )
-          )}
+            <h1 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 tracking-tight truncate leading-tight mt-0.5">
+              {displayPaperTitle}
+            </h1>
+            {attempt.paperId.startsWith("retest-ca-") ? (
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                  <Sparkles className="h-3 w-3" />
+                  AI Generated · Not stored in DB
+                </span>
+                <SaveLocalAiAttemptButton attempt={attempt} />
+              </div>
+            ) : (
+              paperDeleted && (
+                <span
+                  className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
+                  title="Original paper record was modified or removed, but local results are fully preserved."
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  Original paper detached
+                </span>
+              )
+            )}
+          </div>
         </div>
         {filterControl}
         <button
           type="button"
-          className="min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
+          className="justify-self-end min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
           aria-expanded={expanded}
           aria-controls="review-actions"
           onClick={() => {
