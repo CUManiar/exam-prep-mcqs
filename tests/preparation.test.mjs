@@ -142,3 +142,41 @@ test("24-hour dates preserve calendar days and pad September and midnight", () =
   assert.equal(formatDateTime("2026-01-02"), "02 Jan 2026");
   assert.equal(formatDateTime("invalid"), "invalid");
 });
+import {
+  keyedQuestion,
+  recallSet,
+  priorityTopics,
+  mistakeSignal,
+} from "../src/lib/practicePlan.ts";
+test("custom practice normalizes keys, rejects ungraded items and prioritizes misses", () => {
+  const question = keyedQuestion(
+    { ...q, answer: "(b)" },
+    { subject: "Polity" },
+  );
+  assert.equal(question.answer, "B");
+  assert.equal(keyedQuestion({ ...q, answer: "X" }, {}), null);
+  const history = [
+    { ...a, answers: { 1: { ...a.answers[1], questionText: q.text } } },
+  ];
+  const paper = recallSet(
+    [{ ...q, text: "New question" }, question],
+    history,
+    1,
+    false,
+    "Polity",
+  );
+  assert.equal(paper.parsedQuestions[0].text, q.text);
+  assert.equal(paper.answerKey[1], "B");
+  assert.equal(mistakeSignal(a.answers[1]), "Guess");
+  assert.equal(mistakeSignal({ ...a.answers[1], confidence: undefined }), "");
+});
+test("generic paper names cannot become priority topics", () => {
+  const mixed = {
+    ...a,
+    answers: { 1: { ...a.answers[1], topic: "Combined" } },
+  };
+  assert.deepEqual(
+    priorityTopics([a, mixed, mixed, a]).map(([k]) => k),
+    ["Parliament"],
+  );
+});

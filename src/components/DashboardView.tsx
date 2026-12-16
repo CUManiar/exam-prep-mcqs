@@ -114,7 +114,9 @@ export function DashboardView({
   onResumeDraft,
   onDiscardDraft,
 }: DashboardViewProps) {
-  const [buildOpen, setBuildOpen] = useState(false);
+  const [focus, setFocus] =
+    useState<import("./dashboard/PracticeBuilder").Focus>();
+  const [insightCsat, setInsightCsat] = useState(false);
   const [analyticsMode, setAnalyticsMode] = useState<
     "objective" | "subjective"
   >("objective");
@@ -492,7 +494,10 @@ export function DashboardView({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setDashboardSection(tab.id)}
+                  onClick={() => {
+                    setFocus(undefined);
+                    setDashboardSection(tab.id);
+                  }}
                   className={`cursor-pointer flex min-w-0 items-center justify-center sm:justify-start gap-2 rounded-xl border min-h-11 p-1 sm:p-3 text-left transition-all ${
                     isActive
                       ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/15 shadow-2xs"
@@ -541,6 +546,7 @@ export function DashboardView({
 
           {dashboardSection === "daily-prep" && (
             <>
+              {onStartExam && <PracticeBuilder />}
               <GoalsAndRemindersBoard
                 todayAnsweredCount={todayAnsweredCount}
                 weekMocksCount={weekMocksCount}
@@ -549,15 +555,6 @@ export function DashboardView({
               <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && (
                 <>
-                  <details
-                    className="surface-card p-4"
-                    onToggle={(e) => setBuildOpen(e.currentTarget.open)}
-                  >
-                    <summary className="cursor-pointer font-semibold">
-                      Custom Prelims practice
-                    </summary>
-                    {buildOpen && <PracticeBuilder />}
-                  </details>
                   <WeeklyCaQuizWidget onStartExam={onStartExam} />
                   <SpacedRepetitionWidget
                     attempts={analyticsAttempts}
@@ -571,7 +568,21 @@ export function DashboardView({
 
           {dashboardSection === "diagnostics" && (
             <>
-              <PracticeDiagnostics attempts={objectiveCompleted} />
+              {focus ? (
+                <PracticeBuilder
+                  focus={focus}
+                  back={() => setFocus(undefined)}
+                />
+              ) : (
+                <PracticeDiagnostics
+                  attempts={objectiveCompleted}
+                  initialCsat={insightCsat}
+                  onPractise={(v) => {
+                    setInsightCsat(v.csat);
+                    setFocus(v);
+                  }}
+                />
+              )}
               <McqAndMockTrendsChart
                 attempts={officialMocks}
                 dailyTarget={

@@ -15,6 +15,7 @@ import { ReviewScoreHero } from "./ReviewScoreHero";
 import { QuestionFilterBar } from "./QuestionFilterBar";
 import { QuestionPalette } from "./QuestionPalette";
 import { QuestionInspector } from "./QuestionInspector";
+import { mistakeSignal } from "../../lib/practicePlan";
 import { PaperPreviewPanel } from "./PaperPreviewPanel";
 import { GeneralNotesCard } from "./GeneralNotesCard";
 import { DetailedSolutionModal } from "../DetailedSolutionModal";
@@ -1063,9 +1064,10 @@ export function AttemptReviewView({
               <div className="w-full flex-1 min-h-0 flex flex-col">
                 {attempt.category === "prelims" &&
                   attempt.answers[activeQuestionNo]?.isCorrect === false && (
-                    <label className="py-2 text-sm">
-                      Q{activeQuestionNo} · Mistake cause{" "}
+                    <label className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs font-semibold bg-slate-50 rounded-t-xl border border-slate-200">
+                      Q{activeQuestionNo} · Mistake pattern{" "}
                       <select
+                        className="border border-slate-200 bg-white px-3 py-2 rounded-lg max-w-full text-sm"
                         value={
                           attempt.answers[activeQuestionNo].mistakeCause || ""
                         }
@@ -1076,13 +1078,18 @@ export function AttemptReviewView({
                               ...attempt.answers,
                               [activeQuestionNo]: {
                                 ...attempt.answers[activeQuestionNo],
-                                mistakeCause: e.target.value,
+                                mistakeCause: e.target.value || undefined,
                               },
                             },
                           })
                         }
                       >
-                        <option value="">Choose cause</option>
+                        <option value="">
+                          {mistakeSignal(attempt.answers[activeQuestionNo])
+                            ? "Detected · " +
+                              mistakeSignal(attempt.answers[activeQuestionNo])
+                            : "Choose cause"}
+                        </option>
                         {[
                           "Concept gap",
                           "Recall",
