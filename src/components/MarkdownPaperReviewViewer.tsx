@@ -1,5 +1,7 @@
 "use client";
 
+import { signedMarks } from "../lib/markDisplay";
+
 import { formatDateTime } from "../lib/defaults";
 import { useRef, useEffect, useState } from "react";
 
@@ -345,7 +347,7 @@ export function MarkdownPaperReviewViewer({
                       Per Correct
                     </span>
                     <span className="font-mono font-semibold text-emerald-700 mt-0.5 block">
-                      +{paper.correctMarks || 2.0}m
+                      {signedMarks(paper.correctMarks ?? 2)}
                     </span>
                   </div>
                   <div className="px-2 text-center last:pr-0">
@@ -353,7 +355,7 @@ export function MarkdownPaperReviewViewer({
                       Penalty
                     </span>
                     <span className="font-mono font-semibold text-rose-700 mt-0.5 block">
-                      -{paper.incorrectMarks || 0.667}m
+                      {signedMarks(-(paper.incorrectMarks ?? 0.667))}
                     </span>
                   </div>
                 </div>
@@ -558,7 +560,7 @@ export function MarkdownPaperReviewViewer({
                             ? ans.subjectiveMarks > 0
                               ? `+${Number(ans.subjectiveMarks.toFixed(2))}`
                               : Number(ans.subjectiveMarks.toFixed(2))
-                            : `-${incorrectMarksValue}`}
+                            : signedMarks(-incorrectMarksValue)}
                           {userSelected && !isCloze
                             ? ` · Picked ${userSelected}`
                             : ""}
@@ -651,7 +653,9 @@ export function MarkdownPaperReviewViewer({
                       </div>
                     </div>
                     {correctOpt &&
-                      !/^refer to (?:the )?solution/i.test(correctOpt) && (
+                      !/^refer to (?:the )?solution(?: below)?[.]?$/i.test(
+                        correctOpt.trim(),
+                      ) && (
                         <div className="border-l-2 border-emerald-500 px-3 py-1">
                           <span className="text-xs font-semibold text-emerald-700">
                             Expected answer

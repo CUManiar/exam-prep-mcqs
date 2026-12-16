@@ -333,3 +333,19 @@ test("a custom practice set and mock preserve the original draft across save, re
     );
   }
 });
+
+import { signedMarks } from "../src/lib/markDisplay.ts";
+
+test("GS and CSAT show compact marks and score with unrounded penalties", () => {
+  const questions = Array.from({ length: 5 }, (_, i) => ({
+    questionNo: i + 1, text: "Q" + i, answer: "A",
+  }));
+  for (const csat of [false, true]) {
+    const paper = buildPractice(questions, 5, csat);
+    assert.equal(signedMarks(paper.correctMarks), csat ? "+2.5" : "+2");
+    assert.equal(signedMarks(-paper.incorrectMarks), csat ? "-0.83" : "-0.67");
+    assert.equal(paper.incorrectMarks * 3, paper.correctMarks);
+  }
+  assert.equal(signedMarks(-0), "0");
+  assert.equal(signedMarks(-0.001), "0");
+});

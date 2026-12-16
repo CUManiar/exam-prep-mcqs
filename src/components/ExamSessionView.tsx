@@ -1,5 +1,7 @@
 "use client";
 
+import { signedMarks } from "../lib/markDisplay";
+
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   separatePractice,
@@ -3787,9 +3789,8 @@ export function ExamSessionView({
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
                       Your answers will be evaluated against the answer key.
-                      Correct answers: +{paper.correctMarks}m, Incorrect: -
-                      {paper.incorrectMarks}m. Full scorecard, pace nuances, and
-                      explanations will be shown next.
+                      Correct {signedMarks(paper.correctMarks)} · Wrong{" "}
+                      {signedMarks(-paper.incorrectMarks)} · Skipped 0
                     </p>
                   </div>
                 </div>

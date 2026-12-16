@@ -1,5 +1,7 @@
 "use client";
 
+import { signedMarks } from "../lib/markDisplay";
+
 import { formatDateTime } from "../lib/defaults";
 import { prelimsSyllabus } from "../lib/caQuiz";
 import { ConfidencePicker } from "./ConfidencePicker";
@@ -188,7 +190,7 @@ export function InteractiveQuestionCard({
           </div>
 
           {/* Key Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 tabular-nums [overflow-wrap:anywhere]">
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-center">
               <span className="text-[11px] font-medium text-slate-400 block">
                 Questions
@@ -210,15 +212,15 @@ export function InteractiveQuestionCard({
                 Correct
               </span>
               <span className="text-base font-bold text-emerald-800 font-mono mt-0.5 block">
-                +{paper.correctMarks}m
+                {signedMarks(paper.correctMarks)}
               </span>
             </div>
             <div className="rounded-2xl border border-rose-200/80 bg-rose-50/50 p-3.5 text-center">
               <span className="text-[11px] font-medium text-rose-600 block">
-                Wrong Penalty
+                Wrong answer
               </span>
               <span className="text-base font-bold text-rose-800 font-mono mt-0.5 block">
-                -{paper.incorrectMarks}m
+                {signedMarks(-paper.incorrectMarks)}
               </span>
             </div>
           </div>
@@ -347,10 +349,10 @@ export function InteractiveQuestionCard({
             ) : (
               <>
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                  +{paper.correctMarks}m
+                  {signedMarks(paper.correctMarks)}
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
-                  -{paper.incorrectMarks}m
+                  {signedMarks(-paper.incorrectMarks)}
                 </span>
               </>
             )}
@@ -382,12 +384,14 @@ export function InteractiveQuestionCard({
                   isCorrect === true ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>Correct (+{paper.correctMarks})</span>
+                      <span>Correct ({signedMarks(paper.correctMarks)})</span>
                     </>
                   ) : isCorrect === false ? (
                     <>
                       <XCircle className="h-3.5 w-3.5 text-rose-600" />
-                      <span>Incorrect (-{paper.incorrectMarks})</span>
+                      <span>
+                        Incorrect ({signedMarks(-paper.incorrectMarks)})
+                      </span>
                     </>
                   ) : (
                     <>
