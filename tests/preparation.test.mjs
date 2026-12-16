@@ -239,3 +239,64 @@ test("late responses cannot cross accounts and failed batches preserve other res
   );
   assert.deepEqual(results, [{ id: "12" }]);
 });
+import {
+  isPrelimsPaper,
+  prelimsHistory,
+  focusTopic,
+} from "../src/lib/prelimsScope.ts";
+test("Sociology cannot enter GS practice through a mislabeled paper or a mixed-paper snapshot", () => {
+  const p = {
+    id: "x",
+    category: "prelims",
+    examType: "objective",
+    label: "Prelims GS I",
+    subject: "Combined",
+  };
+  assert.equal(isPrelimsPaper({ ...p, title: "Sociology Paper I" }), false);
+  assert.equal(
+    isPrelimsPaper({
+      ...p,
+      paperStream: "Optional",
+      optionalName: "Sociology",
+    }),
+    false,
+  );
+  assert.equal(isPrelimsPaper({ ...p, category: "mains" }), false);
+  assert.equal(
+    keyedQuestion({ ...q, subject: "Sociology", topic: "Family" }, p),
+    null,
+  );
+  const attempt = {
+    ...a,
+    category: "prelims",
+    examType: "objective",
+    paperLabel: p.label,
+    answers: {
+      1: { ...a.answers[1], subject: "Sociology" },
+      2: { ...a.answers[1], questionNo: 2, topic: "History" },
+      3: { ...a.answers[1], questionNo: 3 },
+    },
+  };
+  const rows = prelimsHistory(
+    [attempt],
+    [
+      {
+        ...p,
+        parsedQuestions: [{ ...q, questionNo: 3, chapter: "Sociology" }],
+      },
+    ],
+  );
+  assert.deepEqual(Object.keys(rows[0].answers), ["2"]);
+  assert.equal(rows[0].answered, 1);
+  assert.equal(Object.keys(attempt.answers).length, 3);
+  assert.equal(
+    prelimsHistory([{ ...attempt, paperLabel: "Sociology – Basics" }], [])
+      .length,
+    0,
+  );
+  assert.equal(focusTopic({ subject: "Indian Polity" }), "Polity");
+  assert.equal(
+    focusTopic({ topic: "GS Paper I", subject: "History" }),
+    "History",
+  );
+});

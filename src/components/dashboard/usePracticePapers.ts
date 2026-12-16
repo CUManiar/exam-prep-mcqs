@@ -1,3 +1,4 @@
+import { isPrelimsPaper, eligibleTags } from "../../lib/prelimsScope";
 import { loadPracticePapers } from "../../lib/loadPracticePapers";
 import { useEffect, useMemo, useState } from "react";
 import { fetchUserCustomPapersFromSupabase } from "../../lib/supabase";
@@ -38,8 +39,7 @@ export function usePracticePapers(
       }
     return [...map.values()].filter(
       (p) =>
-        p.category === "prelims" &&
-        p.examType === "objective" &&
+        isPrelimsPaper(p) &&
         (isPro || isPaperFree(p)) &&
         isCsatPaper(p) === csat,
     );
@@ -107,7 +107,10 @@ export function usePracticePapers(
       snapshots.set(p.id, rows);
     }
     return [...byId.values()].flatMap((p) => {
+      if (!isPrelimsPaper(p)) return [];
       const rows = snapshots.get(p.id) ?? new Map<number, ParsedQuestion>();
+      for (const q of p.parsedQuestions ?? [])
+        if (!eligibleTags(q)) rows.delete(q.questionNo);
       for (const q of extract(p)) {
         const saved = rows.get(q.questionNo);
         if (saved && saved.text === q.text) {

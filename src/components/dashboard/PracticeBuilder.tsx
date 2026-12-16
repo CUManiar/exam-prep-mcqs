@@ -1,3 +1,4 @@
+import { prelimsHistory } from "../../lib/prelimsScope";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -26,8 +27,18 @@ export function PracticeBuilder({
   focus?: Focus;
   back?: () => void;
 }) {
-  const { papers, currentUser, attempts, isPro, handleStartExam, activeDraft } =
-    useApp();
+  const {
+    papers,
+    currentUser,
+    attempts: rawAttempts,
+    isPro,
+    handleStartExam,
+    activeDraft,
+  } = useApp();
+  const attempts = useMemo(
+    () => prelimsHistory(rawAttempts, papers),
+    [rawAttempts, papers],
+  );
   const [csat, setCsat] = useState(focus?.csat ?? false),
     [ids, setIds] = useState<string[] | null>(null),
     [topic, setTopic] = useState(focus?.topic ?? ""),

@@ -1,10 +1,6 @@
 import type { Attempt, ParsedQuestion, QuestionPaper } from "./types";
-export const topicOf = (q: {
-  topic?: string;
-  chapter?: string;
-  subject?: string;
-}) =>
-  q.topic?.trim() || q.chapter?.trim() || q.subject?.trim() || "Unclassified";
+import { focusTopic as topicOf, eligibleTags } from "./prelimsScope.ts";
+export { topicOf };
 export function topicStats(attempts: Attempt[]) {
   const stats = new Map<string, { seen: number; wrong: number }>();
   for (const a of attempts)
@@ -134,6 +130,7 @@ export function diagnostics(attempts: Attempt[], now = Date.now()) {
 export const questionKey = (q: { text: string }) =>
   q.text.trim().toLowerCase().replace(/\s+/g, " ");
 export function keyedQuestion(q: ParsedQuestion, paper: QuestionPaper) {
+  if (!eligibleTags(q)) return null;
   const answer = String(paper.answerKey?.[q.questionNo] || q.answer || "")
     .trim()
     .replace(/^\(([a-d])\)$/i, "$1")

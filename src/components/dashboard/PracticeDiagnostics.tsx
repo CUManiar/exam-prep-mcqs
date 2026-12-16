@@ -1,3 +1,4 @@
+import { prelimsHistory } from "../../lib/prelimsScope";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -34,7 +35,7 @@ export function PracticeDiagnostics({
     [expanded, setExpanded] = useState(false);
   const { data, gaps } = useMemo(() => {
     const map = new Map(papers.map((p) => [p.id, p]));
-    const filtered = attempts.filter(
+    const filtered = prelimsHistory(attempts, papers).filter(
       (a) => isCsatPaper(map.get(a.paperId), a) === csat,
     );
     return {
