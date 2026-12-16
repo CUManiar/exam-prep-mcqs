@@ -27,9 +27,15 @@ export function WritingPractice({
     [filter, setFilter] = useState(""),
     [message, setMessage] = useState("");
   function save(next: string[]) {
+    const trimmed = next.slice(0, 200);
+    const payload = JSON.stringify(trimmed);
+    if (payload.length > 250_000) {
+      setMessage("Evidence bank limit reached on this device.");
+      return;
+    }
     try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setEntries(next);
+      localStorage.setItem(key, payload);
+      setEntries(trimmed);
       setText("");
       setMessage("");
     } catch {

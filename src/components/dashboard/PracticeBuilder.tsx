@@ -1,7 +1,7 @@
 import { prelimsHistory } from "../../lib/prelimsScope";
-import { savedPractice } from "../../lib/parallelPractice";
+import { clearPractice, savedPractice } from "../../lib/parallelPractice";
 import { getEphemeralPracticePaper } from "../../lib/storage";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   ChevronDown,
@@ -41,13 +41,22 @@ export function PracticeBuilder({
     () => prelimsHistory(rawAttempts, papers),
     [rawAttempts, papers],
   );
+  const owner = currentUser?.id || "guest";
+  const [practiceTick, setPracticeTick] = useState(0);
+  useEffect(() => {
+    for (const d of savedPractice(owner)) {
+      if (!getEphemeralPracticePaper(d.paperId)) {
+        clearPractice(owner, d.paperId);
+      }
+    }
+  }, [owner]);
   const paused = useMemo(
     () =>
-      savedPractice(currentUser?.id || "guest").flatMap((d) => {
+      savedPractice(owner).flatMap((d) => {
         const p = getEphemeralPracticePaper(d.paperId);
         return p ? [{ p, mode: d.mode }] : [];
       }),
-    [currentUser?.id],
+    [owner, practiceTick],
   );
   const [csat, setCsat] = useState(focus?.csat ?? false),
     [ids, setIds] = useState<string[] | null>(null),
@@ -315,13 +324,26 @@ export function PracticeBuilder({
           </div>
         </div>
         {paused.map(({ p, mode }) => (
-          <button
-            key={p.id}
-            className="button-secondary"
-            onClick={() => handleStartExam(p, mode)}
-          >
-            Resume on this device · {p.label}
-          </button>
+          <div key={p.id} className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => handleStartExam(p, mode)}
+            >
+              Resume on this device · {p.label}
+            </button>
+            <button
+              type="button"
+              className="text-xs font-semibold text-slate-500 hover:text-rose-700 px-2 py-2"
+              aria-label={`Discard ${p.label}`}
+              onClick={() => {
+                clearPractice(owner, p.id);
+                setPracticeTick((t) => t + 1);
+              }}
+            >
+              Discard
+            </button>
+          </div>
         ))}
       </div>
     </StudyPanel>

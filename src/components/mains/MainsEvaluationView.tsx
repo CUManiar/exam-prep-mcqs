@@ -3370,14 +3370,14 @@ EXAMINER RESPONSE REQUIREMENTS:
                                   <AlertTriangle className="h-4 w-4 text-rose-600" />
                                   <span>This Answer&apos;s Specific Flaws</span>
                                 </h4>
+                                {evaluation.measuredWritingSpeedWpm && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                                    Timed pace ·{" "}
+                                    {evaluation.measuredWritingSpeedWpm}{" "}
+                                    words/min
+                                  </p>
+                                )}
                                 <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
-                                  {evaluation.measuredWritingSpeedWpm && (
-                                    <p>
-                                      Timed pace ·{" "}
-                                      {evaluation.measuredWritingSpeedWpm}{" "}
-                                      words/min
-                                    </p>
-                                  )}
                                   {evaluation.weaknesses &&
                                   evaluation.weaknesses.length > 0 ? (
                                     evaluation.weaknesses.map((w, idx) => (

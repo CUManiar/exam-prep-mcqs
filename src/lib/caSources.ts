@@ -7,7 +7,14 @@ export interface CaSource {
 
 export function matchesEvidence(excerpt: string, evidence: unknown) {
   if (typeof evidence !== "string") return false;
-  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[–—]/g, "-")
+      .replace(/\s+/g, " ")
+      .trim();
   const phrase = normalize(evidence);
   return (
     phrase.length >= 15 &&
@@ -56,13 +63,37 @@ export function quizPeriod(
   }
 }
 
-function plain(value: string) {
+function decodeEntities(value: string) {
+  const named: Record<string, string> = {
+    amp: "&",
+    nbsp: " ",
+    quot: '"',
+    apos: "'",
+    lt: "<",
+    gt: ">",
+    lsquo: "‘",
+    rsquo: "’",
+    ldquo: "“",
+    rdquo: "”",
+    ndash: "–",
+    mdash: "—",
+  };
   return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#8217;/g, "’")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const n = Number.parseInt(hex, 16);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&([a-z]+);/gi, (m, key) => named[key.toLowerCase()] ?? m);
+}
+
+function plain(value: string) {
+  return decodeEntities(
+    value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]*>/g, " "),
+  )
     .replace(/\s+/g, " ")
     .trim();
 }

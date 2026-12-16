@@ -1063,50 +1063,50 @@ export function AttemptReviewView({
               />
             </div>
 
+            {attempt.category === "prelims" &&
+              !(hasActiveFilters && filteredQuestions.length === 0) &&
+              attempt.answers[activeQuestionNo]?.isCorrect === false && (
+                <label className="flex flex-wrap items-center justify-end gap-2 text-xs font-medium text-slate-500">
+                  Mistake pattern{" "}
+                  <select
+                    className="border border-slate-200 bg-white px-3 py-2 rounded-lg max-w-full text-sm"
+                    value={attempt.answers[activeQuestionNo].mistakeCause || ""}
+                    onChange={(e) =>
+                      onUpdate({
+                        ...attempt,
+                        answers: {
+                          ...attempt.answers,
+                          [activeQuestionNo]: {
+                            ...attempt.answers[activeQuestionNo],
+                            mistakeCause: e.target.value || undefined,
+                          },
+                        },
+                      })
+                    }
+                  >
+                    <option value="">
+                      {mistakeSignal(attempt.answers[activeQuestionNo])
+                        ? "Detected · " +
+                          mistakeSignal(attempt.answers[activeQuestionNo])
+                        : "Choose cause"}
+                    </option>
+                    {[
+                      "Concept gap",
+                      "Recall",
+                      "Misread",
+                      "Elimination",
+                      "Guess",
+                      "Time pressure",
+                    ].map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
             {/* Paper Preview Panel (PDF Booklet or Markdown Paper) */}
             {showPaperSplit && canPreviewPaper ? (
               <div className="w-full flex-1 min-h-0 flex flex-col">
-                {attempt.category === "prelims" &&
-                  attempt.answers[activeQuestionNo]?.isCorrect === false && (
-                    <label className="flex flex-wrap items-center justify-end gap-2 pb-2 text-xs font-medium text-slate-500">
-                      Mistake pattern{" "}
-                      <select
-                        className="border border-slate-200 bg-white px-3 py-2 rounded-lg max-w-full text-sm"
-                        value={
-                          attempt.answers[activeQuestionNo].mistakeCause || ""
-                        }
-                        onChange={(e) =>
-                          onUpdate({
-                            ...attempt,
-                            answers: {
-                              ...attempt.answers,
-                              [activeQuestionNo]: {
-                                ...attempt.answers[activeQuestionNo],
-                                mistakeCause: e.target.value || undefined,
-                              },
-                            },
-                          })
-                        }
-                      >
-                        <option value="">
-                          {mistakeSignal(attempt.answers[activeQuestionNo])
-                            ? "Detected · " +
-                              mistakeSignal(attempt.answers[activeQuestionNo])
-                            : "Choose cause"}
-                        </option>
-                        {[
-                          "Concept gap",
-                          "Recall",
-                          "Misread",
-                          "Elimination",
-                          "Guess",
-                          "Time pressure",
-                        ].map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
                 <PaperPreviewPanel
                   matchedPaper={matchedPaper}
                   isMarkdownPaper={isMarkdownPaper}

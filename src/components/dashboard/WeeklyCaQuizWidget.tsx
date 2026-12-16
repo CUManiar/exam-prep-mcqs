@@ -69,7 +69,7 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
       if (
         !data.ok ||
         !Array.isArray(data.questions) ||
-        data.questions.length !== count
+        data.questions.length === 0
       ) {
         setError(data.error || "Failed to generate weekly quiz.");
         return;
@@ -78,25 +78,40 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
       const paperId = `retest-ca-${Date.now()}`;
       const answerKey: Record<number, string> = {};
       const explanations: Record<number, string> = {};
+      const escape = (text: string) =>
+        text
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
       const parsedQuestions: ParsedQuestion[] = data.questions.map(
-        (q: ParsedQuestion, idx: number) => {
+        (q: ParsedQuestion & { referenceQuery?: string }, idx: number) => {
           const qNo = idx + 1;
-          answerKey[qNo] = q.answer!.trim().toUpperCase();
-          const source = q.citation!;
-          const escape = (text: string) =>
-            text
-              .replaceAll("&", "&amp;")
-              .replaceAll("<", "&lt;")
-              .replaceAll(">", "&gt;")
-              .replaceAll('"', "&quot;");
-          explanations[qNo] =
-            `<p>${escape(q.explanation!)}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${escape(formatDateTime(source.date))} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
+          if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
+          const source = q.citation;
+          if (source && /^https?:\/\//i.test(source.url)) {
+            explanations[qNo] =
+              `<p>${escape(q.explanation || "")}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${escape(formatDateTime(source.date))} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
+          } else {
+            const refQuery = String(
+              q.referenceQuery || q.text || topics || effectivePeriodLabel,
+            )
+              .slice(0, 100)
+              .trim();
+            const verifyHref = `https://www.google.com/search?q=${encodeURIComponent(
+              `${refQuery} UPSC PIB`,
+            )}`;
+            const rawExp = String(q.explanation || "").trim();
+            explanations[qNo] = rawExp
+              ? `<p>${escape(rawExp)}</p><p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`
+              : `<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`;
+          }
           return {
             questionNo: qNo,
             text: String(q.text || ""),
             options: q.options || {},
             answer: answerKey[qNo],
-            citation: source,
+            ...(source ? { citation: source } : {}),
             explanation: q.explanation,
             subject: "Current Affairs",
           };

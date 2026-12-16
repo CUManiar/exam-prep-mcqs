@@ -428,7 +428,38 @@ export function InteractiveQuestionCard({
         </div>
 
         {/* 3-Tier Hierarchy & Word Limit */}
-        {qData.citation ? (
+        {(qData.subject || qData.chapter || qData.topic || qData.wordLimit) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            {qData.subject && (
+              <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
+                {qData.subject}
+              </span>
+            )}
+            {qData.chapter && (
+              <>
+                <span className="text-slate-400">›</span>
+                <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 font-medium">
+                  {qData.chapter}
+                </span>
+              </>
+            )}
+            {qData.topic && (
+              <>
+                <span className="text-slate-400">›</span>
+                <span className="inline-flex items-center rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5 text-slate-600">
+                  {qData.topic}
+                </span>
+              </>
+            )}
+            {qData.wordLimit && (
+              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                <FileText className="h-3 w-3 text-amber-600" />
+                {qData.wordLimit} words
+              </span>
+            )}
+          </div>
+        )}
+        {qData.citation && /^https?:\/\//i.test(qData.citation.url) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-slate-600">
             <a
               className="font-semibold text-indigo-700 underline underline-offset-2"
@@ -450,41 +481,6 @@ export function InteractiveQuestionCard({
             </a>
             <span>{qData.citation.relevance}</span>
           </div>
-        ) : (
-          (qData.subject ||
-            qData.chapter ||
-            qData.topic ||
-            qData.wordLimit) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-              {qData.subject && (
-                <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
-                  {qData.subject}
-                </span>
-              )}
-              {qData.chapter && (
-                <>
-                  <span className="text-slate-400">›</span>
-                  <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 font-medium">
-                    {qData.chapter}
-                  </span>
-                </>
-              )}
-              {qData.topic && (
-                <>
-                  <span className="text-slate-400">›</span>
-                  <span className="inline-flex items-center rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5 text-slate-600">
-                    {qData.topic}
-                  </span>
-                </>
-              )}
-              {qData.wordLimit && (
-                <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                  <FileText className="h-3 w-3 text-amber-600" />
-                  {qData.wordLimit} words
-                </span>
-              )}
-            </div>
-          )
         )}
 
         {/* Question Text Box */}
@@ -677,7 +673,7 @@ export function InteractiveQuestionCard({
             </div>
 
             <HtmlExplanation text={explanation} className="text-slate-700" />
-            {qData.citation && (
+            {qData.citation && /^https?:\/\//i.test(qData.citation.url) && (
               <div className="border-l-2 border-indigo-300 pl-3 text-sm text-slate-700">
                 <p>“{qData.citation.evidence}”</p>
                 <a

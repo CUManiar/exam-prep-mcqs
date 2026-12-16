@@ -1,6 +1,7 @@
 "use client";
 
 import { SolutionPanel } from "./SolutionPanel";
+import { signedMarks } from "../../lib/markDisplay";
 
 import { useState, useEffect } from "react";
 import {
@@ -270,28 +271,23 @@ export function QuestionInspector({
           {isCorrect && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Correct (+{(question.subjectiveMarks ?? fullMarks).toFixed(
-                1,
-              )}{" "}
-              pts)
+              Correct ({signedMarks(question.subjectiveMarks ?? fullMarks)} pts)
             </span>
           )}
           {isWrong && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
               <XCircle className="h-3.5 w-3.5 text-rose-600" />
               Incorrect (
-              {question.subjectiveMarks !== undefined
-                ? question.subjectiveMarks > 0
-                  ? `+${question.subjectiveMarks.toFixed(2)}`
-                  : question.subjectiveMarks.toFixed(2)
-                : `-${incorrectMarksPerQ.toFixed(2)}`}{" "}
+              {signedMarks(
+                question.subjectiveMarks ?? -incorrectMarksPerQ,
+              )}{" "}
               pts)
             </span>
           )}
           {isPartial && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
-              Partial (+
-              {(question.subjectiveMarks ?? fullMarks * 0.5).toFixed(1)} pts)
+              Partial (
+              {signedMarks(question.subjectiveMarks ?? fullMarks * 0.5)} pts)
             </span>
           )}
           {isSkipped && (

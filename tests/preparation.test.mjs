@@ -365,3 +365,68 @@ test("review preserves partial credit and aggregates penalties before rounding",
     negativePenaltyMarks: 2,
   });
 });
+
+import { collectCaQuestions } from "../src/lib/caQuiz.ts";
+import { matchesEvidence, quizPeriod } from "../src/lib/caSources.ts";
+
+test("CA collector preserves valid partial batches, deduplicates, and supports unsourced fallback", async () => {
+  const validMcq = {
+    text: "1. Consider the following statements about monetary policy.",
+    options: { A: "1 only", B: "2 only", C: "Both 1 and 2", D: "Neither" },
+    answer: "A",
+    explanation: "Statement 1 is correct.",
+    sourceId: 0,
+    relevance: "Economy — monetary policy framework.",
+  };
+  let calls = 0;
+  const partial = await collectCaQuestions(
+    3,
+    ["Consider the following statements about monetary policy."],
+    async () => {
+      calls++;
+      return [
+        validMcq,
+        {
+          ...validMcq,
+          text: "Which body publishes the Financial Stability Report?",
+        },
+      ];
+    },
+    { requireSource: true },
+  );
+  assert.equal(calls, 2);
+  assert.equal(partial.length, 1);
+  assert.equal(
+    partial[0].text,
+    "Which body publishes the Financial Stability Report?",
+  );
+
+  const fallback = await collectCaQuestions(
+    1,
+    [],
+    async () => [
+      {
+        text: "With reference to carbon markets, consider the following.",
+        options: { A: "1", B: "2", C: "3", D: "4" },
+        answer: "b",
+        explanation:
+          "Reference: PIB (Nov 2026) — Carbon Credit Trading Scheme.",
+        referenceQuery: "Carbon Credit Trading Scheme PIB",
+      },
+    ],
+    { requireSource: false },
+  );
+  assert.equal(fallback.length, 1);
+  assert.equal(
+    matchesEvidence(
+      "The committee’s “revised” guidelines — released today — cover states.",
+      'committee\'s "revised" guidelines - released',
+    ),
+    true,
+  );
+  assert.equal(quizPeriod("Specific Date", "2099-01-01"), null);
+  assert.deepEqual(
+    quizPeriod("Specific Date", "2026-01-15", new Date("2026-01-20T00:00:00Z")),
+    ["2026-01-15", "2026-01-15"],
+  );
+});
