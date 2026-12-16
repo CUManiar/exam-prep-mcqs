@@ -76,7 +76,7 @@ export function PaperPreviewPanel({
   const title = getPaperDisplayTitle(effectivePaper);
 
   return (
-    <aside className="flex flex-col w-full h-full min-h-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-md shrink-0 z-10">
+    <aside className="flex flex-col w-full h-full min-h-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm flex-1 z-10">
       {isMarkdownPaper ? (
         <MarkdownPaperReviewViewer
           paper={effectivePaper}

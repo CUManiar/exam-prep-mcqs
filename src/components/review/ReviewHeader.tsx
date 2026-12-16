@@ -79,10 +79,11 @@ export function ReviewHeader({
   const exportContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showExportMenu) return;
+    if (!showExportMenu && !expanded) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (!showExportMenu) setExpanded(false);
         setShowExportMenu(false);
       }
     };
@@ -102,7 +103,7 @@ export function ReviewHeader({
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [showExportMenu]);
+  }, [showExportMenu, expanded]);
 
   const handleCopySummary = async () => {
     const success = await copyAttemptSummaryToClipboard(attempt);
@@ -147,7 +148,7 @@ export function ReviewHeader({
   };
 
   return (
-    <header className="screen-only flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5 sm:gap-4 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
+    <header className="screen-only flex flex-col gap-2 shrink-0 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
       {/* Title & Metadata */}
       <div className="flex flex-1 min-w-0 items-center gap-2.5 sm:gap-3">
         <button
@@ -193,7 +194,7 @@ export function ReviewHeader({
         </div>
         <button
           type="button"
-          className="xl:hidden min-h-11 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
+          className="min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
           aria-expanded={expanded}
           aria-controls="review-actions"
           onClick={() => {
@@ -206,7 +207,7 @@ export function ReviewHeader({
       </div>
       <div
         id="review-actions"
-        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full xl:w-auto`}
+        className={`${expanded ? "flex" : "hidden"} shrink-0 items-center justify-end gap-2 flex-wrap w-full max-xl:max-h-[40dvh] max-xl:overflow-auto`}
         onClick={(event) => {
           if (
             (event.target as Element).closest("button") &&

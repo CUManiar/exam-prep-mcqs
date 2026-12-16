@@ -1,18 +1,16 @@
 "use client";
-import React, { useState, useMemo } from "react";
+import React, { useMemo } from "react";
 import {
   SortOptionType,
   ReviewFilterState,
   isFilterActive,
 } from "./reviewTypes";
 import {
-  Filter,
   CheckCircle2,
   XCircle,
   HelpCircle,
   Bookmark,
   X,
-  ChevronDown,
   PenTool,
   Sparkles,
 } from "lucide-react";
@@ -69,8 +67,6 @@ export function QuestionFilterBar({
   filteredCount,
   onChangeLogic,
 }: QuestionFilterBarProps) {
-  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
-  const [isDesktopFiltersOpen, setIsDesktopFiltersOpen] = useState(true);
   const currentLogic = filters.logic || "AND";
   const hasActive = isFilterActive(filters);
 
@@ -420,11 +416,7 @@ export function QuestionFilterBar({
   return (
     <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden w-full">
       {/* Top Header: Desktop Rich Criteria + Mobile Clean Compact Bar */}
-      <div
-        className={`p-2 sm:px-3 sm:py-2 bg-white ${
-          isMobileFiltersOpen ? "border-b border-slate-100" : ""
-        } ${isDesktopFiltersOpen ? "sm:border-b sm:border-slate-100" : "sm:border-b-0"}`}
-      >
+      <div className="p-2 sm:px-3 bg-white border-b border-slate-100">
         {/* Mobile-Only Compact Bar (Prevents Crowding) */}
         <div className="sm:hidden space-y-2">
           <div className="flex items-center justify-between gap-1.5">
@@ -508,35 +500,6 @@ export function QuestionFilterBar({
                 <option value="time_desc">Slowest</option>
                 <option value="time_asc">Fastest</option>
               </select>
-
-              <button
-                type="button"
-                onClick={() => setIsMobileFiltersOpen(!isMobileFiltersOpen)}
-                className={`cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-colors shadow-2xs shrink-0 border ${
-                  isMobileFiltersOpen || activeChips.length > 0
-                    ? "bg-indigo-600 text-white border-indigo-600 font-bold"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                <Filter className="h-3 w-3" />
-                <span>Filter</span>
-                {activeChips.length > 0 && (
-                  <span
-                    className={`h-3.5 w-3.5 rounded-full font-mono text-[9px] flex items-center justify-center font-bold ${
-                      isMobileFiltersOpen || activeChips.length > 0
-                        ? "bg-white text-indigo-700"
-                        : "bg-indigo-600 text-white"
-                    }`}
-                  >
-                    {activeChips.length}
-                  </span>
-                )}
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${
-                    isMobileFiltersOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
             </div>
           </div>
 
@@ -683,35 +646,6 @@ export function QuestionFilterBar({
               <option value="time_desc">Slowest</option>
               <option value="time_asc">Fastest</option>
             </select>
-
-            {/* Desktop Collapse / Expand Filters Toggle */}
-            <button
-              type="button"
-              onClick={() => setIsDesktopFiltersOpen((prev) => !prev)}
-              aria-expanded={isDesktopFiltersOpen}
-              aria-controls="review-filter-rows"
-              title={
-                isDesktopFiltersOpen ? "Collapse filters" : "Expand filters"
-              }
-              className={`cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-colors shadow-2xs shrink-0 border ${
-                !isDesktopFiltersOpen && activeChips.length > 0
-                  ? "bg-indigo-600 text-white border-indigo-600 font-bold"
-                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-              }`}
-            >
-              <Filter className="h-3 w-3" />
-              <span>{isDesktopFiltersOpen ? "Hide filters" : "Filters"}</span>
-              {!isDesktopFiltersOpen && activeChips.length > 0 && (
-                <span className="h-4 min-w-4 px-1 rounded-full bg-white text-indigo-700 font-mono text-[10px] flex items-center justify-center font-bold">
-                  {activeChips.length}
-                </span>
-              )}
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${
-                  isDesktopFiltersOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
           </div>
         </div>
       </div>
@@ -719,9 +653,7 @@ export function QuestionFilterBar({
       {/* Filter Rows with Small Gap and Distinct Highlighting */}
       <div
         id="review-filter-rows"
-        className={`p-2.5 sm:p-3 bg-slate-50/50 space-y-2.5 ${
-          isMobileFiltersOpen ? "block" : "hidden"
-        } ${isDesktopFiltersOpen ? "sm:block" : "sm:hidden"}`}
+        className="p-2.5 sm:p-3 bg-slate-50/50 space-y-2.5"
       >
         {/* Row 1: Outcomes */}
         <div className="flex items-center gap-2 flex-wrap">

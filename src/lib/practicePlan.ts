@@ -37,7 +37,12 @@ export function buildPractice(
   if (!n) throw Error("No eligible questions");
   return {
     id,
-    label: "[Topic] " + (csat ? "CSAT" : "GS I") + " · " + n + " questions",
+    label:
+      "[Topic] " +
+      (csat ? "CSAT" : "GS I") +
+      " · " +
+      n +
+      (n === 1 ? " question" : " questions"),
     year: String(new Date().getFullYear()),
     category: "prelims",
     examType: "objective",

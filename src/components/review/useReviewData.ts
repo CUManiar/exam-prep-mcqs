@@ -40,6 +40,7 @@ function matchPaper(
 
   if (
     attempt.paperId?.startsWith("custom_") ||
+    attempt.paperId?.startsWith("topic-practice-") ||
     attempt.paperId?.startsWith("retest-")
   ) {
     const customPapers = getCustomPapers();

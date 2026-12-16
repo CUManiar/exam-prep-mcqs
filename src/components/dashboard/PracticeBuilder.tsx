@@ -188,7 +188,7 @@ export function PracticeBuilder({
               value={limit}
               onChange={(e) => setLimit(+e.target.value)}
             >
-              {[5, 10, 25, 50, csat ? 80 : 100].map((n) => (
+              {[1, 5, 10, 25, 50, csat ? 80 : 100].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
