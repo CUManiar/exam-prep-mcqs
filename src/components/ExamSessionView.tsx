@@ -1,6 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  separatePractice,
+  readPractice,
+  savePractice,
+  clearPractice,
+} from "../lib/parallelPractice";
 import { useRouter } from "next/navigation";
 import {
   QuestionPaper,
@@ -99,6 +105,13 @@ export function ExamSessionView({
   const router = useRouter();
   const { currentUser } = useApp();
 
+  const isolated = separatePractice(paper.id);
+  const owner = currentUser?.id || "guest";
+  const closing = useRef(false);
+  const clearExamDraft = () => {
+    if (isolated) clearPractice(owner, paper.id);
+    else clearActiveDraft();
+  };
   const effectiveDraft = useMemo(() => {
     if (
       initialDraft &&
@@ -107,12 +120,13 @@ export function ExamSessionView({
     ) {
       return initialDraft;
     }
+    if (isolated) return readPractice(owner, paper.id);
     const local = typeof window !== "undefined" ? getActiveDraft() : null;
     if (local && local.paperId === paper.id && local.mode === mode) {
       return local;
     }
     return null;
-  }, [initialDraft, paper.id, mode]);
+  }, [initialDraft, paper.id, mode, isolated, owner]);
 
   const effectivePaper = useMemo<QuestionPaper>(() => {
     let p = { ...paper };
@@ -537,7 +551,8 @@ export function ExamSessionView({
   const handleConfirmExit = () => {
     setShowExitConfirm(false);
     // When user exits mock test midway, it is NOT counted in attempts
-    clearActiveDraft();
+    closing.current = true;
+    clearExamDraft();
     onExit();
   };
 
@@ -1229,6 +1244,12 @@ export function ExamSessionView({
       };
       // Local storage keeps the current tab resilient. Authenticated users
       // sync the cross-device draft through Supabase below.
+      if (closing.current) return;
+      if (isolated) {
+        if (!savePractice(owner, draft))
+          console.warn("Could not save local practice progress");
+        return;
+      }
       saveActiveDraft(draft);
 
       if (currentUser?.id) {
@@ -1240,6 +1261,8 @@ export function ExamSessionView({
     [
       paper.id,
       paper.label,
+      isolated,
+      owner,
       mode,
       currentQuestion,
       answers,
@@ -1430,7 +1453,8 @@ export function ExamSessionView({
     setIsSubmittingExam(true);
 
     try {
-      clearActiveDraft();
+      closing.current = true;
+      if (!isolated) clearExamDraft();
       const sourceAnswers = aiResult?.answersOverride || answers;
 
       let correctCount = 0;
@@ -1693,6 +1717,7 @@ export function ExamSessionView({
 
       await Promise.resolve(onFinish(attempt));
     } catch (err) {
+      closing.current = false;
       console.error("Failed to finish exam session:", err);
       setIsSubmittingExam(false);
     }

@@ -300,3 +300,36 @@ test("Sociology cannot enter GS practice through a mislabeled paper or a mixed-p
     "History",
   );
 });
+import {
+  protectDraft,
+  separatePractice,
+  savePractice,
+  readPractice,
+  clearPractice,
+  savedPractice,
+} from "../src/lib/parallelPractice.ts";
+test("a custom practice set and mock preserve the original draft across save, resume and finish", () => {
+  const original = { paperId: "main", answers: { 1: { selected: "C" } } };
+  localStorage.setItem("exam_prep_active_draft_v2", JSON.stringify(original));
+  for (const mode of ["mock", "practice"]) {
+    const paper = buildPractice([q], 1, false);
+    assert.equal(protectDraft(paper, null), paper);
+    const separate = protectDraft(paper, original);
+    assert.equal(protectDraft(separate, original), separate);
+    assert.ok(separatePractice(separate.id));
+    const draft = {
+      paperId: separate.id,
+      mode,
+      answers: { 1: { selected: "A" } },
+    };
+    assert.ok(savePractice("user", draft));
+    assert.equal(readPractice("other", separate.id), null);
+    assert.deepEqual(savedPractice("user"), [draft]);
+    clearPractice("user", separate.id);
+    assert.deepEqual(savedPractice("user"), []);
+    assert.deepEqual(
+      JSON.parse(localStorage.getItem("exam_prep_active_draft_v2")),
+      original,
+    );
+  }
+});

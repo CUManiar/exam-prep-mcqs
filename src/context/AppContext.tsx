@@ -15,6 +15,11 @@ import {
   recent,
   retryAttempts,
 } from "../lib/attemptRecovery";
+import {
+  protectDraft,
+  separatePractice,
+  clearPractice,
+} from "../lib/parallelPractice";
 import { useRouter } from "next/navigation";
 import {
   QuestionPaper,
@@ -774,6 +779,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       openProUpgradeModal(paper.label);
       return;
     }
+    paper = protectDraft(paper, activeDraft || getActiveDraft());
     startExamLockRef.current = true;
     setIsStartingExam(true);
     // Ephemeral practice sets (re-tests, syllabus topic practice) run in-session
@@ -785,10 +791,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         prev.some((p) => p.id === paper.id) ? prev : [paper, ...prev],
       );
     }
-    clearActiveDraft();
-    setActiveDraft(null);
-    if (currentUser) {
-      void clearUserDraftFromSupabase(currentUser.id);
+    if (!separatePractice(paper.id)) {
+      clearActiveDraft();
+      setActiveDraft(null);
+      if (currentUser) {
+        void clearUserDraftFromSupabase(currentUser.id);
+      }
     }
     router.push(`/exam?paperId=${encodeURIComponent(paper.id)}&mode=${mode}`);
 
@@ -867,12 +875,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveUserAttemptToSupabase,
       );
     }
-    clearActiveDraft();
-    setActiveDraft(null);
-    if (currentUser) {
-      await clearUserDraftFromSupabase(currentUser.id);
+    if (separatePractice(attempt.paperId)) {
+      clearPractice(currentUser?.id || "guest", attempt.paperId);
+    } else {
+      clearActiveDraft();
+      setActiveDraft(null);
+      if (currentUser) {
+        await clearUserDraftFromSupabase(currentUser.id);
+      }
     }
-
     addNotification({
       type: "result",
       title: synced

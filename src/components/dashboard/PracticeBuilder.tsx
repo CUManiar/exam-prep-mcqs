@@ -1,4 +1,6 @@
 import { prelimsHistory } from "../../lib/prelimsScope";
+import { savedPractice } from "../../lib/parallelPractice";
+import { getEphemeralPracticePaper } from "../../lib/storage";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -38,6 +40,14 @@ export function PracticeBuilder({
   const attempts = useMemo(
     () => prelimsHistory(rawAttempts, papers),
     [rawAttempts, papers],
+  );
+  const paused = useMemo(
+    () =>
+      savedPractice(currentUser?.id || "guest").flatMap((d) => {
+        const p = getEphemeralPracticePaper(d.paperId);
+        return p ? [{ p, mode: d.mode }] : [];
+      }),
+    [currentUser?.id],
   );
   const [csat, setCsat] = useState(focus?.csat ?? false),
     [ids, setIds] = useState<string[] | null>(null),
@@ -283,11 +293,12 @@ export function PracticeBuilder({
               )
             )}
           </div>
-          {activeDraft ? (
-            <p className="text-amber-700 text-xs">
-              Resume or discard your active exam first.
-            </p>
-          ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            {activeDraft && (
+              <span className="text-xs text-slate-500">
+                Your current exam stays saved.
+              </span>
+            )}
             <button
               className="button-primary disabled:opacity-50"
               disabled={!size || loading}
@@ -301,8 +312,17 @@ export function PracticeBuilder({
               {loading ? "Preparing…" : mock ? "Start mock" : "Start practice"}
               <ArrowRight size={16} />
             </button>
-          )}
+          </div>
         </div>
+        {paused.map(({ p, mode }) => (
+          <button
+            key={p.id}
+            className="button-secondary"
+            onClick={() => handleStartExam(p, mode)}
+          >
+            Resume on this device · {p.label}
+          </button>
+        ))}
       </div>
     </StudyPanel>
   );
