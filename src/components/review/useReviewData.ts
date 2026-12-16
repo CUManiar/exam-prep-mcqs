@@ -1,3 +1,4 @@
+import { reviewMarks } from "../../lib/markDisplay";
 import { useMemo } from "react";
 import {
   Attempt,
@@ -284,7 +285,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   const formatReviewNumber = (value: number) => {
     if (!Number.isFinite(value)) return "0";
-    return Number(value.toFixed(4)).toString();
+    return Number(value.toFixed(2)).toString();
   };
 
   // Question list
@@ -373,10 +374,11 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
   );
 
   // Derived metrics
-  const grossCorrectMarks =
-    Math.round(attempt.correct * correctMarksPerQ * 100) / 100;
-  const negativePenaltyMarks =
-    Math.round(attempt.incorrect * incorrectMarksPerQ * 100) / 100;
+  const { grossCorrectMarks, negativePenaltyMarks } = reviewMarks(
+    attempt.score,
+    attempt.incorrect,
+    incorrectMarksPerQ,
+  );
   const subjectivePartialCount =
     attempt.partial ??
     Object.values(attempt.answers || {}).filter(
@@ -668,8 +670,11 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         items.push({
           id: "negative_erosion",
           title: "Negative Marks Erosion",
-          metric: `-${negativePenaltyMarks} pts lost`,
-          desc: `${attempt.incorrect} incorrect choices eroded ${grossCorrectMarks > 0 ? Math.round((negativePenaltyMarks / grossCorrectMarks) * 100) : 0}% of your gross marks (+${grossCorrectMarks} pts).`,
+          metric: `${negativePenaltyMarks} pts lost`,
+          desc:
+            grossCorrectMarks > 0
+              ? `Penalties cost ${Math.round((negativePenaltyMarks / grossCorrectMarks) * 100)}% of the ${grossCorrectMarks} marks earned before deductions.`
+              : "No marks earned before deductions.",
           badge: `${attempt.incorrect} wrong`,
           badgeStyle: "bg-rose-100 text-rose-800 border-rose-200",
           iconType: "negative",

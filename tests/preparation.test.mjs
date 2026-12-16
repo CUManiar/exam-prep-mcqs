@@ -1,3 +1,4 @@
+import { reviewMarks, signedMarks } from "../src/lib/markDisplay.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -334,11 +335,11 @@ test("a custom practice set and mock preserve the original draft across save, re
   }
 });
 
-import { signedMarks } from "../src/lib/markDisplay.ts";
-
 test("GS and CSAT show compact marks and score with unrounded penalties", () => {
   const questions = Array.from({ length: 5 }, (_, i) => ({
-    questionNo: i + 1, text: "Q" + i, answer: "A",
+    questionNo: i + 1,
+    text: "Q" + i,
+    answer: "A",
   }));
   for (const csat of [false, true]) {
     const paper = buildPractice(questions, 5, csat);
@@ -348,4 +349,19 @@ test("GS and CSAT show compact marks and score with unrounded penalties", () => 
   }
   assert.equal(signedMarks(-0), "0");
   assert.equal(signedMarks(-0.001), "0");
+});
+
+test("review preserves partial credit and aggregates penalties before rounding", () => {
+  assert.deepEqual(reviewMarks(6.45, 2, 0), {
+    grossCorrectMarks: 6.45,
+    negativePenaltyMarks: 0,
+  });
+  assert.deepEqual(reviewMarks(2.33, 1, 2 / 3), {
+    grossCorrectMarks: 3,
+    negativePenaltyMarks: 0.67,
+  });
+  assert.deepEqual(reviewMarks(2, 3, 2 / 3), {
+    grossCorrectMarks: 4,
+    negativePenaltyMarks: 2,
+  });
 });

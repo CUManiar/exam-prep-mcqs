@@ -32,6 +32,7 @@ import {
 } from "../../lib/exportUtils";
 
 interface ReviewHeaderProps {
+  filterControl: React.ReactNode;
   attempt: Attempt;
   displayPaperTitle: string;
   matchedPaper?: QuestionPaper;
@@ -53,6 +54,7 @@ interface ReviewHeaderProps {
 }
 
 export function ReviewHeader({
+  filterControl,
   attempt,
   displayPaperTitle,
   matchedPaper,
@@ -192,6 +194,7 @@ export function ReviewHeader({
             )
           )}
         </div>
+        {filterControl}
         <button
           type="button"
           className="min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"

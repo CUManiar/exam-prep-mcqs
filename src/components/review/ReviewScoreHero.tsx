@@ -1,5 +1,6 @@
 "use client";
 
+import { signedMarks } from "../../lib/markDisplay";
 import { useState } from "react";
 import { Attempt } from "../../lib/types";
 import { formatTimeSeconds } from "../../lib/defaults";
@@ -24,6 +25,7 @@ interface ReviewScoreHeroProps {
   attempt: Attempt;
   effectiveMaxScore: number;
   scorePct: string;
+  evaluationCount: number;
   grossCorrectMarks: number;
   negativePenaltyMarks: number;
   netAlterationMarks: number;
@@ -38,6 +40,7 @@ export function ReviewScoreHero({
   attempt,
   effectiveMaxScore,
   scorePct,
+  evaluationCount,
   grossCorrectMarks,
   negativePenaltyMarks,
   netAlterationMarks,
@@ -68,7 +71,7 @@ export function ReviewScoreHero({
       {/* 1. Score & Benchmark Card (Collapsible) */}
       <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden transition-all">
         {/* Header Bar */}
-        <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/40 via-white to-slate-50 flex items-center justify-between gap-3 border-b border-slate-200/80">
+        <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/40 via-white to-slate-50 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80">
           <div className="space-y-1 min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
               {isSubjective ? "Score & Evaluation" : "Score & Cutoff"}
@@ -86,13 +89,12 @@ export function ReviewScoreHero({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
             {Boolean(cutoffVerdict.hasCutoff && cutoffVerdict.status) && (
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border shadow-2xs ${cutoffVerdict.statusColor}`}
               >
-                {cutoffVerdict.status.toLowerCase().includes("qualified") ||
-                cutoffVerdict.status.toLowerCase().includes("clear") ? (
+                {cutoffVerdict.status === "Qualified" ? (
                   <ShieldCheck className="h-3.5 w-3.5" />
                 ) : (
                   <ShieldAlert className="h-3.5 w-3.5" />
@@ -118,7 +120,7 @@ export function ReviewScoreHero({
 
         {/* Expanded Score Body */}
         {!scoreCollapsed && (
-          <div className="p-4 sm:p-5 space-y-4">
+          <div className="p-3.5 sm:p-4 space-y-3">
             {/* Accuracy & Outcome Pills */}
             <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -190,6 +192,15 @@ export function ReviewScoreHero({
                 <span className="text-[11px] text-slate-500">skip</span>
               </button>
 
+              {evaluationCount > 0 && (
+                <button
+                  type="button"
+                  className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100"
+                  onClick={() => onSelectFilter("all", { hasEvaluation: true })}
+                >
+                  {evaluationCount} evaluated
+                </button>
+              )}
               <div className="flex items-center gap-1 text-[11px] text-slate-500 font-medium pl-1">
                 <Clock className="h-3 w-3 text-slate-400" />
                 <span>{avgTimePerQ}s / q</span>
@@ -237,6 +248,7 @@ export function ReviewScoreHero({
             <div className="pt-1 border-t border-slate-100 flex items-center justify-between">
               <button
                 type="button"
+                aria-expanded={analyticsExpanded}
                 onClick={() => setAnalyticsExpanded(!analyticsExpanded)}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors cursor-pointer"
               >
@@ -302,10 +314,11 @@ export function ReviewScoreHero({
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
                       <span className="text-[10px] text-emerald-800 font-medium block">
-                        Gross Marks
+                        Gross marks
+                        {(attempt.partial ?? 0) > 0 && " incl. partial credit"}
                       </span>
                       <strong className="font-mono text-emerald-950 text-sm">
-                        +{grossCorrectMarks} pts
+                        {signedMarks(grossCorrectMarks)} pts
                       </strong>
                     </div>
                     <div className="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200">
@@ -313,7 +326,7 @@ export function ReviewScoreHero({
                         Penalties
                       </span>
                       <strong className="font-mono text-rose-950 text-sm">
-                        -{negativePenaltyMarks} pts
+                        {signedMarks(-negativePenaltyMarks)} pts
                       </strong>
                     </div>
                   </div>

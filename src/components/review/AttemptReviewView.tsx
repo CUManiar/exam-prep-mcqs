@@ -32,7 +32,7 @@ import {
   isFilterActive,
 } from "./reviewTypes";
 import { SUBJECTIVE_ASSESSMENT_META } from "../../lib/defaults";
-import { BarChart3, Columns, RotateCcw } from "lucide-react";
+import { ChevronDown, ListFilter, RotateCcw } from "lucide-react";
 
 interface AttemptReviewViewProps {
   attempt: Attempt;
@@ -135,7 +135,7 @@ export function AttemptReviewView({
     "single",
   );
   const [filtersVisible, setFiltersVisible] = useState(false);
-  const [activeView, setActiveView] = useState<"review" | "score">("review");
+  const [mobileEvaluationOpen, setMobileEvaluationOpen] = useState(false);
 
   // Modals
   const [solutionModalOpen, setSolutionModalOpen] = useState(false);
@@ -150,6 +150,13 @@ export function AttemptReviewView({
   );
 
   const hasActiveFilters = isFilterActive(filters);
+  const evaluationCount = questionList.filter((q) =>
+    Boolean(
+      (q.evaluationComment && q.evaluationComment.trim().length > 0) ||
+      q.evaluationSource ||
+      q.evaluationUpdatedAt,
+    ),
+  ).length;
 
   // Ensure active question stays valid
   const currentQuestionAnswer = useMemo(() => {
@@ -511,7 +518,7 @@ export function AttemptReviewView({
       else if (tab === "slow") handleToggleSlow();
       else if (tab === "altered") handleToggleAltered();
     }
-    setActiveView("review");
+    setMobileEvaluationOpen(false);
   };
 
   // Next mistake navigation
@@ -870,6 +877,29 @@ export function AttemptReviewView({
     <div className="h-screen h-[100dvh] bg-slate-100/60 text-slate-900 flex flex-col font-sans overflow-hidden">
       {/* 1. Sticky Header Bar */}
       <ReviewHeader
+        filterControl={
+          <button
+            type="button"
+            aria-expanded={filtersVisible}
+            aria-controls="question-filters"
+            aria-label={filtersVisible ? "Close filters" : "Filters"}
+            onClick={() => {
+              setMobileEvaluationOpen(false);
+              setFiltersVisible((open) => !open);
+            }}
+            className={`inline-flex shrink-0 items-center gap-1.5 min-h-10 rounded-xl px-2.5 text-sm font-semibold ${filtersVisible || hasActiveFilters ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"}`}
+          >
+            <ListFilter size={16} />
+            <span className="hidden sm:inline">
+              {filtersVisible ? "Close filters" : "Filters"}
+            </span>
+            {hasActiveFilters && (
+              <span className="text-xs tabular-nums">
+                {filteredQuestions.length}
+              </span>
+            )}
+          </button>
+        }
         attempt={attempt}
         displayPaperTitle={displayPaperTitle}
         matchedPaper={matchedPaper}
@@ -952,55 +982,45 @@ export function AttemptReviewView({
         </div>
       )}
 
-      <nav
-        aria-label="Review views"
-        className="flex items-center gap-2 w-full max-w-5xl mx-auto px-3 sm:px-5 pt-3 shrink-0 text-xs font-semibold"
+      <button
+        type="button"
+        aria-expanded={mobileEvaluationOpen}
+        aria-controls="attempt-evaluation"
+        onClick={() => setMobileEvaluationOpen((open) => !open)}
+        className="lg:hidden flex items-center justify-between gap-2 shrink-0 min-h-11 px-3 py-2 text-xs bg-white border-b border-slate-200"
       >
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1">
-          {(["review", "score"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={activeView === v}
-              onClick={() => setActiveView(v)}
-              className="flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-slate-600 aria-pressed:bg-slate-900 aria-pressed:text-white"
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+          <strong>
+            {formatReviewNumber(attempt.score)} / {effectiveMaxScore}
+          </strong>
+          <span>{scorePct}%</span>
+          <span className="text-slate-600">
+            {attempt.examType === "subjective" || attempt.category === "mains"
+              ? attempt.answered + " attempted"
+              : formatReviewNumber(attempt.accuracyPct) + "% accuracy"}
+          </span>
+          {cutoffVerdict.hasCutoff && (
+            <span
+              className={`rounded px-1.5 py-0.5 ${cutoffVerdict.statusColor}`}
             >
-              {v === "review" ? (
-                <>
-                  <Columns size={15} />
-                  Review
-                </>
-              ) : (
-                <>
-                  <BarChart3 size={15} />
-                  Score {formatReviewNumber(attempt.score)}/{effectiveMaxScore}
-                </>
-              )}
-            </button>
-          ))}
-        </div>
-        {activeView === "review" && (
-          <button
-            type="button"
-            aria-expanded={filtersVisible}
-            aria-controls="question-filters"
-            className="ml-auto min-h-10 px-2 text-indigo-700"
-            onClick={() => setFiltersVisible(!filtersVisible)}
-          >
-            {filtersVisible
-              ? "Close filters"
-              : hasActiveFilters
-                ? "Filters (" + filteredQuestions.length + ")"
-                : "Filters"}
-          </button>
-        )}
-      </nav>
-      <main className="max-w-5xl w-full mx-auto px-3 sm:px-5 py-3 flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div className="flex-1 min-h-0 h-full">
+              {cutoffVerdict.status}
+            </span>
+          )}
+        </span>
+        <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-indigo-700">
+          {mobileEvaluationOpen ? "Back to Q" + activeQuestionNo : "Evaluation"}
+          <ChevronDown
+            size={14}
+            className={mobileEvaluationOpen ? "rotate-180" : ""}
+          />
+        </span>
+      </button>
+
+      <main className="mx-auto w-full max-w-[1720px] flex-1 min-h-0 px-3 py-3 sm:px-5 lg:py-4">
+        <div className="h-full min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_clamp(22rem,29vw,28rem)] lg:gap-4">
           <section
-            className={`min-w-0 flex-col h-full min-h-0 space-y-2.5 ${
-              activeView === "review" ? "flex" : "hidden"
-            }`}
+            aria-label="Question review"
+            className={`min-w-0 flex-col h-full min-h-0 space-y-2.5 ${mobileEvaluationOpen ? "hidden lg:flex" : "flex"}`}
           >
             {/* Filter Bar: on top of the left panel (fixed, never scrolls) */}
             <div
@@ -1034,14 +1054,7 @@ export function AttemptReviewView({
                   hasScratchpad: questionList.filter((q) =>
                     Boolean(q.note && q.note.trim().length > 0),
                   ).length,
-                  hasEvaluation: questionList.filter((q) =>
-                    Boolean(
-                      (q.evaluationComment &&
-                        q.evaluationComment.trim().length > 0) ||
-                      q.evaluationSource ||
-                      q.evaluationUpdatedAt,
-                    ),
-                  ).length,
+                  hasEvaluation: evaluationCount,
                 }}
                 sortOption={sortOption}
                 onChangeSort={handleSortChange}
@@ -1172,13 +1185,16 @@ export function AttemptReviewView({
           </section>
 
           <aside
-            className={`min-w-0 flex-col h-full min-h-0 gap-3 overflow-y-auto scrollbar-thin ${activeView === "score" ? "flex" : "hidden"}`}
+            id="attempt-evaluation"
+            aria-label="Attempt evaluation"
+            className={`min-w-0 flex-col h-full min-h-0 gap-3 overflow-y-auto scrollbar-thin ${mobileEvaluationOpen ? "flex" : "hidden lg:flex"}`}
           >
             <div className="shrink-0">
               <ReviewScoreHero
                 attempt={attempt}
                 effectiveMaxScore={effectiveMaxScore}
                 scorePct={scorePct}
+                evaluationCount={evaluationCount}
                 grossCorrectMarks={grossCorrectMarks}
                 negativePenaltyMarks={negativePenaltyMarks}
                 netAlterationMarks={netAlterationMarks}
@@ -1194,7 +1210,11 @@ export function AttemptReviewView({
               <QuestionPalette
                 questions={questionList}
                 activeQuestionNo={activeQuestionNo}
-                onSelectQuestion={jumpToQuestion}
+                onSelectQuestion={(qNo) => {
+                  if (hasActiveFilters && !filteredQuestionNosSet.has(qNo))
+                    handleResetFilters();
+                  jumpToQuestion(qNo);
+                }}
                 isAssessmentQuestion={isAssessmentQuestion}
                 isClozeQuestion={isClozeQuestion}
                 isMarkdownPaper={isMarkdownPaper}
