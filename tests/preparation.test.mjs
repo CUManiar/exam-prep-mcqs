@@ -191,3 +191,51 @@ test("card intervals adapt to review history and reset after a lapse", () => {
   assert.equal(lapse.repetitions, 0);
   assert.ok(lapse.easeFactor < first.easeFactor);
 });
+import { loadPracticePapers } from "../src/lib/loadPracticePapers.ts";
+test("45 metadata-only papers load automatically in bounded batches", async () => {
+  const ids = Array.from({ length: 45 }, (_, i) => String(i));
+  const batches = [],
+    updates = [];
+  await loadPracticePapers(
+    ids,
+    async (slice) => {
+      batches.push(slice.length);
+      return slice.map((id) => ({ id }));
+    },
+    (done, papers) => updates.push({ done, papers }),
+    () => false,
+  );
+  assert.deepEqual(batches, [12, 12, 12, 9]);
+  assert.deepEqual(
+    updates.map((r) => r.done),
+    [12, 24, 36, 45],
+  );
+  assert.deepEqual(
+    updates.at(-1).papers.map((p) => p.id),
+    ids,
+  );
+});
+test("late responses cannot cross accounts and failed batches preserve other results", async () => {
+  let cancelled = false;
+  const results = [];
+  const ids = Array.from({ length: 13 }, (_, i) => String(i));
+  await loadPracticePapers(
+    ids,
+    async (slice) => {
+      cancelled = true;
+      return slice.map((id) => ({ id }));
+    },
+    () => assert.fail("stale response"),
+    () => cancelled,
+  );
+  await loadPracticePapers(
+    ids,
+    async (slice) => {
+      if (slice.length === 12) throw Error("offline");
+      return [{ id: "12" }, { id: "other" }];
+    },
+    (_, papers) => results.push(...papers),
+    () => false,
+  );
+  assert.deepEqual(results, [{ id: "12" }]);
+});

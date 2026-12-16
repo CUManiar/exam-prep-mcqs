@@ -1,3 +1,4 @@
+import { loadPracticePapers } from "../../lib/loadPracticePapers";
 import { useEffect, useMemo, useState } from "react";
 import { fetchUserCustomPapersFromSupabase } from "../../lib/supabase";
 import { getCustomPapers } from "../../lib/storage";
@@ -61,31 +62,25 @@ export function usePracticePapers(
   useEffect(() => {
     if (!user || !missing.length) return;
     let cancelled = false;
-    async function load(id: string) {
-      const full: QuestionPaper[] = [];
-      for (let i = 0; i < missing.length; i += 12) {
-        const batch = await fetchUserCustomPapersFromSupabase(id, {
+    void loadPracticePapers(
+      missing,
+      (paperIds) =>
+        fetchUserCustomPapersFromSupabase(user, {
           includeContent: true,
-          paperIds: missing.slice(i, i + 12),
-        }).catch(() => []);
-        if (cancelled) return;
-        full.push(...batch);
-        setResult({
-          key,
-          papers: [...full],
-          done: Math.min(missing.length, i + 12),
-        });
-      }
-    }
-    void load(user);
+          paperIds,
+        }),
+      (done, papers) => setResult({ key, done, papers }),
+      () => cancelled,
+    );
     return () => {
       cancelled = true;
     };
   }, [user, key, missing]);
   const current = result?.key === key ? result : undefined;
+  const remote = current?.done === missing.length ? current?.papers : undefined;
   const sources = useMemo(() => {
     const byId = new Map(local.map((p) => [p.id, p]));
-    for (const p of current?.papers ?? []) byId.set(p.id, p);
+    for (const p of remote ?? []) byId.set(p.id, p);
     const snapshots = new Map<string, Map<number, ParsedQuestion>>();
     for (const a of attempts) {
       const p = byId.get(a.paperId);
@@ -113,10 +108,19 @@ export function usePracticePapers(
     }
     return [...byId.values()].flatMap((p) => {
       const rows = snapshots.get(p.id) ?? new Map<number, ParsedQuestion>();
-      for (const q of extract(p)) rows.set(q.questionNo, q);
+      for (const q of extract(p)) {
+        const saved = rows.get(q.questionNo);
+        if (saved && saved.text === q.text) {
+          q.topic ||= saved.topic;
+          q.chapter ||= saved.chapter;
+          q.citation ||= saved.citation;
+          q.explanation ||= saved.explanation;
+        }
+        rows.set(q.questionNo, q);
+      }
       return rows.size ? [{ p, questions: [...rows.values()] }] : [];
     });
-  }, [local, current, attempts]);
+  }, [local, remote, attempts]);
   const done = current?.done ?? 0;
   return {
     sources,

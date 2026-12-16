@@ -41,20 +41,16 @@ export function PracticeBuilder({
     isPro,
     csat,
   );
-  const history = useMemo(
-    () =>
-      attempts.filter(
-        (a) =>
-          a.finishedAt &&
-          a.category === "prelims" &&
-          a.examType === "objective" &&
-          isCsatPaper(
-            papers.find((p) => p.id === a.paperId),
-            a,
-          ) === csat,
-      ),
-    [attempts, papers, csat],
-  );
+  const history = useMemo(() => {
+    const map = new Map(papers.map((p) => [p.id, p]));
+    return attempts.filter(
+      (a) =>
+        a.finishedAt &&
+        a.category === "prelims" &&
+        a.examType === "objective" &&
+        isCsatPaper(map.get(a.paperId), a) === csat,
+    );
+  }, [attempts, papers, csat]);
   const pool = useMemo(
     () =>
       sources

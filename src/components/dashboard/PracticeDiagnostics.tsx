@@ -47,7 +47,9 @@ export function PracticeDiagnostics({
   const top = gaps[0];
   const compare =
     guess && elim && Math.min(guess.total, elim.total) >= 5
-      ? pct(elim.correct, elim.total) - pct(guess.correct, guess.total)
+      ? Math.round(
+          100 * (elim.correct / elim.total - guess.correct / guess.total),
+        )
       : null;
   return (
     <StudyPanel
