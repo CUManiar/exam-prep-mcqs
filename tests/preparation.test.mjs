@@ -180,3 +180,14 @@ test("generic paper names cannot become priority topics", () => {
     ["Parliament"],
   );
 });
+import { nextInterval } from "../src/lib/revisionInterval.ts";
+test("card intervals adapt to review history and reset after a lapse", () => {
+  const first = { intervalDays: 1, repetitions: 0, easeFactor: 2.5 };
+  const second = nextInterval(first, "good");
+  assert.equal(second.intervalDays, 3);
+  assert.equal(nextInterval(second, "good").intervalDays, 7);
+  const lapse = nextInterval(second, "again");
+  assert.equal(lapse.intervalDays, 1);
+  assert.equal(lapse.repetitions, 0);
+  assert.ok(lapse.easeFactor < first.easeFactor);
+});
