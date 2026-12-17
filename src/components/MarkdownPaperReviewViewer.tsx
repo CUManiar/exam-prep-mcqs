@@ -312,6 +312,7 @@ export function MarkdownPaperReviewViewer({
       {/* 2. Scrollable Paper Body with Touch Swipe Listener */}
       <div
         ref={scrollContainerRef}
+        data-review-scroll-canvas=""
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className="flex-1 overflow-y-auto overscroll-y-contain p-3.5 sm:p-6 space-y-4 bg-white pb-20 sm:pb-24 touch-pan-y"

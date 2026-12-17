@@ -150,9 +150,9 @@ export function ReviewHeader({
   };
 
   return (
-    <header className="screen-only flex flex-col gap-2 shrink-0 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
+    <header className="screen-only flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2 xl:gap-4 shrink-0 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
       {/* Title & Metadata */}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
+      <div className="grid min-w-0 xl:flex-1 grid-cols-[minmax(0,1fr)_auto_auto] xl:flex xl:items-center items-center gap-2 sm:gap-3">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <button
             onClick={onBack}
@@ -196,7 +196,7 @@ export function ReviewHeader({
             )}
           </div>
         </div>
-        {filterControl}
+        <div className="xl:hidden">{filterControl}</div>
         <button
           type="button"
           className="xl:hidden justify-self-end min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
@@ -212,7 +212,7 @@ export function ReviewHeader({
       </div>
       <div
         id="review-actions"
-        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full max-xl:max-h-[40dvh] max-xl:overflow-auto`}
+        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full xl:w-auto max-xl:max-h-[40dvh] max-xl:overflow-auto`}
         onClick={(event) => {
           if (
             (event.target as Element).closest("button") &&
@@ -221,6 +221,7 @@ export function ReviewHeader({
             setExpanded(false);
         }}
       >
+        <div className="hidden xl:contents">{filterControl}</div>
         {/* Sync / Refresh button */}
         {onRefresh && (
           <button

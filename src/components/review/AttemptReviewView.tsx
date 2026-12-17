@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Attempt,
@@ -140,6 +140,7 @@ export function AttemptReviewView({
     open: boolean;
     seq: number;
   } | null>(null);
+  const reviewSectionRef = useRef<HTMLElement>(null);
 
   // Modals
   const [solutionModalOpen, setSolutionModalOpen] = useState(false);
@@ -648,6 +649,16 @@ export function AttemptReviewView({
       } else if (key === "r" || key === "R") {
         e.preventDefault();
         handleToggleReviewed(activeQuestionNo);
+      } else if (key === "i" || key === "I" || key === "m" || key === "M") {
+        const scroller = reviewSectionRef.current?.querySelector<HTMLElement>(
+          "[data-review-scroll-canvas]",
+        );
+        if (!scroller) return;
+        e.preventDefault();
+        scroller.scrollBy({
+          top: key === "i" || key === "I" ? -160 : 160,
+          behavior: "smooth",
+        });
       } else if (key === "e" || key === "E") {
         const detailsList = Array.from(
           document.querySelectorAll<HTMLDetailsElement>(
@@ -915,7 +926,7 @@ export function AttemptReviewView({
               setMobileEvaluationOpen(false);
               setFiltersVisible((open) => !open);
             }}
-            className={`inline-flex justify-center items-center gap-1.5 min-h-10 sm:min-w-36 rounded-xl border px-2.5 text-sm font-semibold ${filtersVisible || hasActiveFilters ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"}`}
+            className={`inline-flex justify-center items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-2xs shrink-0 max-xl:min-h-10 max-xl:text-sm ${filtersVisible || hasActiveFilters ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"}`}
           >
             <ListFilter size={16} />
             <span className="hidden sm:inline">
@@ -1047,6 +1058,7 @@ export function AttemptReviewView({
       <main className="mx-auto w-full max-w-[1720px] flex-1 min-h-0 px-3 py-3 sm:px-5 lg:py-4">
         <div className="h-full min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_clamp(22rem,29vw,28rem)] lg:gap-4">
           <section
+            ref={reviewSectionRef}
             aria-label="Question review"
             className={`min-w-0 flex-col h-full min-h-0 space-y-2.5 ${mobileEvaluationOpen ? "hidden lg:flex" : "flex"}`}
           >

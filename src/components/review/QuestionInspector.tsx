@@ -391,7 +391,10 @@ export function QuestionInspector({
       </div>
 
       {/* 2. Main Question Statement & Options Area */}
-      <div className="p-4 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div
+        data-review-scroll-canvas=""
+        className="p-4 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+      >
         {/* 3-Tier Topic Hierarchy, PYQ Year & Word Limit Badge */}
         {(parsedQuestion?.subject ||
           question.subject ||
