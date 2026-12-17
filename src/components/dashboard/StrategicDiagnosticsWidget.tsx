@@ -3,8 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Attempt, QuestionPaper } from "../../lib/types";
-import { inferPaperStream } from "../../lib/paperStream";
 import { isOfficialMockAttempt } from "../../lib/defaults";
+import {
+  computeNegativeLeakageMetrics,
+  computeOverconfidenceMetrics,
+  computeStreamProjectionMetrics,
+  normalizeDiagnosticSubject,
+} from "../../lib/diagnosticsMath";
 import {
   AlertTriangle,
   ChevronDown,
@@ -19,29 +24,7 @@ interface StrategicDiagnosticsWidgetProps {
   papers: QuestionPaper[];
 }
 
-function normalizeSubject(subj: string): string {
-  const s = (subj || "").trim().toLowerCase();
-  if (s.includes("polity") || s.includes("constitution")) return "Polity";
-  if (s.includes("economy") || s.includes("economics")) return "Economy";
-  if (s.includes("geography")) return "Geography";
-  if (
-    s.includes("history") ||
-    s.includes("culture") ||
-    s.includes("ancient") ||
-    s.includes("modern")
-  )
-    return "History";
-  if (
-    s.includes("environment") ||
-    s.includes("ecology") ||
-    s.includes("biodiversity")
-  )
-    return "Environment";
-  if (s.includes("science") || s.includes("tech")) return "Science & Tech";
-  if (s.includes("csat") || s.includes("aptitude") || s.includes("reasoning"))
-    return "CSAT";
-  return "General Studies";
-}
+const normalizeSubject = normalizeDiagnosticSubject;
 
 type CardId = "gs" | "csat" | "overconfidence" | "negative" | "rolling";
 
@@ -159,229 +142,26 @@ export function StrategicDiagnosticsWidget({
   }, [attempts, papers]);
 
   // 1. PROJECTED PRELIMS SCORES — SEPARATE GS (92 / 105) & CSAT (66.67 / 75)
-  const computeStreamProjection = (
-    targetStream: "GS" | "CSAT",
-    cutoffBenchmark: number,
-    safetyBenchmark: number,
-  ) => {
-    const mocks = completed.filter((a) => {
-      if (a.mode !== "mock") return false;
-      const stream =
-        a.paperStream ||
-        inferPaperStream({
-          category: a.category,
-          examType: a.examType,
-          label: a.paperLabel,
-          subject: a.paperLabel,
-        }).paperStream;
-      return stream === targetStream;
-    });
-    if (mocks.length === 0) return null;
-
-    // Last 5 mocks with recency weighting (5x, 4x, 3x, 2x, 1x)
-    const recent = mocks.slice(0, 5);
-    let weightedSum = 0;
-    let weightTotal = 0;
-
-    recent.forEach((m, idx) => {
-      const weight = recent.length - idx;
-      const normalizedScore = m.maxScore > 0 ? (m.score / m.maxScore) * 200 : 0;
-      weightedSum += normalizedScore * weight;
-      weightTotal += weight;
-    });
-
-    const projectedScore =
-      Math.round((weightedSum / Math.max(1, weightTotal)) * 10) / 10;
-    const cutoffMargin =
-      Math.round((projectedScore - cutoffBenchmark) * 10) / 10;
-    const safetyMargin =
-      Math.round((projectedScore - safetyBenchmark) * 10) / 10;
-
-    let trendDelta: number | null = null;
-    let recentAvgScore: number | null = null;
-    let priorAvgScore: number | null = null;
-    if (mocks.length >= 2) {
-      const split = mocks.length >= 4 ? 3 : 1;
-      const head = mocks.slice(0, split);
-      const tail = mocks.slice(split, split * 2);
-      const avgNorm = (arr: Attempt[]) =>
-        Math.round(
-          (arr.reduce(
-            (s, m) => s + (m.maxScore > 0 ? (m.score / m.maxScore) * 200 : 0),
-            0,
-          ) /
-            arr.length) *
-            10,
-        ) / 10;
-      recentAvgScore = avgNorm(head);
-      priorAvgScore = avgNorm(tail);
-      trendDelta = Math.round((recentAvgScore - priorAvgScore) * 10) / 10;
-    }
-
-    return {
-      projectedScore,
-      cutoffBenchmark,
-      safetyBenchmark,
-      cutoffMargin,
-      safetyMargin,
-      trendDelta,
-      recentAvgScore,
-      priorAvgScore,
-      isQualifying: projectedScore >= cutoffBenchmark,
-      isSafeBuffer: projectedScore >= safetyBenchmark,
-      mockCount: recent.length,
-      averageMockAccuracy:
-        Math.round(
-          (recent.reduce((sum, m) => sum + (m.accuracyPct || 0), 0) /
-            recent.length) *
-            10,
-        ) / 10,
-    };
-  };
-
   const projectedGS = useMemo(
-    () => computeStreamProjection("GS", 92.0, 105.0),
+    () => computeStreamProjectionMetrics(completed, "GS", 92.0, 105.0),
     [completed],
   );
   const projectedCSAT = useMemo(
-    () => computeStreamProjection("CSAT", 66.67, 75.0),
+    () => computeStreamProjectionMetrics(completed, "CSAT", 66.67, 75.0),
     [completed],
   );
 
   // 2. WRONG ANSWERS TAGGED "SURE" (Overconfidence Trap)
-  const sureMistakesAnalysis = useMemo(() => {
-    let totalSureAttempts = 0;
-    let totalSureMistakes = 0;
-    let totalMistakesOverall = 0;
-    const subjectSureMistakes: Record<string, number> = {};
-
-    completed.forEach((att) => {
-      const matchedPaper = papers.find((p) => p.id === att.paperId);
-      const paperSubject = normalizeSubject(
-        matchedPaper?.subject || att.paperLabel || "",
-      );
-
-      totalMistakesOverall += att.incorrect || 0;
-
-      if (att.answers) {
-        Object.values(att.answers).forEach((ans) => {
-          if (ans.confidence === "sure") {
-            totalSureAttempts++;
-            if (ans.isCorrect === false) {
-              totalSureMistakes++;
-              const subj = normalizeSubject(ans.subject || paperSubject);
-              subjectSureMistakes[subj] = (subjectSureMistakes[subj] || 0) + 1;
-            }
-          }
-        });
-      }
-    });
-
-    const overconfidenceRate =
-      totalMistakesOverall > 0
-        ? Math.round((totalSureMistakes / totalMistakesOverall) * 100)
-        : 0;
-
-    const topBlindspotSubject = Object.entries(subjectSureMistakes).sort(
-      (a, b) => b[1] - a[1],
-    )[0];
-
-    const marksLostToSureMistakes =
-      Math.round(totalSureMistakes * 2.667 * 10) / 10;
-
-    const calcRate = (slice: Attempt[]) => {
-      let sureWrong = 0;
-      let errs = 0;
-      for (const att of slice) {
-        errs += att.incorrect || 0;
-        for (const ans of Object.values(att.answers || {})) {
-          if (ans.confidence === "sure" && ans.isCorrect === false) {
-            sureWrong++;
-          }
-        }
-      }
-      return errs > 0 ? Math.round((sureWrong / errs) * 100) : 0;
-    };
-
-    let rateDelta: number | null = null;
-    let recentRate: number | null = null;
-    let priorRate: number | null = null;
-    if (completed.length >= 4) {
-      recentRate = calcRate(completed.slice(0, 5));
-      priorRate = calcRate(completed.slice(5, 10));
-      rateDelta = recentRate - priorRate;
-    }
-
-    return {
-      totalSureAttempts,
-      totalSureMistakes,
-      overconfidenceRate,
-      rateDelta,
-      recentRate,
-      priorRate,
-      marksLostToSureMistakes,
-      topSubject: topBlindspotSubject ? topBlindspotSubject[0] : null,
-      topSubjectCount: topBlindspotSubject ? topBlindspotSubject[1] : 0,
-    };
-  }, [completed, papers]);
+  const sureMistakesAnalysis = useMemo(
+    () => computeOverconfidenceMetrics(completed, papers),
+    [completed, papers],
+  );
 
   // 3. MARKS LOST TO NEGATIVES (Negative Leakage Audit)
-  const negativeLeakage = useMemo(() => {
-    const mocks = completed.filter((a) => a.mode === "mock");
-    const sourceAttempts = mocks.length > 0 ? mocks : completed;
-
-    const totalNegatives = sourceAttempts.reduce(
-      (sum, a) => sum + (a.incorrect || 0),
-      0,
-    );
-    const penaltyMarks =
-      Math.round(
-        sourceAttempts.reduce(
-          (sum, a) => sum + (a.incorrect || 0) * (a.incorrectMarks || 0.667),
-          0,
-        ) * 10,
-      ) / 10;
-    const avgPenaltyPerMock =
-      Math.round((penaltyMarks / Math.max(1, sourceAttempts.length)) * 10) / 10;
-
-    const avgPen = (arr: Attempt[]) =>
-      Math.round(
-        (arr.reduce(
-          (sum, a) => sum + (a.incorrect || 0) * (a.incorrectMarks || 0.667),
-          0,
-        ) /
-          Math.max(1, arr.length)) *
-          10,
-      ) / 10;
-
-    const recentSlice = sourceAttempts.slice(0, 5);
-    const priorSlice = sourceAttempts.slice(5, 10);
-    const recentAvgPenaltyPerMock = avgPen(recentSlice);
-    const priorAvgPenaltyPerMock =
-      priorSlice.length > 0 ? avgPen(priorSlice) : null;
-    const penaltyDelta =
-      priorAvgPenaltyPerMock !== null
-        ? Math.round((recentAvgPenaltyPerMock - priorAvgPenaltyPerMock) * 10) /
-          10
-        : null;
-
-    const realizedScore = Math.round(
-      sourceAttempts.reduce((sum, a) => sum + a.score, 0),
-    );
-    const cleanPotentialScore = Math.round(realizedScore + penaltyMarks);
-
-    return {
-      totalNegatives,
-      penaltyMarks,
-      avgPenaltyPerMock,
-      recentAvgPenaltyPerMock,
-      priorAvgPenaltyPerMock,
-      penaltyDelta,
-      realizedScore,
-      cleanPotentialScore,
-      mockCount: sourceAttempts.length,
-    };
-  }, [completed]);
+  const negativeLeakage = useMemo(
+    () => computeNegativeLeakageMetrics(completed),
+    [completed],
+  );
 
   // 4. ACCURACY BY SUBJECT (Rolling 4 Weeks / 28 Days)
   const rollingSubjectAccuracy = useMemo(() => {
@@ -511,22 +291,21 @@ export function StrategicDiagnosticsWidget({
       ),
       trend:
         projectedGS &&
-        projectedGS.trendDelta !== null &&
-        projectedGS.priorAvgScore !== null &&
-        projectedGS.recentAvgScore !== null
+        projectedGS.trendDeltaPct !== null &&
+        projectedGS.priorAvgScore !== null
           ? {
               tone:
-                projectedGS.trendDelta > 1
+                projectedGS.trendDeltaPct > 1
                   ? "good"
-                  : projectedGS.trendDelta < -1
+                  : projectedGS.trendDeltaPct < -1
                     ? "bad"
                     : "neutral",
               badgeText:
-                projectedGS.trendDelta > 1
-                  ? `↗ Improving (+${projectedGS.trendDelta})`
-                  : projectedGS.trendDelta < -1
-                    ? `↘ Degrading (${projectedGS.trendDelta})`
-                    : "→ Steady",
+                projectedGS.trendDeltaPct > 1
+                  ? `↗ Improving (+${projectedGS.trendDeltaPct}%)`
+                  : projectedGS.trendDeltaPct < -1
+                    ? `↘ Degrading (${projectedGS.trendDeltaPct}%)`
+                    : "→ Steady (0%)",
               comparisonText: `Prior avg ${projectedGS.priorAvgScore} → Now ${projectedGS.recentAvgScore}`,
             }
           : null,
@@ -559,11 +338,9 @@ export function StrategicDiagnosticsWidget({
       detailTitle: "GS Prelims Predictability",
       detailHeaderRight: `${projectedGS?.mockCount ?? 0} GS mocks`,
       detailDescription:
-        "Recency-weighted GS Paper-I projection (200 marks) evaluated on two factors: Cut-to-Cut (92.0) and Margin of Safety (105.0).",
+        "Recent GS Paper-I mock average (normalized to 200 marks) vs Cut-to-Cut (92.0) and Margin of Safety (105.0).",
       detailRows: [
-        ...(projectedGS?.priorAvgScore !== null &&
-        projectedGS?.recentAvgScore !== null &&
-        projectedGS
+        ...(projectedGS?.priorAvgScore !== null && projectedGS
           ? [
               {
                 label: "Recent vs Prior Avg:",
@@ -616,22 +393,21 @@ export function StrategicDiagnosticsWidget({
       ),
       trend:
         projectedCSAT &&
-        projectedCSAT.trendDelta !== null &&
-        projectedCSAT.priorAvgScore !== null &&
-        projectedCSAT.recentAvgScore !== null
+        projectedCSAT.trendDeltaPct !== null &&
+        projectedCSAT.priorAvgScore !== null
           ? {
               tone:
-                projectedCSAT.trendDelta > 1
+                projectedCSAT.trendDeltaPct > 1
                   ? "good"
-                  : projectedCSAT.trendDelta < -1
+                  : projectedCSAT.trendDeltaPct < -1
                     ? "bad"
                     : "neutral",
               badgeText:
-                projectedCSAT.trendDelta > 1
-                  ? `↗ Improving (+${projectedCSAT.trendDelta})`
-                  : projectedCSAT.trendDelta < -1
-                    ? `↘ Degrading (${projectedCSAT.trendDelta})`
-                    : "→ Steady",
+                projectedCSAT.trendDeltaPct > 1
+                  ? `↗ Improving (+${projectedCSAT.trendDeltaPct}%)`
+                  : projectedCSAT.trendDeltaPct < -1
+                    ? `↘ Degrading (${projectedCSAT.trendDeltaPct}%)`
+                    : "→ Steady (0%)",
               comparisonText: `Prior avg ${projectedCSAT.priorAvgScore} → Now ${projectedCSAT.recentAvgScore}`,
             }
           : null,
@@ -664,11 +440,9 @@ export function StrategicDiagnosticsWidget({
       detailTitle: "CSAT Prelims Predictability",
       detailHeaderRight: `${projectedCSAT?.mockCount ?? 0} CSAT mocks`,
       detailDescription:
-        "Recency-weighted CSAT Paper-II projection (200 marks) evaluated on Cut-to-Cut (66.67) and Margin of Safety (75.0).",
+        "Recent CSAT Paper-II mock average (normalized to 200 marks) vs Cut-to-Cut (66.67) and Margin of Safety (75.0).",
       detailRows: [
-        ...(projectedCSAT?.priorAvgScore !== null &&
-        projectedCSAT?.recentAvgScore !== null &&
-        projectedCSAT
+        ...(projectedCSAT?.priorAvgScore !== null && projectedCSAT
           ? [
               {
                 label: "Recent vs Prior Avg:",
@@ -737,8 +511,8 @@ export function StrategicDiagnosticsWidget({
                   ? `↘ Improving (${sureMistakesAnalysis.rateDelta}%)`
                   : sureMistakesAnalysis.rateDelta > 2
                     ? `↗ Degrading (+${sureMistakesAnalysis.rateDelta}%)`
-                    : "→ Steady",
-              comparisonText: `Prior 5: ${sureMistakesAnalysis.priorRate}% → Recent 5: ${sureMistakesAnalysis.recentRate}%`,
+                    : "→ Steady (0%)",
+              comparisonText: `Prior ${sureMistakesAnalysis.priorRate}% → Now ${sureMistakesAnalysis.recentRate}%`,
             }
           : null,
       subline: (
@@ -801,22 +575,22 @@ export function StrategicDiagnosticsWidget({
         </>
       ),
       trend:
-        negativeLeakage.penaltyDelta !== null &&
+        negativeLeakage.penaltyDeltaPct !== null &&
         negativeLeakage.priorAvgPenaltyPerMock !== null
           ? {
               tone:
-                negativeLeakage.penaltyDelta < -0.3
+                negativeLeakage.penaltyDeltaPct < -2
                   ? "good"
-                  : negativeLeakage.penaltyDelta > 0.3
+                  : negativeLeakage.penaltyDeltaPct > 2
                     ? "bad"
                     : "neutral",
               badgeText:
-                negativeLeakage.penaltyDelta < -0.3
-                  ? `↘ Improving (-${Math.abs(negativeLeakage.penaltyDelta)})`
-                  : negativeLeakage.penaltyDelta > 0.3
-                    ? `↗ Degrading (+${negativeLeakage.penaltyDelta})`
-                    : "→ Steady",
-              comparisonText: `Prior 5: -${negativeLeakage.priorAvgPenaltyPerMock} → Now: -${negativeLeakage.recentAvgPenaltyPerMock}/mock`,
+                negativeLeakage.penaltyDeltaPct < -2
+                  ? `↘ Improving (${negativeLeakage.penaltyDeltaPct}%)`
+                  : negativeLeakage.penaltyDeltaPct > 2
+                    ? `↗ Degrading (+${negativeLeakage.penaltyDeltaPct}%)`
+                    : "→ Steady (0%)",
+              comparisonText: `Prior -${negativeLeakage.priorAvgPenaltyPerMock} → Now -${negativeLeakage.recentAvgPenaltyPerMock}`,
             }
           : null,
       subline: (
@@ -883,7 +657,7 @@ export function StrategicDiagnosticsWidget({
                   ? `↗ Improving (+${rollingSubjectAccuracy.accDelta}%)`
                   : rollingSubjectAccuracy.accDelta < -1
                     ? `↘ Degrading (${rollingSubjectAccuracy.accDelta}%)`
-                    : "→ Steady",
+                    : "→ Steady (0%)",
               comparisonText: `Prior 28d: ${rollingSubjectAccuracy.prevAccuracyPct}% → Now: ${rollingSubjectAccuracy.overallAccuracyPct}%`,
             }
           : null,

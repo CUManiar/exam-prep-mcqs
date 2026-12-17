@@ -583,28 +583,11 @@ export function DashboardView({
                   back={() => setFocus(undefined)}
                 />
               ) : (
-                <PracticeDiagnostics
-                  attempts={objectiveCompleted}
-                  initialCsat={insightCsat}
-                  onPractise={(v) => {
-                    setInsightCsat(v.csat);
-                    setFocus(v);
-                  }}
+                <StrategicDiagnosticsWidget
+                  attempts={officialMocks}
+                  papers={papers}
                 />
               )}
-              <McqAndMockTrendsChart
-                attempts={officialMocks}
-                dailyTarget={
-                  typeof window === "undefined"
-                    ? 50
-                    : Number(localStorage.getItem("exam_prep_daily_target")) ||
-                      50
-                }
-              />
-              <StrategicDiagnosticsWidget
-                attempts={officialMocks}
-                papers={papers}
-              />
 
               <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
                 <div className="lg:col-span-2 min-w-0 w-full">
@@ -622,6 +605,27 @@ export function DashboardView({
                   />
                 </div>
               </section>
+
+              <McqAndMockTrendsChart
+                attempts={officialMocks}
+                dailyTarget={
+                  typeof window === "undefined"
+                    ? 50
+                    : Number(localStorage.getItem("exam_prep_daily_target")) ||
+                      50
+                }
+              />
+
+              {!focus && (
+                <PracticeDiagnostics
+                  attempts={objectiveCompleted}
+                  initialCsat={insightCsat}
+                  onPractise={(v) => {
+                    setInsightCsat(v.csat);
+                    setFocus(v);
+                  }}
+                />
+              )}
             </>
           )}
         </>

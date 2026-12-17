@@ -1,4 +1,4 @@
-import { UPSC_OPTIONAL_SUBJECTS } from "./optionalSubjects";
+import { UPSC_OPTIONAL_SUBJECTS } from "./optionalSubjects.ts";
 
 export type PaperStream =
   | "GS"

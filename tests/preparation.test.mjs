@@ -28,6 +28,12 @@ import {
   isAttemptIncludedInSubjectiveDashboard,
   resolveSubjectivePaperTotalMarks,
 } from "../src/lib/subjective.ts";
+import {
+  computeNegativeLeakageMetrics,
+  computeOverconfidenceMetrics,
+  computeStreamProjectionMetrics,
+} from "../src/lib/diagnosticsMath.ts";
+import { validatePaperImportInput } from "../src/lib/mcpPaperSpec.ts";
 const storage = {};
 Object.defineProperty(globalThis, "localStorage", {
   value: Object.defineProperties(storage, {
@@ -539,4 +545,155 @@ Critically examine Durkheim's social integration thesis. (15 marks)`;
     isAttemptIncludedInSubjectiveDashboard({ examType: "subjective" }, null),
     true,
   );
+});
+
+test("diagnostics cards match headline to Now value and express trends in percentage terms", () => {
+  const mkMock = (idx, score, incorrect, sureWrong, paperStream = "GS") => ({
+    id: `m_${idx}`,
+    paperId: `p_${idx}`,
+    paperLabel: paperStream === "CSAT" ? "CSAT Mock" : "GS Mock",
+    category: "prelims",
+    examType: "objective",
+    paperStream,
+    mode: "mock",
+    startedAt: `2026-12-0${9 - idx}T10:00:00Z`,
+    finishedAt: `2026-12-0${9 - idx}T12:00:00Z`,
+    totalQuestions: 100,
+    totalMarks: 200,
+    correctMarks: 2,
+    incorrectMarks: 0.667,
+    timeMinutes: 120,
+    durationSeconds: 3600,
+    answered: 70,
+    correct: 40,
+    incorrect,
+    unattempted: 30,
+    score,
+    maxScore: 200,
+    percentagePct: Math.round((score / 200) * 1000) / 10,
+    accuracyPct: 60,
+    answers: Object.fromEntries([
+      ...Array.from({ length: sureWrong }, (_, k) => [
+        k + 1,
+        {
+          questionNo: k + 1,
+          selected: "A",
+          isCorrect: false,
+          confidence: "sure",
+        },
+      ]),
+      ...Array.from({ length: Math.max(0, incorrect - sureWrong) }, (_, k) => [
+        sureWrong + k + 1,
+        {
+          questionNo: sureWrong + k + 1,
+          selected: "B",
+          isCorrect: false,
+          confidence: "50-50",
+        },
+      ]),
+    ]),
+  });
+
+  // 5 GS mocks newest-first: recent 3 avg = (90+86+85.6)/3 = 87.2, prior 2 avg = (72+70.2)/2 = 71.1
+  const mocksNewestFirst = [
+    mkMock(1, 90, 6, 1),
+    mkMock(2, 86, 6, 1),
+    mkMock(3, 85.6, 6, 1),
+    mkMock(4, 72, 12, 4),
+    mkMock(5, 70.2, 12, 4),
+  ];
+
+  const gs = computeStreamProjectionMetrics(
+    mocksNewestFirst,
+    "GS",
+    92.0,
+    105.0,
+  );
+  assert.ok(gs);
+  assert.equal(gs.projectedScore, gs.recentAvgScore);
+  assert.equal(gs.projectedScore, 87.2);
+  assert.equal(gs.priorAvgScore, 71.1);
+  assert.equal(gs.cutoffMargin, -4.8);
+  assert.equal(gs.safetyMargin, -17.8);
+  assert.equal(gs.trendDeltaPct, 22.6);
+
+  const over = computeOverconfidenceMetrics(mocksNewestFirst, []);
+  assert.equal(over.overconfidenceRate, over.recentRate);
+  assert.equal(over.recentRate, 17);
+  assert.equal(over.priorRate, 33);
+  assert.equal(over.rateDelta, -16);
+
+  const neg = computeNegativeLeakageMetrics(mocksNewestFirst);
+  assert.equal(neg.avgPenaltyPerMock, neg.recentAvgPenaltyPerMock);
+  assert.equal(neg.recentAvgPenaltyPerMock, 4);
+  assert.equal(neg.priorAvgPenaltyPerMock, 8);
+  assert.equal(neg.penaltyDeltaPct, -50);
+});
+
+test("MCP paper import validator rejects ambiguous or mismatched payloads strictly", () => {
+  const basePaper = {
+    id: "p_subj",
+    year: "2026",
+    category: "mains",
+    examType: "subjective",
+    subject: "Sociology",
+    label: "Unit Test",
+    totalQuestions: 2,
+    totalMarks: 12,
+    correctMarks: 0,
+    incorrectMarks: 0,
+    timeMinutes: 30,
+    qpUrl: "local://interactive_markdown",
+    answerKey: {},
+    markdownContent: "---\nQ1\n---\nQ2",
+    parsedQuestions: [
+      { questionNo: 1, text: "Define anomie", options: {}, maxMarks: 2 },
+      { questionNo: 2, text: "Explain suicide", options: {}, maxMarks: 10 },
+    ],
+  };
+
+  assert.equal(
+    validatePaperImportInput(
+      {
+        examType: "subjective",
+        category: "mains",
+        totalQuestions: 2,
+        totalMarks: 12,
+      },
+      basePaper,
+    ).valid,
+    true,
+  );
+
+  const badUnknown = validatePaperImportInput(
+    { exam_type: "subjective" },
+    basePaper,
+  );
+  assert.equal(badUnknown.valid, false);
+  assert.match(badUnknown.errors[0], /Unrecognized paper field/);
+
+  const badMarksSum = validatePaperImportInput(
+    {
+      examType: "subjective",
+      category: "mains",
+      totalQuestions: 2,
+      totalMarks: 20,
+    },
+    basePaper,
+  );
+  assert.equal(badMarksSum.valid, false);
+  assert.match(badMarksSum.errors[0], /Marks mismatch/);
+
+  const badMcqInSubj = validatePaperImportInput(
+    { examType: "subjective", category: "mains" },
+    {
+      ...basePaper,
+      parsedQuestions: [
+        { questionNo: 1, text: "Q1", options: { A: "1", B: "2" }, maxMarks: 2 },
+        { questionNo: 2, text: "Q2", options: {}, maxMarks: 10 },
+      ],
+    },
+  );
+  assert.equal(badMcqInSubj.valid, false);
+  assert.match(badMcqInSubj.errors[0], /cannot include MCQ options/);
 });

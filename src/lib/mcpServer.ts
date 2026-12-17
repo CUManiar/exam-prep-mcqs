@@ -58,6 +58,7 @@ import {
   toLocalDateKey,
 } from "./studyTracker";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, hasMcpScope } from "./mcpAuth";
+import { PAPER_IMPORT_SPEC, validatePaperImportInput } from "./mcpPaperSpec";
 import {
   getSubjectiveQuestionMaxMarks,
   getSubjectiveScopeLabel,
@@ -168,10 +169,49 @@ export const paperImportSchema = z
         "For subjective papers: whether attempts count toward the Overall Subjective Evaluation Dashboard aggregate metrics (default true; set false for mini/unit tests opted out of overall averages).",
       ),
     questions: z
-      .array(z.record(z.string(), z.any()))
+      .array(
+        z
+          .object({
+            questionNo: z
+              .number()
+              .int()
+              .min(1)
+              .describe("1-based question number"),
+            text: z.string().min(1).describe("Question prompt text"),
+            options: z
+              .record(
+                z.enum(["A", "B", "C", "D", "a", "b", "c", "d"]),
+                z.string(),
+              )
+              .optional()
+              .describe(
+                "For Objective MCQ: { A, B, C, D }. Omit or {} for Cloze/Subjective.",
+              ),
+            maxMarks: z
+              .number()
+              .positive()
+              .optional()
+              .describe(
+                "Subjective paper-setter marks (any value: 1, 2, 5, 10, 15, 20, 2.5).",
+              ),
+            wordLimit: z
+              .number()
+              .int()
+              .positive()
+              .optional()
+              .describe("Word limit (e.g. 15, 20, 50, 150, 250)."),
+            answer: z.string().optional(),
+            explanation: z.string().optional(),
+            subject: z.string().optional(),
+            chapter: z.string().optional(),
+            topic: z.string().optional(),
+            previousYears: z.string().optional(),
+          })
+          .passthrough(),
+      )
       .optional()
       .describe(
-        "Optional pre-parsed questions array (supports per-question maxMarks e.g. 1, 2, 5, 10, 15, 20 and wordLimit).",
+        "Optional pre-parsed questions array. Call get_paper_import_spec for full schema & rules.",
       ),
   })
   .passthrough();
@@ -1171,7 +1211,7 @@ export function createPortalMcpServer(
     { name: "UPSC Prep Hub", version: "1.0.0" },
     {
       instructions:
-        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes (note: calculations, formulas, elimination steps) and existing feedback (evaluationComment). Use attach_question_evaluations to attach question-specific evaluator feedback (e.g., verifying whether calculations were sound or calling out flawed arithmetic/lucky guesses that happened to match the correct option), and use grade_attempt_questions to update marks, tags, or feedback—this automatically recalculates the attempt's score, percentage, and accuracy using the paper's current marks. For overall post-exam strategy notes, use attach_attempt_reflection. For vocabulary and Study Aids, use list_vocab_cards, add_vocab_card, toggle_vocab_mastery, delete_vocab_card, get_vocab_practice_question, evaluate_vocab_sentence, and get_daily_motivation. For Daily Reading Logs & Spaced Revision (1/3/7/30-day tasks), use list_daily_reading_logs, log_daily_reading, update_daily_reading_log, and delete_daily_reading_log. For UPSC Mains answer writing evaluations, cumulative feedback analysis, recurring weaknesses, and score patterns across GS-1 through GS-4 and Optionals, use get_mains_evaluation_insights. Ask for confirmation before calling write tools, especially imports, score changes, or visibility changes.",
+        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. BEFORE calling preview_import_paper or commit_import_paper, ALWAYS call get_paper_import_spec first (unless already fetched in this session) to verify exact allowed fields, enums (examType: 'objective'|'subjective', category: 'prelims'|'mains', subjectiveScope: 'full'|'sectional'|'unit', cutoffType: 'percentage'|'marks'), per-question maxMarks/wordLimit syntax, and validation rules so zero import errors occur. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes and existing feedback (evaluationComment), and for subjective attempts use set_subjective_dashboard_inclusion to include or exclude attempts from the Overall Subjective Dashboard. Use attach_question_evaluations and grade_attempt_questions (which respects per-question maxMarks automatically) to apply feedback/marks. Ask for confirmation before calling write tools.",
       maxToolInputElements: 5000,
     },
   );
@@ -1578,11 +1618,27 @@ export function createPortalMcpServer(
   );
 
   server.registerTool(
+    "get_paper_import_spec",
+    {
+      title: "Get paper import specification & allowed values",
+      description:
+        "Return the strict specification, allowed enums (examType, category, subjectiveScope, cutoffType), header keys, Markdown tag grammar, validation rules, and ready-to-copy JSON examples for importing Objective or Subjective papers without mistakes. Call this BEFORE preview_import_paper or commit_import_paper.",
+      annotations: { readOnlyHint: true },
+      inputSchema: {},
+    },
+    async () => {
+      const authError = scopeError(scope, MCP_READ_SCOPE);
+      if (authError) return authError;
+      return textResult(PAPER_IMPORT_SPEC);
+    },
+  );
+
+  server.registerTool(
     "preview_import_paper",
     {
       title: "Preview paper import",
       description:
-        'Validate a paper before saving it to the student\'s library. Supply `markdownContent` for the question text and `answerKeyText` (or `answerKey`) for the answers. Questions may be MCQs with options (a)-(d) or cloze/free-text questions with no options. In the answer key, MCQs use \'<number>. <letter> """ explanation """\' and cloze questions use \'<number>. <answer> """ explanation """\' or \'<number>. """ reference explanation """\'. Explanations inside """ support rich HTML formatting (e.g. <b>, <i>, <ul>, <ol>, <li>, <table>, <code>, <blockquote>, <p>).',
+        "Strictly validate a paper before saving to the library. Call get_paper_import_spec first for all allowed field names, enums (examType: objective|subjective, category: prelims|mains, subjectiveScope: full|sectional|unit, cutoffType: percentage|marks), per-question maxMarks/wordLimit syntax, and Markdown answer key rules.",
       annotations: { readOnlyHint: true },
       inputSchema: { paper: paperImportSchema },
     },
@@ -1590,42 +1646,17 @@ export function createPortalMcpServer(
       const authError = scopeError(scope, MCP_WRITE_SCOPE);
       if (authError) return authError;
       const imported = createImportedPaper(userId, paper);
-      const warnings: string[] = [];
-      if (!imported.markdownContent && !imported.parsedQuestions?.length) {
-        warnings.push("No markdownContent or questions were supplied.");
-      }
-
-      // Detect string answerKey or character-spread answerKey
-      if (typeof paper?.answerKey === "string") {
-        warnings.push(
-          "Notice: `answerKey` was provided as a raw string instead of a structured object or `answerKeyText`. It was automatically parsed into `answerKeyText` and structured question-answer mappings.",
-        );
-      } else if (
-        paper?.answerKey &&
-        typeof paper.answerKey === "object" &&
-        Object.keys(paper.answerKey).length > 5 &&
-        Object.keys(paper.answerKey).every((k, idx) => k === String(idx))
-      ) {
-        warnings.push(
-          'Warning: `answerKey` was received as a character-indexed object (e.g. {"0": "1", ...}). It has been healed and reconstituted into `answerKeyText` and structured mappings.',
-        );
-      }
-
-      if (
-        !Object.keys(imported.answerKey || {}).length &&
-        !Object.keys(imported.explanations || {}).length
-      ) {
-        warnings.push(
-          "No answer key or explanations were supplied; practice grading may be unavailable.",
-        );
-      }
+      const validation = validatePaperImportInput(paper, imported);
+      const warnings = [...validation.warnings];
       const existing = await getUserPaper(userId, imported.id);
-      if (existing)
+      if (existing) {
         warnings.push(
           "A paper with this generated ID already exists and will be updated.",
         );
+      }
       return textResult({
-        valid: warnings.every((warning) => !warning.startsWith("No markdown")),
+        valid: validation.valid,
+        errors: validation.errors,
         warnings,
         paper: paperSummary(imported),
         payload: imported,
@@ -1638,7 +1669,7 @@ export function createPortalMcpServer(
     {
       title: "Save imported paper",
       description:
-        "Save a validated paper in the student's personal library. Supports markdownContent, answerKeyText, answerKey, and explanations. Ask the student for confirmation first.",
+        "Validate strictly and save a paper into the student's personal library. Rejects unrecognized fields, category/examType mismatches, question count mismatches, subjective papers with MCQ options, or per-question maxMarks sum mismatches. Ask for student confirmation first.",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: { paper: paperImportSchema },
     },
@@ -1646,9 +1677,10 @@ export function createPortalMcpServer(
       const authError = scopeError(scope, MCP_WRITE_SCOPE);
       if (authError) return authError;
       const imported = createImportedPaper(userId, paper);
-      if (!imported.markdownContent && !imported.parsedQuestions?.length) {
+      const validation = validatePaperImportInput(paper, imported);
+      if (!validation.valid) {
         return errorResult(
-          "Add markdownContent or a non-empty questions array before importing.",
+          `Paper validation failed:\n- ${validation.errors.join("\n- ")}`,
         );
       }
       await saveMcpPaper(userId, imported);
@@ -1661,7 +1693,11 @@ export function createPortalMcpServer(
       } catch (qbErr) {
         console.warn("Notice: Question bank background sync:", qbErr);
       }
-      return textResult({ saved: true, paper: paperSummary(imported) });
+      return textResult({
+        saved: true,
+        warnings: validation.warnings,
+        paper: paperSummary(imported),
+      });
     },
   );
 

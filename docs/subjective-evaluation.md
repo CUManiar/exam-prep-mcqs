@@ -40,7 +40,8 @@ Paper setters control marks on a per-question basis (`1`, `2`, `5`, `10`, `15`, 
 
 ## 4. MCP Support
 
-- `preview_import_paper` / `commit_import_paper`: accepts `subjectiveScope` (`"full" | "sectional" | "unit"`), `includeInSubjectiveDashboard` (`boolean`), and per-question `questions[].maxMarks` & `questions[].wordLimit`. Total marks automatically sums `maxMarks` when `totalMarks` is omitted, and mini-test durations scale sensibly instead of forcing 180 minutes.
+- `get_paper_import_spec`: returns canonical allowed fields, enums (`category`, `examType`, `subjectiveScope`, `cutoffType`), Markdown tag grammar, validation rules, and JSON examples. Always inspect before importing.
+- `preview_import_paper` / `commit_import_paper`: strictly rejects unknown keys, `category`/`examType` mismatches, question-count mismatches, subjective MCQ options, and `maxMarks` sum mismatches; accepts `subjectiveScope` (`"full" | "sectional" | "unit"`), `includeInSubjectiveDashboard` (`boolean`), and per-question `questions[].maxMarks` & `questions[].wordLimit`. Total marks automatically sums `maxMarks` when `totalMarks` is omitted, and mini-test durations scale sensibly instead of forcing 180 minutes.
 - `get_attempt_detail`: returns each question's resolved `maxMarks`, `wordLimit`, `subjectiveScope`, `includeInSubjectiveDashboard`, and `submissionRules`.
 - `grade_attempt_questions`: resolves each question's true paper-setter `maxMarks` cleanly before grading or recalculating attempt totals.
 - `record_attempt`: accepts `includeInSubjectiveDashboard` (`boolean`).
