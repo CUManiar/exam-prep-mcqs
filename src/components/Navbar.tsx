@@ -29,7 +29,7 @@ const primary = [
   },
   {
     href: "/papers",
-    label: "Prelims",
+    label: "Papers",
     icon: BookOpen,
   },
   {
