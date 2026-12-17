@@ -59,6 +59,14 @@ import {
 } from "./studyTracker";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, hasMcpScope } from "./mcpAuth";
 import {
+  getSubjectiveQuestionMaxMarks,
+  getSubjectiveScopeLabel,
+  inferSubjectiveTestScope,
+  isAttemptIncludedInSubjectiveDashboard,
+  resolveSubjectivePaperTotalMarks,
+  SUBJECTIVE_SUBMISSION_RULES,
+} from "./subjective";
+import {
   getSyllabusCompletion,
   getEffectiveSyllabusDueDate,
   getSyllabusItemDateStatus,
@@ -147,10 +155,24 @@ export const paperImportSchema = z
       .enum(["percentage", "marks"])
       .optional()
       .describe("Cutoff target type: 'percentage' or 'marks'"),
+    subjectiveScope: z
+      .enum(["full", "sectional", "unit"])
+      .optional()
+      .describe(
+        "For subjective papers: 'full' (FLT Mains), 'sectional' (SLT), or 'unit' (mini / topic clarification unit test).",
+      ),
+    includeInSubjectiveDashboard: z
+      .boolean()
+      .optional()
+      .describe(
+        "For subjective papers: whether attempts count toward the Overall Subjective Evaluation Dashboard aggregate metrics (default true; set false for mini/unit tests opted out of overall averages).",
+      ),
     questions: z
       .array(z.record(z.string(), z.any()))
       .optional()
-      .describe("Optional pre-parsed questions array"),
+      .describe(
+        "Optional pre-parsed questions array (supports per-question maxMarks e.g. 1, 2, 5, 10, 15, 20 and wordLimit).",
+      ),
   })
   .passthrough();
 
@@ -182,6 +204,16 @@ function paperSummary(paper: QuestionPaper) {
     subject: paper.subject,
     category: paper.category,
     examType: paper.examType,
+    ...(paper.examType === "subjective"
+      ? {
+          subjectiveScope: inferSubjectiveTestScope(paper),
+          subjectiveScopeLabel: getSubjectiveScopeLabel(
+            inferSubjectiveTestScope(paper),
+          ),
+          includeInSubjectiveDashboard:
+            paper.includeInSubjectiveDashboard !== false,
+        }
+      : {}),
     totalQuestions: paper.totalQuestions,
     totalMarks: paper.totalMarks,
     timeMinutes: paper.timeMinutes,
@@ -347,6 +379,12 @@ function normalizeQuestions(input: Record<string, any>): ParsedQuestion[] {
       wordLimit:
         question.wordLimit !== undefined && question.wordLimit !== null
           ? Number(question.wordLimit)
+          : undefined,
+      maxMarks:
+        question.maxMarks !== undefined &&
+        question.maxMarks !== null &&
+        Number(question.maxMarks) > 0
+          ? Number(question.maxMarks)
           : undefined,
       previousYears: question.previousYears
         ? String(question.previousYears).trim()
@@ -519,23 +557,54 @@ function createImportedPaper(
   // 1. Explicit input.totalMarks
   // 2. Parsed markdown header totalMarks
   // 3. totalQuestions * correctMarks (if objective)
-  // 4. Default: 250 for subjective
+  // 4. Sum of per-question maxMarks / smart fallback for subjective
   const totalMarks = Number(
     input.totalMarks ||
       header.totalMarks ||
-      (examType === "objective" ? totalQuestions * correctMarks : 250),
+      (examType === "objective"
+        ? totalQuestions * correctMarks
+        : resolveSubjectivePaperTotalMarks(
+            parsedQuestions,
+            undefined,
+            totalQuestions,
+          )),
   );
 
   // Duration in minutes:
   // 1. Explicit input.timeMinutes
   // 2. Parsed markdown header time
-  // 3. Default: 120 for objective, 180 for subjective
+  // 3. Smart default: 120 for objective; for subjective scale proportionally for mini/unit tests (<250 marks -> min 15m) else 180
   const headerTimeMins = parseDurationToMinutes(header.time);
+  const subjectiveDefaultTime =
+    totalMarks > 0 && totalMarks < 200
+      ? Math.max(15, Math.min(180, Math.round((totalMarks / 250) * 180)))
+      : 180;
   const timeMinutes = Number(
     input.timeMinutes ||
       headerTimeMins ||
-      (examType === "objective" ? 120 : 180),
+      (examType === "objective" ? 120 : subjectiveDefaultTime),
   );
+
+  const subjectiveScope =
+    examType === "subjective"
+      ? input.subjectiveScope === "unit" ||
+        input.subjectiveScope === "sectional" ||
+        input.subjectiveScope === "full"
+        ? input.subjectiveScope
+        : header.subjectiveScope ||
+          inferSubjectiveTestScope({
+            title,
+            subject: paperSubject,
+            totalQuestions,
+            totalMarks,
+            examType,
+          })
+      : undefined;
+
+  const includeInSubjectiveDashboard =
+    typeof input.includeInSubjectiveDashboard === "boolean"
+      ? input.includeInSubjectiveDashboard
+      : header.includeInSubjectiveDashboard;
 
   const instructions =
     Array.isArray(input.instructions) && input.instructions.length > 0
@@ -581,6 +650,10 @@ function createImportedPaper(
     markdownContent: markdownText || undefined,
     parsedQuestions: parsedQuestions.length > 0 ? parsedQuestions : undefined,
     instructions,
+    ...(subjectiveScope ? { subjectiveScope } : {}),
+    ...(includeInSubjectiveDashboard !== undefined
+      ? { includeInSubjectiveDashboard }
+      : {}),
     cutoffEnabled: Boolean(
       input.cutoffEnabled ||
       header.cutoffEnabled ||
@@ -603,12 +676,29 @@ function createImportedPaper(
 
 function summarizeProgress(papers: QuestionPaper[], attempts: Attempt[]) {
   const sortedAttempts = sortAttemptsLatestFirst(attempts);
+  const paperMap = new Map(papers.map((paper) => [paper.id, paper]));
   const totalScore = attempts.reduce(
     (sum, attempt) => sum + Number(attempt.score || 0),
     0,
   );
   const totalMaxScore = attempts.reduce(
     (sum, attempt) => sum + Number(attempt.maxScore || 0),
+    0,
+  );
+  const subjectiveAttempts = attempts.filter(
+    (a) =>
+      a.examType === "subjective" ||
+      paperMap.get(a.paperId)?.examType === "subjective",
+  );
+  const subjectiveIncluded = subjectiveAttempts.filter((a) =>
+    isAttemptIncludedInSubjectiveDashboard(a, paperMap.get(a.paperId)),
+  );
+  const subjIncludedScore = subjectiveIncluded.reduce(
+    (sum, a) => sum + Number(a.score || 0),
+    0,
+  );
+  const subjIncludedMax = subjectiveIncluded.reduce(
+    (sum, a) => sum + Number(a.maxScore || 0),
     0,
   );
   const byPaper = papers.map((paper) => {
@@ -644,6 +734,19 @@ function summarizeProgress(papers: QuestionPaper[], attempts: Attempt[]) {
     overallPercentage: totalMaxScore
       ? Number(((totalScore / totalMaxScore) * 100).toFixed(1))
       : null,
+    subjectiveOverallDashboard: {
+      totalAttempts: subjectiveAttempts.length,
+      includedInOverallCount: subjectiveIncluded.length,
+      excludedFromOverallCount:
+        subjectiveAttempts.length - subjectiveIncluded.length,
+      overallScore: subjIncludedMax
+        ? Number(subjIncludedScore.toFixed(2))
+        : null,
+      overallMaxScore: subjIncludedMax || null,
+      overallPercentage: subjIncludedMax
+        ? Number(((subjIncludedScore / subjIncludedMax) * 100).toFixed(1))
+        : null,
+    },
     recentAttempts: sortedAttempts.slice(0, 10).map((attempt) => ({
       id: attempt.id,
       paperId: attempt.paperId,
@@ -659,6 +762,8 @@ function summarizeProgress(papers: QuestionPaper[], attempts: Attempt[]) {
 }
 
 function attemptSummary(attempt: Attempt, paper?: QuestionPaper | null) {
+  const isSubj =
+    attempt.examType === "subjective" || paper?.examType === "subjective";
   return {
     id: attempt.id,
     paperId: attempt.paperId,
@@ -667,6 +772,15 @@ function attemptSummary(attempt: Attempt, paper?: QuestionPaper | null) {
     paperYear: paper?.year || null,
     category: attempt.category,
     examType: attempt.examType,
+    ...(isSubj
+      ? {
+          subjectiveScope: inferSubjectiveTestScope(paper),
+          includeInSubjectiveDashboard: isAttemptIncludedInSubjectiveDashboard(
+            attempt,
+            paper,
+          ),
+        }
+      : {}),
     mode: attempt.mode,
     score: Number(attempt.score || 0),
     maxScore: Number(attempt.maxScore || 0),
@@ -749,6 +863,17 @@ function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
       chapter: ans?.chapter || pq?.chapter || null,
       topic: ans?.topic || pq?.topic || null,
       wordLimit: pq?.wordLimit ?? null,
+      maxMarks:
+        attempt.examType === "subjective" || paper?.examType === "subjective"
+          ? getSubjectiveQuestionMaxMarks(
+              qNo,
+              paper,
+              attempt.totalQuestions > 0
+                ? (paper?.totalMarks || attempt.totalMarks || 0) /
+                    attempt.totalQuestions
+                : undefined,
+            )
+          : (paper?.correctMarks ?? attempt.correctMarks ?? null),
     };
   });
 
@@ -765,6 +890,9 @@ function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
     durationSeconds: attempt.durationSeconds,
     generalNotes: attempt.generalNotes ?? null,
     userSubmissionPdfUrl: attempt.userSubmissionPdfUrl ?? null,
+    ...(attempt.examType === "subjective" || paper?.examType === "subjective"
+      ? { submissionRules: [...SUBJECTIVE_SUBMISSION_RULES] }
+      : {}),
     questions,
   };
 }
@@ -774,6 +902,7 @@ function isClozeQuestion(
   paper?: QuestionPaper | null,
   ans?: QuestionAnswer,
 ): boolean {
+  if (paper?.examType === "subjective") return false;
   const question = paper?.parsedQuestions?.find((pq) => pq.questionNo === qNo);
   if (question && Object.keys(question.options || {}).length === 0) return true;
   if (
@@ -828,9 +957,9 @@ function getFullMarks(
     paper?.correctMarks !== undefined && Number(paper.correctMarks) > 0
       ? Number(paper.correctMarks)
       : correctMarksPerQ;
-  return isClozeQuestion(qNo, paper, ans)
+  return isClozeQuestion(qNo, paper, ans) || paper?.examType !== "subjective"
     ? effectiveCorrect
-    : subjectiveMarksPerQ;
+    : getSubjectiveQuestionMaxMarks(qNo, paper, subjectiveMarksPerQ);
 }
 
 function getAssessmentMarks(
@@ -1618,6 +1747,12 @@ export function createPortalMcpServer(
         incorrect: z.number().int().min(0).optional(),
         answered: z.number().int().min(0).optional(),
         mode: z.enum(["practice", "mock"]).optional(),
+        includeInSubjectiveDashboard: z
+          .boolean()
+          .optional()
+          .describe(
+            "For subjective papers: whether this attempt counts toward the Overall Subjective Evaluation Dashboard aggregate stats (defaults to paper setting or true).",
+          ),
         notes: z.string().optional(),
       },
     },
@@ -1629,6 +1764,7 @@ export function createPortalMcpServer(
       incorrect,
       answered,
       mode,
+      includeInSubjectiveDashboard,
       notes,
     }) => {
       const authError = scopeError(scope, MCP_WRITE_SCOPE);
@@ -1673,6 +1809,14 @@ export function createPortalMcpServer(
           : 0,
         answers: {},
         generalNotes: notes,
+        ...(paper.examType === "subjective"
+          ? {
+              includeInSubjectiveDashboard:
+                typeof includeInSubjectiveDashboard === "boolean"
+                  ? includeInSubjectiveDashboard
+                  : paper.includeInSubjectiveDashboard !== false,
+            }
+          : {}),
       };
       await saveMcpAttempt(userId, attempt);
       return textResult({
@@ -1877,7 +2021,9 @@ export function createPortalMcpServer(
         };
 
         const isCloze = isClozeQuestion(qNo, paper, currentAnswer);
-        const fullMarks = isCloze ? correctMarksPerQ : subjectiveMarksPerQ;
+        const fullMarks = isCloze
+          ? correctMarksPerQ
+          : getSubjectiveQuestionMaxMarks(qNo, paper, subjectiveMarksPerQ);
 
         const assessment: SubjectiveAssessment =
           grade.assessment ||
@@ -1943,6 +2089,75 @@ export function createPortalMcpServer(
         partial: updatedAttempt.partial,
         incorrect: updatedAttempt.incorrect,
         gradedQuestionsCount: grades.length,
+      });
+    },
+  );
+
+  server.registerTool(
+    "set_subjective_dashboard_inclusion",
+    {
+      title: "Toggle Overall Subjective Dashboard inclusion",
+      description:
+        "Include or exclude a subjective test attempt's marks from the Overall Subjective Evaluation Dashboard aggregate KPIs and trajectory charts (without deleting the attempt from History/Review). Useful for mini topic-clarification or unit tests.",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        attemptId: z
+          .string()
+          .optional()
+          .describe(
+            "Specific subjective attempt ID. Defaults to latest subjective attempt.",
+          ),
+        paperId: z
+          .string()
+          .optional()
+          .describe("Paper ID to match the latest attempt of that paper."),
+        includeInSubjectiveDashboard: z
+          .boolean()
+          .describe(
+            "True to count marks in the Overall Subjective Evaluation Dashboard; false to exclude them while keeping the attempt reviewable.",
+          ),
+      },
+    },
+    async ({ attemptId, paperId, includeInSubjectiveDashboard }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const [papers, rawAttempts] = await Promise.all([
+        getUserPapers(userId),
+        getUserAttempts(userId),
+      ]);
+      const attempts = sortAttemptsLatestFirst(rawAttempts);
+      const targetAttempt = attemptId
+        ? attempts.find((a) => a.id === attemptId)
+        : paperId
+          ? attempts.find((a) => a.paperId === paperId)
+          : attempts.find((a) => a.examType === "subjective");
+
+      if (!targetAttempt) {
+        return errorResult("No matching subjective attempt found.");
+      }
+      const paper = papers.find((p) => p.id === targetAttempt.paperId);
+      if (
+        targetAttempt.examType !== "subjective" &&
+        paper?.examType !== "subjective"
+      ) {
+        return errorResult(
+          "Overall Subjective Dashboard inclusion only applies to subjective attempts.",
+        );
+      }
+
+      const updatedAttempt: Attempt = {
+        ...targetAttempt,
+        includeInSubjectiveDashboard,
+      };
+      await saveMcpAttempt(userId, updatedAttempt);
+
+      return textResult({
+        saved: true,
+        attemptId: updatedAttempt.id,
+        paperId: updatedAttempt.paperId,
+        paperLabel: updatedAttempt.paperLabel,
+        includeInSubjectiveDashboard,
       });
     },
   );

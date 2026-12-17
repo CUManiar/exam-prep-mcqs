@@ -1,6 +1,7 @@
 "use client";
 
 import { isClozeAttempt } from "../lib/attemptAnalytics";
+import { isAttemptIncludedInSubjectiveDashboard } from "../lib/subjective";
 import {
   AlertTriangle,
   Award,
@@ -280,8 +281,18 @@ export function HistoryView({
     [objectiveAttemptsAll, paperMap],
   );
   const scoredAttempts = useMemo(
-    () => mockAttempts.filter((a) => !clozeIds.has(a.id)),
-    [mockAttempts, clozeIds],
+    () =>
+      mockAttempts.filter((a) => {
+        if (clozeIds.has(a.id)) return false;
+        if (
+          paperTypeFilter === "subjective" &&
+          !isAttemptIncludedInSubjectiveDashboard(a, paperMap.get(a.paperId))
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [mockAttempts, clozeIds, paperTypeFilter, paperMap],
   );
   // Calculate quick metrics if mock attempts exist
   const totalMocks = scoredAttempts.length;
@@ -523,8 +534,9 @@ export function HistoryView({
 
           {mockAttempts.length > scoredAttempts.length && !search && (
             <p className="text-xs text-slate-600">
-              Cloze tests remain available for review and are excluded from
-              overall statistics.
+              {paperTypeFilter === "subjective"
+                ? "Subjective tests opted out of the overall dashboard remain available for review and are excluded from aggregate statistics."
+                : "Cloze tests remain available for review and are excluded from overall statistics."}
             </p>
           )}
           {totalMocks > 0 && !search && (

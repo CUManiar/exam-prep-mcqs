@@ -498,7 +498,8 @@ export function QuestionPalette({
             expandedQuestion.chapter ||
             parsedQ?.topic ||
             expandedQuestion.topic ||
-            parsedQ?.wordLimit) && (
+            parsedQ?.wordLimit ||
+            parsedQ?.maxMarks) && (
             <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
               {(parsedQ?.subject || expandedQuestion.subject) && (
                 <span className="inline-flex items-center rounded bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 font-semibold text-indigo-700">
@@ -521,11 +522,20 @@ export function QuestionPalette({
                   </span>
                 </>
               )}
-              {parsedQ?.wordLimit && (
-                <span className="ml-auto inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-800">
-                  <FileText className="h-2.5 w-2.5 text-amber-600" />
-                  {parsedQ.wordLimit} words
-                </span>
+              {(parsedQ?.maxMarks || parsedQ?.wordLimit) && (
+                <div className="ml-auto flex items-center gap-1">
+                  {parsedQ?.maxMarks && (
+                    <span className="inline-flex items-center gap-1 rounded bg-violet-50 border border-violet-200 px-1.5 py-0.5 font-mono font-semibold text-violet-800">
+                      {parsedQ.maxMarks}M
+                    </span>
+                  )}
+                  {parsedQ?.wordLimit && (
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-800">
+                      <FileText className="h-2.5 w-2.5 text-amber-600" />
+                      {parsedQ.wordLimit} words
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           )}

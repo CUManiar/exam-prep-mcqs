@@ -15,6 +15,19 @@ import {
   forgetAttempt,
 } from "../src/lib/attemptRecovery.ts";
 import { recordUsage } from "../src/lib/aiUsage.ts";
+import {
+  extractQuestionMaxMarks,
+  extractWordLimit,
+  parseMarkdownHeader,
+  parseQuestionnaireMarkdown,
+} from "../src/lib/markdownPaperParser.ts";
+import {
+  getMarksScaleRubricNote,
+  getSubjectiveQuestionMaxMarks,
+  inferSubjectiveTestScope,
+  isAttemptIncludedInSubjectiveDashboard,
+  resolveSubjectivePaperTotalMarks,
+} from "../src/lib/subjective.ts";
 const storage = {};
 Object.defineProperty(globalThis, "localStorage", {
   value: Object.defineProperties(storage, {
@@ -428,5 +441,102 @@ test("CA collector preserves valid partial batches, deduplicates, and supports u
   assert.deepEqual(
     quizPeriod("Specific Date", "2026-01-15", new Date("2026-01-20T00:00:00Z")),
     ["2026-01-15", "2026-01-15"],
+  );
+});
+
+test("subjective variable marks parsing, mini-test scope, and dashboard inclusion flag", () => {
+  const md = `EXAM: Sociology Topic Paper – Durkheim Suicide
+SUBJECT: Sociology
+TEST SCOPE: unit
+OVERALL DASHBOARD: Exclude
+TIME: 45 Minutes
+---
+[Subject: Sociology | Topic: Suicide | Marks: 1 | Words: 15]
+Define anomie in one sentence.
+---
+Write Durkheim's definition of suicide. (2 marks, 20 words)
+---
+[Marks: 5]
+Distinguish between egoistic and altruistic suicide in brief. (75 words)
+---
+Critically examine Durkheim's social integration thesis. (15 marks)`;
+
+  const header = parseMarkdownHeader(md);
+  assert.equal(header.subjectiveScope, "unit");
+  assert.equal(header.includeInSubjectiveDashboard, false);
+
+  const questions = parseQuestionnaireMarkdown(md);
+  assert.equal(questions.length, 4);
+  assert.equal(questions[0].maxMarks, 1);
+  assert.equal(questions[0].wordLimit, 15);
+  assert.equal(questions[1].maxMarks, 2);
+  assert.equal(questions[1].wordLimit, 20);
+  assert.equal(questions[2].maxMarks, 5);
+  assert.equal(questions[2].wordLimit, 75);
+  assert.equal(questions[3].maxMarks, 15);
+  assert.equal(questions[3].wordLimit, 250);
+
+  assert.equal(extractQuestionMaxMarks("Explain briefly [2.5 marks]"), 2.5);
+  assert.equal(extractWordLimit("Answer in 10 words."), 10);
+
+  const totalMarks = resolveSubjectivePaperTotalMarks(questions);
+  assert.equal(totalMarks, 23);
+
+  const unitPaper = {
+    id: "unit_1",
+    year: "2026",
+    category: "mains",
+    examType: "subjective",
+    subject: "Sociology",
+    label: "Sociology Topic Paper – Durkheim Suicide",
+    totalQuestions: 4,
+    totalMarks,
+    correctMarks: 0,
+    incorrectMarks: 0,
+    timeMinutes: 45,
+    qpUrl: "local://interactive_markdown",
+    answerKey: {},
+    parsedQuestions: questions,
+    subjectiveScope: header.subjectiveScope,
+    includeInSubjectiveDashboard: header.includeInSubjectiveDashboard,
+  };
+
+  assert.equal(inferSubjectiveTestScope(unitPaper), "unit");
+  assert.equal(getSubjectiveQuestionMaxMarks(1, unitPaper), 1);
+  assert.equal(getSubjectiveQuestionMaxMarks(2, unitPaper), 2);
+  assert.equal(getSubjectiveQuestionMaxMarks(3, unitPaper), 5);
+  assert.equal(getSubjectiveQuestionMaxMarks(4, unitPaper), 15);
+
+  const partialMarkedPaper = {
+    ...unitPaper,
+    totalQuestions: 4,
+    totalMarks: 20,
+    parsedQuestions: [
+      { questionNo: 1, text: "Q1", options: {}, maxMarks: 2 },
+      { questionNo: 2, text: "Q2", options: {}, maxMarks: 2 },
+      { questionNo: 3, text: "Q3", options: {} },
+      { questionNo: 4, text: "Q4", options: {} },
+    ],
+  };
+  assert.equal(getSubjectiveQuestionMaxMarks(3, partialMarkedPaper), 8);
+
+  assert.match(getMarksScaleRubricNote(1, 15), /single exact term|1–2 mark/i);
+  assert.equal(
+    isAttemptIncludedInSubjectiveDashboard(
+      { examType: "subjective" },
+      unitPaper,
+    ),
+    false,
+  );
+  assert.equal(
+    isAttemptIncludedInSubjectiveDashboard(
+      { examType: "subjective", includeInSubjectiveDashboard: true },
+      unitPaper,
+    ),
+    true,
+  );
+  assert.equal(
+    isAttemptIncludedInSubjectiveDashboard({ examType: "subjective" }, null),
+    true,
   );
 });

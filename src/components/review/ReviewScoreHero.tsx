@@ -34,6 +34,8 @@ interface ReviewScoreHeroProps {
   topTakeaways: TakeawayItem[];
   onSelectFilter: (tab: FilterTabType, filterState?: ReviewFilterState) => void;
   formatReviewNumber: (val: number) => string;
+  includedInOverallDashboard?: boolean;
+  onToggleSubjectiveDashboard?: (included: boolean) => void;
 }
 
 export function ReviewScoreHero({
@@ -49,6 +51,8 @@ export function ReviewScoreHero({
   topTakeaways,
   onSelectFilter,
   formatReviewNumber,
+  includedInOverallDashboard = true,
+  onToggleSubjectiveDashboard,
 }: ReviewScoreHeroProps) {
   const [scoreCollapsed, setScoreCollapsed] = useState(false);
   const [analyticsExpanded, setAnalyticsExpanded] = useState(false);
@@ -242,6 +246,23 @@ export function ReviewScoreHero({
                   {cutoffVerdict.message}
                 </p>
               </div>
+            )}
+
+            {/* Subjective Overall Dashboard Inclusion Toggle */}
+            {isSubjective && onToggleSubjectiveDashboard && (
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px] cursor-pointer hover:border-indigo-200 transition-colors">
+                <span className="font-semibold text-slate-700">
+                  Count marks in Overall Subjective Dashboard
+                </span>
+                <input
+                  type="checkbox"
+                  checked={includedInOverallDashboard}
+                  onChange={(e) =>
+                    onToggleSubjectiveDashboard(e.target.checked)
+                  }
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                />
+              </label>
             )}
 
             {/* Analytics Accordion Toggle */}

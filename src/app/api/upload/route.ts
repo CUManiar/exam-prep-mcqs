@@ -3,6 +3,7 @@ import { uploadFile, readJsonStore, writeJsonStore } from "@/lib/cloudStorage";
 import { parseAnswerKeyDetailed } from "@/lib/defaults";
 import { parseMarkdownHeader } from "@/lib/markdownPaperParser";
 import { inferPaperStream } from "@/lib/paperStream";
+import { resolveSubjectivePaperTotalMarks } from "@/lib/subjective";
 import {
   normalizePaperToQuestions,
   saveQuestionsToBank,
@@ -44,12 +45,6 @@ export async function POST(req: NextRequest) {
       parseInt(formData.get("timeMinutes") as string) ||
       (examType === "objective" ? 120 : 180);
     const totalMarksInput = parseFloat(formData.get("totalMarks") as string);
-    const totalMarks =
-      !isNaN(totalMarksInput) && totalMarksInput > 0
-        ? totalMarksInput
-        : examType === "objective"
-          ? totalQuestions * correctMarks
-          : 250;
     const answerKeyTextInput = (formData.get("answerKeyText") as string) || "";
     const cutoffEnabled = formData.get("cutoffEnabled") === "true";
     const cutoffType =
@@ -178,9 +173,35 @@ export async function POST(req: NextRequest) {
         console.warn("Failed parsing parsedQuestions in upload API:", e);
       }
     }
-    const markdownInstructions = markdownContent
-      ? parseMarkdownHeader(markdownContent).instructions
-      : [];
+    const mdHeader = markdownContent
+      ? parseMarkdownHeader(markdownContent)
+      : {};
+    const markdownInstructions = mdHeader.instructions || [];
+    const totalMarks =
+      !isNaN(totalMarksInput) && totalMarksInput > 0
+        ? totalMarksInput
+        : examType === "objective"
+          ? totalQuestions * correctMarks
+          : resolveSubjectivePaperTotalMarks(
+              Array.isArray(parsedQuestions) ? parsedQuestions : undefined,
+              mdHeader.totalMarks,
+              totalQuestions,
+            );
+    const subjectiveScopeRaw = formData.get("subjectiveScope") as string | null;
+    const subjectiveScope =
+      subjectiveScopeRaw === "unit" ||
+      subjectiveScopeRaw === "sectional" ||
+      subjectiveScopeRaw === "full"
+        ? subjectiveScopeRaw
+        : mdHeader.subjectiveScope;
+    const includeDashRaw = formData.get("includeInSubjectiveDashboard") as
+      string | null;
+    const includeInSubjectiveDashboard =
+      includeDashRaw === "false"
+        ? false
+        : includeDashRaw === "true"
+          ? true
+          : mdHeader.includeInSubjectiveDashboard;
 
     if (qpFile) {
       const qpBuffer = Buffer.from(await qpFile.arrayBuffer());
@@ -262,6 +283,10 @@ export async function POST(req: NextRequest) {
       parsedQuestions: parsedQuestions || undefined,
       instructions:
         markdownInstructions.length > 0 ? markdownInstructions : undefined,
+      ...(subjectiveScope ? { subjectiveScope } : {}),
+      ...(includeInSubjectiveDashboard !== undefined
+        ? { includeInSubjectiveDashboard }
+        : {}),
       cutoffEnabled,
       cutoffType,
       cutoffValue,

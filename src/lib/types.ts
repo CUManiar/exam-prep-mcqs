@@ -26,6 +26,7 @@ export interface ParsedQuestion {
   paperStream?: PaperStream;
   optionalName?: string;
   wordLimit?: number;
+  maxMarks?: number;
   previousYears?: string; // e.g. "2017, 2021" for multi-year repetition
 }
 
@@ -44,6 +45,8 @@ export interface QuestionPaper {
   subject: string; // 'GS I', 'GS II CSAT', 'Essay', 'GS I (Mains)', etc.
   paperStream?: PaperStream;
   optionalName?: string;
+  subjectiveScope?: "full" | "sectional" | "unit";
+  includeInSubjectiveDashboard?: boolean;
   label: string;
   title?: string;
   totalQuestions: number; // 100 for GS1, 80 for GS2, 20 for Mains
@@ -144,6 +147,7 @@ export interface Attempt {
   generalNotes?: string;
   userSubmissionPdfUrl?: string; // For subjective Mains handwritten answers
   idleTimeSeconds?: number; // Reading instructions, cover page & non-question buffer time
+  includeInSubjectiveDashboard?: boolean;
 }
 
 export type ActivePage =

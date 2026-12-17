@@ -24,6 +24,11 @@ import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
 import { isRetestPaper } from "../lib/retestUtils";
 import {
+  getSubjectiveScopeLabel,
+  inferSubjectiveTestScope,
+  SubjectiveTestScope,
+} from "../lib/subjective";
+import {
   BookOpen,
   Search,
   ExternalLink,
@@ -383,6 +388,10 @@ export function PapersView({
   const [editCutoffType, setEditCutoffType] =
     useState<CutoffType>("percentage");
   const [editCutoffValue, setEditCutoffValue] = useState<number | "">("");
+  const [editSubjectiveScope, setEditSubjectiveScope] =
+    useState<SubjectiveTestScope>("full");
+  const [editIncludeInSubjDash, setEditIncludeInSubjDash] =
+    useState<boolean>(true);
   const [viewingSummaryPaper, setViewingSummaryPaper] =
     useState<QuestionPaper | null>(null);
 
@@ -420,6 +429,8 @@ export function PapersView({
         ? p.cutoffValue
         : "",
     );
+    setEditSubjectiveScope(inferSubjectiveTestScope(p));
+    setEditIncludeInSubjDash(p.includeInSubjectiveDashboard !== false);
   };
 
   const handleSaveEdit = async () => {
@@ -440,6 +451,12 @@ export function PapersView({
           editCutoffEnabled && editCutoffValue !== ""
             ? Number(editCutoffValue)
             : undefined,
+        ...(editingPaper.examType === "subjective"
+          ? {
+              subjectiveScope: editSubjectiveScope,
+              includeInSubjectiveDashboard: editIncludeInSubjDash,
+            }
+          : {}),
       };
       await onUpdatePaper(updated);
       setEditingPaper(null);
@@ -1788,9 +1805,21 @@ export function PapersView({
                           )}
                       </>
                     ) : (
-                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-violet-50/70 text-violet-700 border border-violet-200/60 shrink-0">
-                        <span>Subjective</span>
-                      </div>
+                      <>
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-violet-50/70 text-violet-700 border border-violet-200/60 shrink-0">
+                          <span>
+                            Subjective ·{" "}
+                            {getSubjectiveScopeLabel(
+                              inferSubjectiveTestScope(paper),
+                            )}
+                          </span>
+                        </div>
+                        {paper.includeInSubjectiveDashboard === false && (
+                          <div className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                            Excluded from overall stats
+                          </div>
+                        )}
+                      </>
                     )}
 
                     {paper.cutoffEnabled &&
@@ -2281,6 +2310,48 @@ export function PapersView({
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-slate-800 text-xs focus:outline-none focus:border-indigo-500 focus:bg-white"
                       />
                     </div>
+                  </div>
+                )}
+
+                {editingPaper.examType === "subjective" && (
+                  <div className="rounded-xl border border-violet-200/80 bg-violet-50/40 p-3 space-y-2.5">
+                    <div>
+                      <label className="block text-slate-700 mb-1 font-bold">
+                        Subjective Test Type
+                      </label>
+                      <select
+                        value={editSubjectiveScope}
+                        onChange={(e) =>
+                          setEditSubjectiveScope(
+                            e.target.value as SubjectiveTestScope,
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="full">Full-Length Mains (FLT)</option>
+                        <option value="sectional">Sectional Test (SLT)</option>
+                        <option value="unit">
+                          Mini / Topic Unit Test (Clarification)
+                        </option>
+                      </select>
+                    </div>
+                    <label className="flex items-start gap-2 font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editIncludeInSubjDash}
+                        onChange={(e) =>
+                          setEditIncludeInSubjDash(e.target.checked)
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>
+                        Count attempts in Overall Subjective Dashboard
+                        <span className="block font-normal text-[11px] text-slate-500 mt-0.5">
+                          Uncheck for mini or topic-clarification tests you want
+                          excluded from overall Mains averages.
+                        </span>
+                      </span>
+                    </label>
                   </div>
                 )}
 

@@ -404,7 +404,8 @@ export function QuestionInspector({
           question.topic ||
           parsedQuestion?.previousYears ||
           question.previousYears ||
-          parsedQuestion?.wordLimit) && (
+          parsedQuestion?.wordLimit ||
+          parsedQuestion?.maxMarks) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 pb-1 border-b border-slate-100">
             {(parsedQuestion?.previousYears || question.previousYears) && (
               <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-bold text-amber-800 shadow-2xs">
@@ -433,11 +434,21 @@ export function QuestionInspector({
                 </span>
               </>
             )}
-            {parsedQuestion?.wordLimit && (
-              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                <FileText className="h-3 w-3 text-amber-600" />
-                {parsedQuestion.wordLimit} words
-              </span>
+            {(parsedQuestion?.maxMarks || parsedQuestion?.wordLimit) && (
+              <div className="ml-auto flex items-center gap-1.5">
+                {parsedQuestion?.maxMarks && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 font-mono font-semibold text-violet-800">
+                    {parsedQuestion.maxMarks}{" "}
+                    {parsedQuestion.maxMarks === 1 ? "mark" : "marks"}
+                  </span>
+                )}
+                {parsedQuestion?.wordLimit && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                    <FileText className="h-3 w-3 text-amber-600" />
+                    {parsedQuestion.wordLimit} words
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}

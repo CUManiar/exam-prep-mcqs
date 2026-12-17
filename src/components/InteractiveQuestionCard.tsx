@@ -4,6 +4,7 @@ import { signedMarks } from "../lib/markDisplay";
 
 import { formatDateTime } from "../lib/defaults";
 import { prelimsSyllabus } from "../lib/caQuiz";
+import { getSubjectiveQuestionMaxMarks } from "../lib/subjective";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
@@ -316,6 +317,11 @@ export function InteractiveQuestionCard({
       : null;
   const explanation =
     qData.explanation || paper.explanations?.[currentQuestion];
+  const questionMaxMarks =
+    paper.examType === "subjective"
+      ? qData.maxMarks ||
+        getSubjectiveQuestionMaxMarks(currentQuestion || 1, paper)
+      : qData.maxMarks;
 
   // In Practice mode, show explanation automatically once answered or manually requested
   const shouldShowExplanation =
@@ -427,8 +433,12 @@ export function InteractiveQuestionCard({
           </div>
         </div>
 
-        {/* 3-Tier Hierarchy & Word Limit */}
-        {(qData.subject || qData.chapter || qData.topic || qData.wordLimit) && (
+        {/* 3-Tier Hierarchy & Marks / Word Limit */}
+        {(qData.subject ||
+          qData.chapter ||
+          qData.topic ||
+          qData.wordLimit ||
+          questionMaxMarks) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             {qData.subject && (
               <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
@@ -451,11 +461,21 @@ export function InteractiveQuestionCard({
                 </span>
               </>
             )}
-            {qData.wordLimit && (
-              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                <FileText className="h-3 w-3 text-amber-600" />
-                {qData.wordLimit} words
-              </span>
+            {(questionMaxMarks || qData.wordLimit) && (
+              <div className="ml-auto flex items-center gap-1.5">
+                {questionMaxMarks && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 font-mono font-semibold text-violet-800">
+                    {questionMaxMarks}{" "}
+                    {questionMaxMarks === 1 ? "mark" : "marks"}
+                  </span>
+                )}
+                {qData.wordLimit && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                    <FileText className="h-3 w-3 text-amber-600" />
+                    {qData.wordLimit} words
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -496,7 +516,7 @@ export function InteractiveQuestionCard({
           />
         </div>
 
-        {onSetConfidence && (
+        {onSetConfidence && hasOptions && paper.examType !== "subjective" && (
           <ConfidencePicker
             value={currentAnswer?.confidence}
             onSelect={(level) => onSetConfidence(currentQuestion, level)}

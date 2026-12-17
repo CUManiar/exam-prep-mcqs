@@ -38,6 +38,13 @@ import {
   parseQuestionnaireMarkdown,
   parseMarkdownHeader,
 } from "../lib/markdownPaperParser";
+import {
+  getSubjectiveQuestionMaxMarks,
+  getSubjectiveScopeLabel,
+  inferSubjectiveTestScope,
+  isAttemptIncludedInSubjectiveDashboard,
+  SUBJECTIVE_SUBMISSION_RULES,
+} from "../lib/subjective";
 import { saveUserDraftToSupabase } from "../lib/supabase";
 import { useApp } from "../context/AppContext";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
@@ -270,6 +277,10 @@ export function ExamSessionView({
   // Subjective (Mains) handwritten scan & upload state
   const [showSubjectiveIntroModal, setShowSubjectiveIntroModal] =
     useState<boolean>(() => paper.examType === "subjective");
+  const [includeInSubjectiveDashboard, setIncludeInSubjectiveDashboard] =
+    useState<boolean>(() =>
+      isAttemptIncludedInSubjectiveDashboard(undefined, paper),
+    );
   const [isScanUploadPhase, setIsScanUploadPhase] = useState<boolean>(false);
   const [userSubmissionFile, setUserSubmissionFile] = useState<File | null>(
     null,
@@ -1497,6 +1508,14 @@ export function ExamSessionView({
           paper.explanations?.[i] ||
           qMeta?.explanation;
 
+        const qMaxMarks = isSubjective
+          ? getSubjectiveQuestionMaxMarks(
+              i,
+              effectivePaper,
+              subjectiveMarksPerQuestion,
+            )
+          : subjectiveMarksPerQuestion;
+
         if (isCloze) {
           // Cloze questions are subjective free-text responses.
           // They are not auto-evaluated with heuristics; they remain Pending Evaluation (isCorrect: null)
@@ -1506,8 +1525,7 @@ export function ExamSessionView({
               correctCount++;
               isCorrect = true;
               if (isSubjective) {
-                subjectiveMarks =
-                  a.subjectiveMarks ?? subjectiveMarksPerQuestion;
+                subjectiveMarks = a.subjectiveMarks ?? qMaxMarks;
                 subjectiveScore += subjectiveMarks;
                 subjectiveAssessmentPoints += 1;
               }
@@ -1516,8 +1534,7 @@ export function ExamSessionView({
               partialCount++;
               isCorrect = null;
               if (isSubjective) {
-                subjectiveMarks =
-                  a.subjectiveMarks ?? subjectiveMarksPerQuestion * 0.5;
+                subjectiveMarks = a.subjectiveMarks ?? qMaxMarks * 0.5;
                 subjectiveScore += subjectiveMarks;
                 subjectiveAssessmentPoints += 0.5;
               }
@@ -1533,8 +1550,7 @@ export function ExamSessionView({
         } else if (isSubjective) {
           if (a.subjectiveMarks !== undefined) {
             subjectiveScore += a.subjectiveMarks;
-            const maxQ =
-              subjectiveMarksPerQuestion > 0 ? subjectiveMarksPerQuestion : 10;
+            const maxQ = qMaxMarks > 0 ? qMaxMarks : 10;
             subjectiveAssessmentPoints += Math.min(
               1,
               Math.max(0, a.subjectiveMarks / maxQ),
@@ -1552,7 +1568,7 @@ export function ExamSessionView({
             const fraction = getSubjectiveAssessmentFraction(
               a.subjectiveAssessment,
             );
-            subjectiveScore += subjectiveMarksPerQuestion * fraction;
+            subjectiveScore += qMaxMarks * fraction;
             subjectiveAssessmentPoints += fraction;
             if (a.subjectiveAssessment === "strong") {
               correctCount++;
@@ -1715,6 +1731,7 @@ export function ExamSessionView({
         answers: finalAnswers,
         generalNotes: aiResult?.overallFeedback || undefined,
         userSubmissionPdfUrl: submissionPdfBlobUrl || fullBookletUrl,
+        ...(isSubjective ? { includeInSubjectiveDashboard } : {}),
       };
 
       await Promise.resolve(onFinish(attempt));
@@ -3863,15 +3880,25 @@ export function ExamSessionView({
             </div>
 
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs text-slate-700 space-y-2 leading-relaxed">
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                <span className="inline-flex items-center rounded-md bg-white border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                  {getSubjectiveScopeLabel(
+                    inferSubjectiveTestScope(effectivePaper),
+                  )}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {paper.totalQuestions} Qs · {paper.totalMarks} Marks
+                </span>
+              </div>
               <p>
-                Write your answers on your physical answer sheets as you
-                normally would. Use the confidence tags and flags here to track
-                each question.
+                Write your answers on physical or digital paper and mark written
+                or flagged questions here to keep track of time.
               </p>
               <p className="font-semibold text-indigo-950">
-                When you finish, click <span className="underline">Submit</span>{" "}
-                to upload a single PDF or photos of your full answer booklet for
-                AI evaluation.
+                Label every answer clearly (Q1, Q2...) matching the paper&apos;s
+                numbering. When finished, click{" "}
+                <span className="underline">Submit &amp; Evaluate with AI</span>{" "}
+                to upload one PDF or photos of your pages.
               </p>
             </div>
 
@@ -3957,12 +3984,56 @@ export function ExamSessionView({
                     ⏱ Writing time:{" "}
                     <strong>{formatTimeSeconds(elapsedSeconds)}</strong>
                   </span>
-                  <span>
-                    Paper:{" "}
-                    <strong>{getPaperDisplayTitle(effectivePaper)}</strong> (
-                    {paper.totalQuestions} Qs · {paper.totalMarks} Marks)
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 text-[11px] font-bold text-violet-800">
+                      {getSubjectiveScopeLabel(
+                        inferSubjectiveTestScope(effectivePaper),
+                      )}
+                    </span>
+                    <span>
+                      Paper:{" "}
+                      <strong>{getPaperDisplayTitle(effectivePaper)}</strong> (
+                      {paper.totalQuestions} Qs · {paper.totalMarks} Marks)
+                    </span>
                   </span>
                 </div>
+
+                {/* Submission & AI Evaluation Rules */}
+                <div className="rounded-xl border border-amber-200/90 bg-amber-50/60 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      Submission Rules (Follow to avoid mis-evaluation)
+                    </span>
+                  </div>
+                  <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-900/90 leading-relaxed">
+                    {SUBJECTIVE_SUBMISSION_RULES.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Dashboard Inclusion Flag */}
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs cursor-pointer hover:border-indigo-200 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeInSubjectiveDashboard}
+                    onChange={(e) =>
+                      setIncludeInSubjectiveDashboard(e.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 block">
+                      Count marks in Overall Subjective Evaluation Dashboard
+                    </span>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
+                      Uncheck for topic drills or mini unit tests you still want
+                      saved &amp; reviewed in History without affecting overall
+                      Mains averages (toggle anytime later in Review).
+                    </span>
+                  </div>
+                </label>
 
                 {/* Single Upload Dropzone (PDF or Multiple Images) */}
                 <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/50 p-7 text-center cursor-pointer hover:border-violet-500 hover:bg-violet-50/20 transition-all">
@@ -4234,11 +4305,34 @@ export function ExamSessionView({
                               paperTitle: getPaperDisplayTitle(effectivePaper),
                               totalQuestions: effectivePaper.totalQuestions,
                               totalMarks: effectivePaper.totalMarks,
+                              subjectiveScope:
+                                inferSubjectiveTestScope(effectivePaper),
                               qpUrl: effectivePaper.qpUrl,
                               parsedQuestions:
                                 effectivePaper.parsedQuestions?.map((q) => ({
                                   questionNo: q.questionNo,
                                   text: q.text,
+                                  maxMarks:
+                                    q.maxMarks ??
+                                    getSubjectiveQuestionMaxMarks(
+                                      q.questionNo,
+                                      effectivePaper,
+                                    ),
+                                  ...(q.wordLimit
+                                    ? { wordLimit: q.wordLimit }
+                                    : {}),
+                                  ...((sessionExplanations[q.questionNo] ||
+                                    effectivePaper.explanations?.[
+                                      q.questionNo
+                                    ] ||
+                                    q.explanation) && {
+                                    referenceAnswer:
+                                      sessionExplanations[q.questionNo] ||
+                                      effectivePaper.explanations?.[
+                                        q.questionNo
+                                      ] ||
+                                      q.explanation,
+                                  }),
                                 })),
                               markdownContent: effectivePaper.markdownContent,
                               attachments,

@@ -1,4 +1,4 @@
-import { ParsedQuestion } from "./types";
+import type { ParsedQuestion } from "./types";
 
 /**
  * Parsed header from the optional exam info block.
@@ -16,6 +16,8 @@ export interface ParsedMarkdownHeader {
   cutoffEnabled?: boolean;
   cutoffType?: "percentage" | "marks";
   cutoffValue?: number;
+  subjectiveScope?: "full" | "sectional" | "unit";
+  includeInSubjectiveDashboard?: boolean;
 }
 
 const OPTION_REGEX =
@@ -221,11 +223,11 @@ export function parseTopicHierarchy(rawTopic: string): {
 export function extractWordLimit(prompt: string): number | undefined {
   if (!prompt) return undefined;
   const explicitWordMatch =
-    prompt.match(/\b(\d{2,4})\s*words?\b/i) ||
-    prompt.match(/\bword\s*limit\s*[:=]?\s*(\d{2,4})\b/i);
+    prompt.match(/\b(\d{1,4})\s*words?\b/i) ||
+    prompt.match(/\bword\s*limit\s*[:=]?\s*(\d{1,4})\b/i);
   if (explicitWordMatch) {
     const limit = parseInt(explicitWordMatch[1], 10);
-    if (limit >= 20 && limit <= 5000) return limit;
+    if (limit >= 1 && limit <= 5000) return limit;
   }
 
   const marksMatch = prompt.match(/\b(10|15|20)\s*marks?\b/i);
@@ -234,6 +236,39 @@ export function extractWordLimit(prompt: string): number | undefined {
     if (marks === 10) return 150;
     if (marks === 15 || marks === 20) return 250;
   }
+
+  return undefined;
+}
+
+/**
+ * Extracts per-question maximum marks declared by a paper setter in tags,
+ * parenthetical markers, or trailing marks annotations (e.g. "[2 marks]", "(1m)",
+ * "Marks: 5", "(10 Marks, 150 Words)", "— 2.5 marks").
+ */
+export function extractQuestionMaxMarks(prompt: string): number | undefined {
+  if (!prompt) return undefined;
+
+  const parseNum = (raw?: string): number | undefined => {
+    if (!raw) return undefined;
+    const val = parseFloat(raw);
+    if (!Number.isFinite(val) || val <= 0 || val > 250) return undefined;
+    return Math.round(val * 100) / 100;
+  };
+
+  const explicitKv = prompt.match(
+    /\b(?:max(?:imum)?\s*marks?|marks?)\s*[:=]\s*(\d+(?:\.\d+)?)\b/i,
+  );
+  if (explicitKv) return parseNum(explicitKv[1]);
+
+  const bracketed = prompt.match(
+    /[\[(]\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)\b[^\]\)]*[\])]/i,
+  );
+  if (bracketed) return parseNum(bracketed[1]);
+
+  const trailingMarks = prompt.match(
+    /(?:^|[—\-|:]|\s)(\d+(?:\.\d+)?)\s*marks?\.?\s*$/im,
+  );
+  if (trailingMarks) return parseNum(trailingMarks[1]);
 
   return undefined;
 }
@@ -337,11 +372,38 @@ function parseHeaderKeyValue(
       }
       break;
     }
+    case "TEST_SCOPE":
+    case "SUBJECTIVE_SCOPE":
+    case "TEST_TYPE":
+    case "PAPER_SCOPE": {
+      const lower = value.toLowerCase();
+      if (/\b(unit|mini|topic|drill|clarification)\b/.test(lower)) {
+        result.subjectiveScope = "unit";
+      } else if (/\b(sectional|slt|half)\b/.test(lower)) {
+        result.subjectiveScope = "sectional";
+      } else if (/\b(full|flt)\b/.test(lower)) {
+        result.subjectiveScope = "full";
+      }
+      break;
+    }
+    case "OVERALL_DASHBOARD":
+    case "INCLUDE_IN_DASHBOARD":
+    case "INCLUDE_IN_SUBJECTIVE_DASHBOARD":
+    case "SUBJECTIVE_DASHBOARD":
+    case "COUNT_IN_OVERALL": {
+      const lower = value.toLowerCase();
+      if (/\b(false|no|exclude|excluded|off|0)\b/.test(lower)) {
+        result.includeInSubjectiveDashboard = false;
+      } else if (/\b(true|yes|include|included|on|1)\b/.test(lower)) {
+        result.includeInSubjectiveDashboard = true;
+      }
+      break;
+    }
   }
 }
 
 const INLINE_METADATA_KEYS =
-  "total questions|total marks|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks";
+  "total questions|total marks|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks|test scope|subjective scope|test type|paper scope|overall dashboard|include in dashboard|include in subjective dashboard|subjective dashboard|count in overall";
 
 function parseHeaderLine(line: string, result: ParsedMarkdownHeader): boolean {
   let matchedMetadata = false;
@@ -491,6 +553,8 @@ function parseQuestionBlock(
   let questionChapter: string | undefined;
   let questionTopic: string | undefined;
   let questionPreviousYears: string | undefined;
+  let questionMaxMarks: number | undefined;
+  let questionWordLimit: number | undefined;
 
   for (const line of lines) {
     const normalizedLine = stripMarkdownFormatting(line).trim();
@@ -566,21 +630,38 @@ function parseQuestionBlock(
         continue;
       }
 
+      const inlineMarksMatch = line.match(
+        /^\s*(?:\*\*|__)?(?:Max(?:imum)?\s*Marks?|Marks?)(?:\*\*|__)?\s*:\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*$/i,
+      );
+      if (inlineMarksMatch) {
+        const val = parseFloat(inlineMarksMatch[1]);
+        if (Number.isFinite(val) && val > 0) questionMaxMarks = val;
+        continue;
+      }
+
+      const inlineWordsMatch = line.match(
+        /^\s*(?:\*\*|__)?(?:Word\s*Limit|Words?)(?:\*\*|__)?\s*:\s*(\d{1,4})\s*(?:words?)?\s*$/i,
+      );
+      if (inlineWordsMatch) {
+        const val = parseInt(inlineWordsMatch[1], 10);
+        if (val >= 1 && val <= 5000) questionWordLimit = val;
+        continue;
+      }
+
       let lineText = line;
       // Multi-part bracket tags:
-      // [Subject: History | Chapter: Modern India | Topic: 1857 Revolt | Year: 2017, 2021]
-      // or [Subject: History, Chapter: Modern India, Topic: 1857 Revolt, PYQ: 2017, 2021]
+      // [Subject: History | Chapter: Modern India | Topic: 1857 Revolt | Marks: 10 | Words: 150 | Year: 2017, 2021]
       const fullTagMatch = lineText.match(
-        /\[\s*([^\]]*(?:Subject|Chapter|Topic|Year|PYQ|Previously|Repeated)\s*:[^\]]*)\]/i,
+        /\[\s*([^\]]*(?:Subject|Chapter|Topic|Year|PYQ|Previously|Repeated|Marks?|Max\s*Marks?|Words?|Word\s*Limit)\s*:[^\]]*)\]/i,
       );
       if (fullTagMatch) {
         const inside = fullTagMatch[1];
         const parts = inside.split(
-          /\s*\|\s*|\s*;\s*|,\s*(?=(?:Subject|Chapter|Topic|Previous|Years?|PYQ|Repeated)\s*:)/i,
+          /\s*\|\s*|\s*;\s*|,\s*(?=(?:Subject|Chapter|Topic|Previous|Years?|PYQ|Repeated|Marks?|Max\s*Marks?|Words?|Word\s*Limit)\s*:)/i,
         );
         for (const part of parts) {
           const kv = part.match(
-            /^\s*(Subject|Chapter|Topic|Previous\s*Years?|Previously\s*Asked|Years?|PYQ|Repeated)\s*:\s*(.+)$/i,
+            /^\s*(Subject|Chapter|Topic|Previous\s*Years?|Previously\s*Asked|Years?|PYQ|Repeated|Max(?:imum)?\s*Marks?|Marks?|Word\s*Limit|Words?)\s*:\s*(.+)$/i,
           );
           if (kv) {
             const k = kv[1].toLowerCase().replace(/\s+/g, "");
@@ -588,6 +669,27 @@ function parseQuestionBlock(
             if (k === "subject" && !questionSubject) questionSubject = v;
             if (k === "chapter" && !questionChapter) questionChapter = v;
             if (k === "topic" && !questionTopic) questionTopic = v;
+            if (
+              (k === "marks" ||
+                k === "mark" ||
+                k === "maxmarks" ||
+                k === "maximummarks") &&
+              !questionMaxMarks
+            ) {
+              const numMatch = v.match(/(\d+(?:\.\d+)?)/);
+              const val = numMatch ? parseFloat(numMatch[1]) : NaN;
+              if (Number.isFinite(val) && val > 0) questionMaxMarks = val;
+            }
+            if (
+              (k === "words" || k === "word" || k === "wordlimit") &&
+              !questionWordLimit
+            ) {
+              const numMatch = v.match(/(\d{1,4})/);
+              const val = numMatch ? parseInt(numMatch[1], 10) : NaN;
+              if (Number.isFinite(val) && val >= 1 && val <= 5000) {
+                questionWordLimit = val;
+              }
+            }
             if (
               (k === "year" ||
                 k === "years" ||
@@ -683,7 +785,8 @@ function parseQuestionBlock(
     if (hierarchy.topic) questionTopic = hierarchy.topic;
   }
 
-  const wordLimit = extractWordLimit(fullPrompt);
+  const wordLimit = questionWordLimit ?? extractWordLimit(fullPrompt);
+  const maxMarks = questionMaxMarks ?? extractQuestionMaxMarks(fullPrompt);
 
   return {
     questionNo,
@@ -695,6 +798,7 @@ function parseQuestionBlock(
     ...(questionChapter ? { chapter: questionChapter } : {}),
     ...(questionTopic ? { topic: questionTopic } : {}),
     ...(wordLimit ? { wordLimit } : {}),
+    ...(maxMarks ? { maxMarks } : {}),
     ...(questionPreviousYears ? { previousYears: questionPreviousYears } : {}),
   };
 }

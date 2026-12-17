@@ -86,6 +86,12 @@ const faqItems = [
       "Yes. The get_attempt_detail tool surfaces question prompts, word limits (e.g. 150 words for 10 marks), options, candidate responses, and your uploaded full-booklet PDF URL (userSubmissionPdfUrl). The assistant can evaluate your answers and call grade_attempt_questions to post adjusted marks, qualitative tags (strong, partial, needs-work), and evaluator feedback notes (saved to evaluationComment without overwriting your own scratchpad note). Re-grading automatically uses the paper's current marks, recalculates your total score, percentage, and accuracy in real time, and surfaces a Regraded badge in the review UI.",
   },
   {
+    question:
+      "How do variable marks, mini subjective tests, and the Overall Subjective Dashboard toggle work?",
+    answer:
+      "Paper setters can assign arbitrary per-question marks (1, 2, 5, 10, 15, 20, etc.) via Markdown tags like [Marks: 2 | Words: 20] or via import_paper questions[].maxMarks, and tag mini/topic clarification tests with subjectiveScope: 'unit'. AI evaluation and grade_attempt_questions calibrate grading depth strictly to each question's maxMarks (awarding full marks for concise accurate 1–2 mark answers). Use includeInSubjectiveDashboard (in Submit modal, Review scorecard, Papers Edit, or MCP's set_subjective_dashboard_inclusion) to decide whether a subjective attempt's marks count toward the Overall Subjective Evaluation Dashboard.",
+  },
+  {
     question: "How can I see tests I haven't attempted yet?",
     answer:
       "Your assistant can call list_papers with status: 'unattempted' to find all fresh, unattempted papers in your library in one single call.",

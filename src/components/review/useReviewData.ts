@@ -18,6 +18,7 @@ import {
   ParsedMarkdownHeader,
 } from "../../lib/markdownPaperParser";
 import { getCustomPapers, getEphemeralPracticePaper } from "../../lib/storage";
+import { getSubjectiveQuestionMaxMarks } from "../../lib/subjective";
 import {
   CutoffVerdict,
   TakeawayItem,
@@ -235,6 +236,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   // Helper functions (stable per render, depend on markdownQuestions / attempt)
   const isClozeQuestion = (qNo: number): boolean => {
+    if (isSubjectiveAttempt) return false;
     const question = markdownQuestions.find((pq) => pq.questionNo === qNo);
     if (question && Object.keys(question.options || {}).length === 0)
       return true;
@@ -266,7 +268,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
   const getFullMarks = (qNo: number) =>
     isClozeQuestion(qNo) || !isSubjectiveAttempt
       ? correctMarksPerQ
-      : subjectiveMarksPerQ;
+      : getSubjectiveQuestionMaxMarks(qNo, matchedPaper, subjectiveMarksPerQ);
 
   const getAssessmentMarks = (
     qNo: number,

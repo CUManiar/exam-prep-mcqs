@@ -173,6 +173,29 @@ export function MarkdownFormatGuideModal({
                     .
                   </li>
                   <li>
+                    <strong>
+                      Subjective Per-Question Marks &amp; Mini Tests:
+                    </strong>{" "}
+                    Specify paper-setter marks per question using{" "}
+                    <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px]">
+                      [Marks: 2 | Words: 20]
+                    </code>{" "}
+                    or{" "}
+                    <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px]">
+                      (5 marks)
+                    </code>{" "}
+                    (supports 1, 2, 5, 10, 15, 20+ marks). For topic/unit
+                    drills, optionally add{" "}
+                    <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px]">
+                      TEST SCOPE: unit
+                    </code>{" "}
+                    and{" "}
+                    <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px]">
+                      OVERALL DASHBOARD: Exclude
+                    </code>{" "}
+                    in the header.
+                  </li>
+                  <li>
                     <strong>Previously Asked Years (PYQ):</strong> Annotate
                     questions asked previously in past exams using
                     comma-separated years for multi-year repetition:{" "}

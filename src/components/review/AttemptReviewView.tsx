@@ -32,6 +32,7 @@ import {
   isFilterActive,
 } from "./reviewTypes";
 import { SUBJECTIVE_ASSESSMENT_META } from "../../lib/defaults";
+import { isAttemptIncludedInSubjectiveDashboard } from "../../lib/subjective";
 import { ChevronDown, ListFilter, RotateCcw } from "lucide-react";
 
 interface AttemptReviewViewProps {
@@ -1244,6 +1245,16 @@ export function AttemptReviewView({
                 topTakeaways={topTakeaways}
                 onSelectFilter={handleApplyTakeawayFilter}
                 formatReviewNumber={formatReviewNumber}
+                includedInOverallDashboard={isAttemptIncludedInSubjectiveDashboard(
+                  attempt,
+                  matchedPaper,
+                )}
+                onToggleSubjectiveDashboard={(included) =>
+                  onUpdate({
+                    ...attempt,
+                    includeInSubjectiveDashboard: included,
+                  })
+                }
               />
             </div>
 

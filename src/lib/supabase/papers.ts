@@ -1,5 +1,7 @@
 import { QuestionPaper } from "../types";
 import { inferPaperStream } from "../paperStream";
+import { parseMarkdownHeader } from "../markdownPaperParser";
+import { resolveSubjectivePaperTotalMarks } from "../subjective";
 import { getSupabaseClient, getUserProfile } from "./client";
 
 export async function hideUserPaperInSupabase(
@@ -82,11 +84,15 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
       paperLabel = row.label || row.title || `${row.year} – ${row.subject}`;
     }
   }
+  const markdownStr = row.markdown_content || row.markdownContent || undefined;
+  const mdHeader = markdownStr ? parseMarkdownHeader(markdownStr) : undefined;
+  const parsedQs = row.parsed_questions || row.parsedQuestions || undefined;
+  const examTypeVal = (row.exam_type || "objective") as any;
   return {
     id: row.id,
     year: String(row.year),
     category: (row.stage || "prelims") as any,
-    examType: (row.exam_type || "objective") as any,
+    examType: examTypeVal,
     subject: row.subject || "",
     paperStream:
       row.paper_stream ||
@@ -97,6 +103,12 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
         title: paperLabel,
       }).paperStream,
     optionalName: row.optional_name || undefined,
+    ...(mdHeader?.subjectiveScope
+      ? { subjectiveScope: mdHeader.subjectiveScope }
+      : {}),
+    ...(mdHeader?.includeInSubjectiveDashboard !== undefined
+      ? { includeInSubjectiveDashboard: mdHeader.includeInSubjectiveDashboard }
+      : {}),
     label: paperLabel,
     title: paperLabel,
     totalQuestions: Number(row.total_questions) || 100,
@@ -106,8 +118,14 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
       !isNaN(Number(row.total_marks)) &&
       Number(row.total_marks) > 0
         ? Number(row.total_marks)
-        : (Number(row.total_questions) || 0) *
-            (Number(row.correct_marks) || 1) || 100,
+        : examTypeVal === "subjective"
+          ? resolveSubjectivePaperTotalMarks(
+              parsedQs,
+              mdHeader?.totalMarks,
+              Number(row.total_questions) || 0,
+            )
+          : (Number(row.total_questions) || 0) *
+              (Number(row.correct_marks) || 1) || 100,
     correctMarks:
       row.correct_marks !== undefined &&
       row.correct_marks !== null &&

@@ -2,6 +2,7 @@
 
 import { formatDateTime } from "@/lib/defaults";
 import { isClozeAttempt } from "../lib/attemptAnalytics";
+import { isAttemptIncludedInSubjectiveDashboard } from "../lib/subjective";
 import { useMemo, useState } from "react";
 import { ActiveSessionDraft, Attempt, QuestionPaper } from "../lib/types";
 import {
@@ -190,9 +191,17 @@ export function DashboardView({
     );
   }, [officialMocks]);
 
+  const subjectiveDashboardEligible = useMemo(
+    () =>
+      subjectiveCompleted.filter((a) =>
+        isAttemptIncludedInSubjectiveDashboard(a, paperMap.get(a.paperId)),
+      ),
+    [subjectiveCompleted, paperMap],
+  );
+
   const subjectiveSummary = useMemo(() => {
-    const total = subjectiveCompleted.length;
-    const evaluated = subjectiveCompleted.filter(
+    const total = subjectiveDashboardEligible.length;
+    const evaluated = subjectiveDashboardEligible.filter(
       (a) => a.score > 0 || Boolean(a.generalNotes),
     );
     const avgPct =
@@ -207,7 +216,7 @@ export function DashboardView({
       evaluated.length > 0
         ? Math.max(...evaluated.map((a) => getAttemptPercentage(a)))
         : null;
-    const writtenCount = subjectiveCompleted.reduce(
+    const writtenCount = subjectiveDashboardEligible.reduce(
       (sum, a) => sum + (a.answered || 0),
       0,
     );
@@ -219,7 +228,7 @@ export function DashboardView({
       bestPct,
       writtenCount,
     };
-  }, [subjectiveCompleted]);
+  }, [subjectiveDashboardEligible]);
 
   const streakData = useMemo(
     () => calculatePracticeStreak(completed),
@@ -619,7 +628,7 @@ export function DashboardView({
       ) : (
         <>
           <SubjectiveAnalyticsSection
-            attempts={subjectiveCompleted}
+            attempts={subjectiveDashboardEligible}
             onViewAttempt={onViewAttempt}
             onNavigatePapers={onNavigatePapers}
           />
@@ -705,6 +714,14 @@ export function DashboardView({
                             >
                               {attempt.paperLabel}
                             </span>
+                            {!isAttemptIncludedInSubjectiveDashboard(
+                              attempt,
+                              matchedPaper,
+                            ) && (
+                              <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                                Excluded from overall stats
+                              </span>
+                            )}
                             {cutoffStatus?.hasCutoff && (
                               <span
                                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
