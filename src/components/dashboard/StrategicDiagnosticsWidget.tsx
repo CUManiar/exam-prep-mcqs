@@ -8,6 +8,7 @@ import {
   computeNegativeLeakageMetrics,
   computeOverconfidenceMetrics,
   computeStreamProjectionMetrics,
+  computeWeightedPrediction,
   normalizeDiagnosticSubject,
 } from "../../lib/diagnosticsMath";
 import {
@@ -221,6 +222,18 @@ export function StrategicDiagnosticsWidget({
     const overallAccuracyPct =
       totalQs > 0 ? Math.round((totalCorrect / totalQs) * 100) : 0;
 
+    const latestForPred = activeAttempts.slice(0, 3).map((a) => {
+      if (typeof a.accuracyPct === "number" && Number.isFinite(a.accuracyPct)) {
+        return a.accuracyPct;
+      }
+      const qCount = a.answered || 0;
+      return qCount > 0 ? Math.round(((a.correct || 0) / qCount) * 100) : 0;
+    });
+    const predictedAccuracyPct =
+      latestForPred.length > 0
+        ? Math.round(computeWeightedPrediction(latestForPred))
+        : overallAccuracyPct;
+
     // Compare against prior 28-day window (days 29–56)
     const eightWeeksAgo = new Date();
     eightWeeksAgo.setDate(eightWeeksAgo.getDate() - 56);
@@ -253,6 +266,7 @@ export function StrategicDiagnosticsWidget({
       .sort((a, b) => b.accuracyPct - a.accuracyPct);
 
     return {
+      predictedAccuracyPct,
       overallAccuracyPct,
       prevAccuracyPct,
       accDelta,
@@ -285,8 +299,13 @@ export function StrategicDiagnosticsWidget({
       icon: Target,
       mainValue: (
         <>
-          {projectedGS ? `${projectedGS.projectedScore}` : "—"}
+          {projectedGS ? `${projectedGS.predictedScore}` : "—"}
           <span className="text-xs font-normal text-slate-400 ml-1">/ 200</span>
+          {projectedGS && (
+            <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-700 align-middle">
+              Pred
+            </span>
+          )}
         </>
       ),
       trend:
@@ -306,7 +325,7 @@ export function StrategicDiagnosticsWidget({
                   : projectedGS.trendDeltaPct < -1
                     ? `↘ Degrading (${projectedGS.trendDeltaPct}%)`
                     : "→ Steady (0%)",
-              comparisonText: `Prior avg ${projectedGS.priorAvgScore} → Now ${projectedGS.recentAvgScore}`,
+              comparisonText: `Was ${projectedGS.priorAvgScore} → Now ${projectedGS.recentAvgScore}`,
             }
           : null,
       subline: projectedGS ? (
@@ -335,22 +354,40 @@ export function StrategicDiagnosticsWidget({
       ) : (
         <span className="text-[11px] text-slate-500">Need ≥1 GS mock</span>
       ),
-      detailTitle: "GS Prelims Predictability",
+      detailTitle: "GS Prelims Prediction",
       detailHeaderRight: `${projectedGS?.mockCount ?? 0} GS mocks`,
       detailDescription:
-        "Recent GS Paper-I mock average (normalized to 200 marks) vs Cut-to-Cut (92.0) and Margin of Safety (105.0).",
+        "Forecasts your next GS Paper-I score from your earlier baseline, latest 3 mocks, and recency momentum (3× → 2× → 1×).",
       detailRows: [
         ...(projectedGS?.priorAvgScore !== null && projectedGS
           ? [
               {
-                label: "Recent vs Prior Avg:",
-                value: `${projectedGS.priorAvgScore} → ${projectedGS.recentAvgScore}`,
+                label: `What was there (Prior ${projectedGS.priorWindowCount}):`,
+                value: `${projectedGS.priorAvgScore} / 200`,
+                valueClass: "text-slate-300 font-semibold",
+              },
+            ]
+          : []),
+        ...(projectedGS
+          ? [
+              {
+                label: `What is current (Last ${projectedGS.recentWindowCount}):`,
+                value: `${projectedGS.recentAvgScore} / 200${
+                  projectedGS.trendDeltaPct !== null
+                    ? ` (${projectedGS.trendDeltaPct >= 0 ? "+" : ""}${projectedGS.trendDeltaPct}%)`
+                    : ""
+                }`,
                 valueClass: "text-white font-bold",
+              },
+              {
+                label: "Predicted Next Score:",
+                value: `${projectedGS.predictedScore} / 200`,
+                valueClass: "text-indigo-300 font-bold",
               },
             ]
           : []),
         {
-          label: "1. Cut-to-Cut (92.0):",
+          label: "Target vs Cutoff (92):",
           value: projectedGS
             ? `${projectedGS.cutoffMargin >= 0 ? "+" : ""}${projectedGS.cutoffMargin} pts (${projectedGS.isQualifying ? "Pass" : "Short"})`
             : "—",
@@ -359,7 +396,7 @@ export function StrategicDiagnosticsWidget({
             : "text-rose-400 font-bold",
         },
         {
-          label: "2. Margin of Safety (105.0):",
+          label: "Target vs Safe (105):",
           value: projectedGS
             ? `${projectedGS.safetyMargin >= 0 ? "+" : ""}${projectedGS.safetyMargin} pts (${projectedGS.isSafeBuffer ? "Safe" : "Gap"})`
             : "—",
@@ -367,14 +404,9 @@ export function StrategicDiagnosticsWidget({
             ? "text-emerald-400 font-bold"
             : "text-amber-400 font-bold",
         },
-        {
-          label: "GS Mock Accuracy:",
-          value: `${projectedGS?.averageMockAccuracy ?? 0}%`,
-          valueClass: "text-white font-bold",
-        },
       ],
       detailTip:
-        "Tip: Target 105+ to absorb UPSC key variations and tough shifts.",
+        "Target 105+ predicted to comfortably clear official key variations.",
       detailTipClass: "text-indigo-300",
       popoverAlign: "left",
     },
@@ -387,8 +419,13 @@ export function StrategicDiagnosticsWidget({
       icon: Target,
       mainValue: (
         <>
-          {projectedCSAT ? `${projectedCSAT.projectedScore}` : "—"}
+          {projectedCSAT ? `${projectedCSAT.predictedScore}` : "—"}
           <span className="text-xs font-normal text-slate-400 ml-1">/ 200</span>
+          {projectedCSAT && (
+            <span className="ml-1.5 rounded bg-cyan-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cyan-700 align-middle">
+              Pred
+            </span>
+          )}
         </>
       ),
       trend:
@@ -408,7 +445,7 @@ export function StrategicDiagnosticsWidget({
                   : projectedCSAT.trendDeltaPct < -1
                     ? `↘ Degrading (${projectedCSAT.trendDeltaPct}%)`
                     : "→ Steady (0%)",
-              comparisonText: `Prior avg ${projectedCSAT.priorAvgScore} → Now ${projectedCSAT.recentAvgScore}`,
+              comparisonText: `Was ${projectedCSAT.priorAvgScore} → Now ${projectedCSAT.recentAvgScore}`,
             }
           : null,
       subline: projectedCSAT ? (
@@ -437,22 +474,40 @@ export function StrategicDiagnosticsWidget({
       ) : (
         <span className="text-[11px] text-slate-500">Need ≥1 CSAT mock</span>
       ),
-      detailTitle: "CSAT Prelims Predictability",
+      detailTitle: "CSAT Prelims Prediction",
       detailHeaderRight: `${projectedCSAT?.mockCount ?? 0} CSAT mocks`,
       detailDescription:
-        "Recent CSAT Paper-II mock average (normalized to 200 marks) vs Cut-to-Cut (66.67) and Margin of Safety (75.0).",
+        "Forecasts your next CSAT score from your earlier baseline, latest 3 mocks, and recency momentum (3× → 2× → 1×).",
       detailRows: [
         ...(projectedCSAT?.priorAvgScore !== null && projectedCSAT
           ? [
               {
-                label: "Recent vs Prior Avg:",
-                value: `${projectedCSAT.priorAvgScore} → ${projectedCSAT.recentAvgScore}`,
+                label: `What was there (Prior ${projectedCSAT.priorWindowCount}):`,
+                value: `${projectedCSAT.priorAvgScore} / 200`,
+                valueClass: "text-slate-300 font-semibold",
+              },
+            ]
+          : []),
+        ...(projectedCSAT
+          ? [
+              {
+                label: `What is current (Last ${projectedCSAT.recentWindowCount}):`,
+                value: `${projectedCSAT.recentAvgScore} / 200${
+                  projectedCSAT.trendDeltaPct !== null
+                    ? ` (${projectedCSAT.trendDeltaPct >= 0 ? "+" : ""}${projectedCSAT.trendDeltaPct}%)`
+                    : ""
+                }`,
                 valueClass: "text-white font-bold",
+              },
+              {
+                label: "Predicted Next Score:",
+                value: `${projectedCSAT.predictedScore} / 200`,
+                valueClass: "text-cyan-300 font-bold",
               },
             ]
           : []),
         {
-          label: "1. Cut-to-Cut (66.67):",
+          label: "Target vs Qualifying (66.7):",
           value: projectedCSAT
             ? `${projectedCSAT.cutoffMargin >= 0 ? "+" : ""}${projectedCSAT.cutoffMargin} pts (${projectedCSAT.isQualifying ? "Qualifying" : "Risk"})`
             : "—",
@@ -461,7 +516,7 @@ export function StrategicDiagnosticsWidget({
             : "text-rose-400 font-bold",
         },
         {
-          label: "2. Margin of Safety (75.0):",
+          label: "Target vs Safe (75):",
           value: projectedCSAT
             ? `${projectedCSAT.safetyMargin >= 0 ? "+" : ""}${projectedCSAT.safetyMargin} pts (${projectedCSAT.isSafeBuffer ? "Safe" : "Gap"})`
             : "—",
@@ -469,14 +524,9 @@ export function StrategicDiagnosticsWidget({
             ? "text-emerald-400 font-bold"
             : "text-amber-400 font-bold",
         },
-        {
-          label: "CSAT Mock Accuracy:",
-          value: `${projectedCSAT?.averageMockAccuracy ?? 0}%`,
-          valueClass: "text-white font-bold",
-        },
       ],
       detailTip:
-        "Tip: Hold 75+ in CSAT mocks so comprehension ambiguity never endangers qualifying.",
+        "Hold 75+ predicted so comprehension ambiguity never risks qualifying.",
       detailTipClass: "text-cyan-300",
       popoverAlign: "left",
     },
@@ -489,16 +539,18 @@ export function StrategicDiagnosticsWidget({
       icon: AlertTriangle,
       mainValue: (
         <>
-          {sureMistakesAnalysis.overconfidenceRate}%
+          {sureMistakesAnalysis.predictedRate}%
           <span className="text-xs font-normal text-slate-400 ml-1">
             of errors
+          </span>
+          <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700 align-middle">
+            Pred
           </span>
         </>
       ),
       trend:
         sureMistakesAnalysis.rateDelta !== null &&
-        sureMistakesAnalysis.priorRate !== null &&
-        sureMistakesAnalysis.recentRate !== null
+        sureMistakesAnalysis.priorRate !== null
           ? {
               tone:
                 sureMistakesAnalysis.rateDelta < -2
@@ -512,7 +564,7 @@ export function StrategicDiagnosticsWidget({
                   : sureMistakesAnalysis.rateDelta > 2
                     ? `↗ Degrading (+${sureMistakesAnalysis.rateDelta}%)`
                     : "→ Steady (0%)",
-              comparisonText: `Prior ${sureMistakesAnalysis.priorRate}% → Now ${sureMistakesAnalysis.recentRate}%`,
+              comparisonText: `Was ${sureMistakesAnalysis.priorRate}% → Now ${sureMistakesAnalysis.recentRate}%`,
             }
           : null,
       subline: (
@@ -521,25 +573,29 @@ export function StrategicDiagnosticsWidget({
           total
         </span>
       ),
-      detailTitle: "Overconfidence & Blindspots",
+      detailTitle: "Overconfidence Prediction",
       detailHeaderRight: `${sureMistakesAnalysis.totalSureMistakes} False Positives`,
       detailDescription:
-        'Questions marked with 100% certainty ("Sure") that were answered incorrectly in your assessments.',
+        'Predicts what % of your wrong answers will come from "Sure" overconfident picks next.',
       detailRows: [
-        ...(sureMistakesAnalysis.priorRate !== null &&
-        sureMistakesAnalysis.recentRate !== null
+        ...(sureMistakesAnalysis.priorRate !== null
           ? [
               {
-                label: "Recent 5 vs Prior 5:",
-                value: `${sureMistakesAnalysis.priorRate}% → ${sureMistakesAnalysis.recentRate}%`,
-                valueClass: "text-white font-bold",
+                label: `What was there (Prior ${sureMistakesAnalysis.priorWindowCount}):`,
+                value: `${sureMistakesAnalysis.priorRate}%`,
+                valueClass: "text-slate-300 font-semibold",
               },
             ]
           : []),
         {
-          label: "Estimated Marks Lost:",
-          value: `~${sureMistakesAnalysis.marksLostToSureMistakes} marks`,
-          valueClass: "text-rose-400 font-bold",
+          label: `What is current (Last ${sureMistakesAnalysis.recentWindowCount}):`,
+          value: `${sureMistakesAnalysis.recentRate}%`,
+          valueClass: "text-white font-bold",
+        },
+        {
+          label: "Predicted Next Mock:",
+          value: `${sureMistakesAnalysis.predictedRate}% of errors`,
+          valueClass: "text-amber-300 font-bold",
         },
         {
           label: "Top Blindspot Area:",
@@ -548,14 +604,9 @@ export function StrategicDiagnosticsWidget({
             : "No major blindspot",
           valueClass: "text-white font-bold",
         },
-        {
-          label: "Certainty Accuracy:",
-          value: `${sureAccuracyPct}%`,
-          valueClass: "text-amber-300 font-bold",
-        },
       ],
       detailTip:
-        'Tip: Review "Sure" mistakes first — eliminate false preconceptions before cramming new data.',
+        'Audit "Sure" mistakes first — these are false certainties costing easy marks.',
       detailTipClass: "text-amber-300",
       popoverAlign: "center",
     },
@@ -568,9 +619,12 @@ export function StrategicDiagnosticsWidget({
       icon: TrendingDown,
       mainValue: (
         <>
-          -{negativeLeakage.recentAvgPenaltyPerMock}
+          -{negativeLeakage.predictedPenaltyPerMock}
           <span className="text-xs font-normal text-slate-400 ml-1">
             / mock
+          </span>
+          <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-rose-700 align-middle">
+            Pred
           </span>
         </>
       ),
@@ -590,7 +644,7 @@ export function StrategicDiagnosticsWidget({
                   : negativeLeakage.penaltyDeltaPct > 2
                     ? `↗ Degrading (+${negativeLeakage.penaltyDeltaPct}%)`
                     : "→ Steady (0%)",
-              comparisonText: `Prior -${negativeLeakage.priorAvgPenaltyPerMock} → Now -${negativeLeakage.recentAvgPenaltyPerMock}`,
+              comparisonText: `Was -${negativeLeakage.priorAvgPenaltyPerMock} → Now -${negativeLeakage.recentAvgPenaltyPerMock}`,
             }
           : null,
       subline: (
@@ -599,38 +653,37 @@ export function StrategicDiagnosticsWidget({
           mocks)
         </span>
       ),
-      detailTitle: "Negative Penalty Leakage",
-      detailHeaderRight: `-${negativeLeakage.penaltyMarks} Marks`,
+      detailTitle: "Negative Leakage Prediction",
+      detailHeaderRight: `-${negativeLeakage.penaltyMarks} pts total`,
       detailDescription:
-        "Marks deducted due to negative penalty across your mock attempts.",
+        "Predicts marks likely to be lost to negative marking in your next mock from recent penalty momentum.",
       detailRows: [
         ...(negativeLeakage.priorAvgPenaltyPerMock !== null
           ? [
               {
-                label: "Recent 5 vs Prior 5:",
-                value: `-${negativeLeakage.priorAvgPenaltyPerMock} → -${negativeLeakage.recentAvgPenaltyPerMock} / mock`,
-                valueClass: "text-white font-bold",
+                label: `What was there (Prior ${negativeLeakage.priorWindowCount}):`,
+                value: `-${negativeLeakage.priorAvgPenaltyPerMock} / mock`,
+                valueClass: "text-slate-300 font-semibold",
               },
             ]
           : []),
         {
-          label: "Realized Score:",
-          value: `${negativeLeakage.realizedScore} marks`,
+          label: `What is current (Last ${negativeLeakage.recentWindowCount}):`,
+          value: `-${negativeLeakage.recentAvgPenaltyPerMock} / mock`,
           valueClass: "text-white font-bold",
         },
         {
-          label: "Clean Potential Score:",
+          label: "Predicted Next Mock:",
+          value: `-${negativeLeakage.predictedPenaltyPerMock} pts`,
+          valueClass: "text-rose-300 font-bold",
+        },
+        {
+          label: "Clean Score Potential:",
           value: `${negativeLeakage.cleanPotentialScore} marks`,
           valueClass: "text-emerald-400 font-bold",
         },
-        {
-          label: "Recoverable Marks:",
-          value: `+${negativeLeakage.penaltyMarks} pts`,
-          valueClass: "text-rose-400 font-bold",
-        },
       ],
-      detailTip:
-        "Tip: In tight Prelims margins, eliminating blind 1/4 guesses alone recovers 8–15 marks.",
+      detailTip: "Cutting blind 1/4 guesses recovers 8–15 marks immediately.",
       detailTipClass: "text-rose-300",
       popoverAlign: "center",
     },
@@ -641,7 +694,14 @@ export function StrategicDiagnosticsWidget({
       iconWrap: "bg-emerald-50 ring-emerald-200/70 text-emerald-600",
       infoHoverColor: "group-hover:text-emerald-500",
       icon: Zap,
-      mainValue: <>{rollingSubjectAccuracy.overallAccuracyPct}%</>,
+      mainValue: (
+        <>
+          {rollingSubjectAccuracy.predictedAccuracyPct}%
+          <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700 align-middle">
+            Pred
+          </span>
+        </>
+      ),
       trend:
         rollingSubjectAccuracy.accDelta !== null &&
         rollingSubjectAccuracy.prevAccuracyPct !== null
@@ -658,7 +718,7 @@ export function StrategicDiagnosticsWidget({
                   : rollingSubjectAccuracy.accDelta < -1
                     ? `↘ Degrading (${rollingSubjectAccuracy.accDelta}%)`
                     : "→ Steady (0%)",
-              comparisonText: `Prior 28d: ${rollingSubjectAccuracy.prevAccuracyPct}% → Now: ${rollingSubjectAccuracy.overallAccuracyPct}%`,
+              comparisonText: `Was ${rollingSubjectAccuracy.prevAccuracyPct}% → Now ${rollingSubjectAccuracy.overallAccuracyPct}%`,
             }
           : null,
       subline: (
@@ -667,21 +727,31 @@ export function StrategicDiagnosticsWidget({
           {rollingSubjectAccuracy.totalQs} Qs)
         </span>
       ),
-      detailTitle: "Rolling 4-Week Subject Accuracy",
-      detailHeaderRight: `${rollingSubjectAccuracy.overallAccuracyPct}% avg`,
+      detailTitle: "4-Week Accuracy Prediction",
+      detailHeaderRight: `${rollingSubjectAccuracy.overallAccuracyPct}% current`,
       detailDescription:
-        "Subject-wise accuracy breakdown for recent attempts over the last 28 days.",
+        "Predicts near-term accuracy from your prior 28 days, current 28-day window, and latest 3 attempts.",
       detailRows: [
         ...(rollingSubjectAccuracy.prevAccuracyPct !== null
           ? [
               {
-                label: "Last 28d vs Prior 28d:",
-                value: `${rollingSubjectAccuracy.prevAccuracyPct}% → ${rollingSubjectAccuracy.overallAccuracyPct}%`,
-                valueClass: "text-white font-bold",
+                label: "What was there (Prior 28d):",
+                value: `${rollingSubjectAccuracy.prevAccuracyPct}%`,
+                valueClass: "text-slate-300 font-semibold",
               },
             ]
           : []),
-        ...rollingSubjectAccuracy.subjects.slice(0, 4).map((subj) => ({
+        {
+          label: "What is current (Last 28d):",
+          value: `${rollingSubjectAccuracy.overallAccuracyPct}%`,
+          valueClass: "text-white font-bold",
+        },
+        {
+          label: "Predicted Next Attempt:",
+          value: `${rollingSubjectAccuracy.predictedAccuracyPct}%`,
+          valueClass: "text-emerald-300 font-bold",
+        },
+        ...rollingSubjectAccuracy.subjects.slice(0, 2).map((subj) => ({
           label: `${subj.subject}:`,
           value: `${subj.accuracyPct}% (${subj.total} Qs)`,
           valueClass:
@@ -693,7 +763,7 @@ export function StrategicDiagnosticsWidget({
         })),
       ],
       detailTip:
-        "Tip: Maintain ≥65% accuracy across high-yield subjects (Polity & Economy).",
+        "Hold ≥65% accuracy on Polity & Economy to anchor Mains & Prelims scores.",
       detailTipClass: "text-emerald-300",
       popoverAlign: "right",
     },

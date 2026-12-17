@@ -610,21 +610,45 @@ test("diagnostics cards match headline to Now value and express trends in percen
     105.0,
   );
   assert.ok(gs);
-  assert.equal(gs.projectedScore, gs.recentAvgScore);
-  assert.equal(gs.projectedScore, 87.2);
   assert.equal(gs.priorAvgScore, 71.1);
-  assert.equal(gs.cutoffMargin, -4.8);
-  assert.equal(gs.safetyMargin, -17.8);
+  assert.equal(gs.recentAvgScore, 87.2);
+  // Weighted 3*90 + 2*86 + 1*85.6 = 527.6 / 6 = 87.9
+  assert.equal(gs.predictedScore, 87.9);
+  assert.equal(gs.cutoffMargin, -4.1);
+  assert.equal(gs.safetyMargin, -17.1);
   assert.equal(gs.trendDeltaPct, 22.6);
 
+  // CSAT turnaround out of a slump (last 3: 132, 82, 50 vs prior 3: 52, -10, 54; older 2: 140, 140)
+  const csatTurnaround = [
+    mkMock(1, 132, 6, 1, "CSAT"),
+    mkMock(2, 82, 6, 1, "CSAT"),
+    mkMock(3, 50, 6, 1, "CSAT"),
+    mkMock(4, 52, 12, 4, "CSAT"),
+    mkMock(5, -10, 12, 4, "CSAT"),
+    mkMock(6, 54, 12, 4, "CSAT"),
+    mkMock(7, 140, 4, 1, "CSAT"),
+    mkMock(8, 140, 4, 1, "CSAT"),
+  ];
+  const csat = computeStreamProjectionMetrics(
+    csatTurnaround,
+    "CSAT",
+    66.67,
+    75.0,
+  );
+  assert.ok(csat);
+  assert.equal(csat.priorAvgScore, 32);
+  assert.equal(csat.recentAvgScore, 88);
+  assert.equal(csat.predictedScore, 101.7);
+  assert.equal(csat.trendDeltaPct, 175);
+
   const over = computeOverconfidenceMetrics(mocksNewestFirst, []);
-  assert.equal(over.overconfidenceRate, over.recentRate);
+  assert.equal(over.predictedRate, 17);
   assert.equal(over.recentRate, 17);
   assert.equal(over.priorRate, 33);
   assert.equal(over.rateDelta, -16);
 
   const neg = computeNegativeLeakageMetrics(mocksNewestFirst);
-  assert.equal(neg.avgPenaltyPerMock, neg.recentAvgPenaltyPerMock);
+  assert.equal(neg.predictedPenaltyPerMock, 4);
   assert.equal(neg.recentAvgPenaltyPerMock, 4);
   assert.equal(neg.priorAvgPenaltyPerMock, 8);
   assert.equal(neg.penaltyDeltaPct, -50);
