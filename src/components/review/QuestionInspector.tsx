@@ -59,6 +59,7 @@ interface QuestionInspectorProps {
   canPreviewPaper?: boolean;
   showPaperSplit?: boolean;
   onTogglePaperSplit?: () => void;
+  solutionExpandSignal?: { open: boolean; seq: number } | null;
 }
 
 export function QuestionInspector({
@@ -82,6 +83,7 @@ export function QuestionInspector({
   canPreviewPaper,
   showPaperSplit,
   onTogglePaperSplit,
+  solutionExpandSignal,
 }: QuestionInspectorProps) {
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState(question.note || "");
@@ -102,6 +104,11 @@ export function QuestionInspector({
     setEvalError(null);
     setIsExplanationExpanded(false);
   }, [question.questionNo, question.note, question.evaluationComment]);
+
+  useEffect(() => {
+    if (!solutionExpandSignal) return;
+    setIsExplanationExpanded(solutionExpandSignal.open);
+  }, [solutionExpandSignal]);
 
   const qNo = question.questionNo;
   const isEvaluable = isAssessmentQuestion(qNo);
@@ -910,6 +917,9 @@ export function QuestionInspector({
               isExplanationLong && (
                 <button
                   type="button"
+                  data-solution-expand-toggle=""
+                  aria-expanded={isExplanationExpanded}
+                  title="Expand or collapse solution details (shortcut: E)"
                   onClick={() =>
                     setIsExplanationExpanded(!isExplanationExpanded)
                   }

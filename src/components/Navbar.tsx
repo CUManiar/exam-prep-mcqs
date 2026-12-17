@@ -12,7 +12,6 @@ import {
   LayoutDashboard,
   ListChecks,
   LogIn,
-  LogOut,
   Menu,
   Moon,
   X,
@@ -59,14 +58,8 @@ const moreLinks = [
 
 export function Navbar() {
   const pathname = usePathname() || "/";
-  const {
-    currentUser,
-    handleSignOut,
-    openAuthModal,
-    theme,
-    setTheme,
-    notifications,
-  } = useApp();
+  const { currentUser, openAuthModal, theme, setTheme, notifications } =
+    useApp();
   const [showProfile, setShowProfile] = useState(false);
   const menu = useRef<HTMLDialogElement>(null);
   function navItem(
@@ -212,16 +205,6 @@ export function Navbar() {
                   <span>Sign in</span>
                 </button>
               </div>
-            )}
-            {currentUser && (
-              <button
-                type="button"
-                className="md:hidden flex items-center gap-1 min-h-11 px-2 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-100"
-                onClick={handleSignOut}
-              >
-                <LogOut size={16} aria-hidden="true" />
-                Sign out
-              </button>
             )}
           </div>
         </div>

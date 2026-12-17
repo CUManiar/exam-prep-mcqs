@@ -136,6 +136,10 @@ export function AttemptReviewView({
   );
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [mobileEvaluationOpen, setMobileEvaluationOpen] = useState(false);
+  const [solutionExpandSignal, setSolutionExpandSignal] = useState<{
+    open: boolean;
+    seq: number;
+  } | null>(null);
 
   // Modals
   const [solutionModalOpen, setSolutionModalOpen] = useState(false);
@@ -644,6 +648,30 @@ export function AttemptReviewView({
       } else if (key === "r" || key === "R") {
         e.preventDefault();
         handleToggleReviewed(activeQuestionNo);
+      } else if (key === "e" || key === "E") {
+        const detailsList = Array.from(
+          document.querySelectorAll<HTMLDetailsElement>(
+            "[data-solution-panel] details",
+          ),
+        );
+        const inspectorToggle = document.querySelector<HTMLButtonElement>(
+          "[data-solution-expand-toggle]",
+        );
+        const hasCollapsedDetails = detailsList.some((d) => !d.open);
+        const isInspectorCollapsed =
+          inspectorToggle?.getAttribute("aria-expanded") === "false";
+        if (detailsList.length === 0 && !inspectorToggle) return;
+        e.preventDefault();
+        const shouldOpen = hasCollapsedDetails || isInspectorCollapsed;
+        for (const d of detailsList) {
+          d.open = shouldOpen;
+        }
+        if (inspectorToggle) {
+          setSolutionExpandSignal((prev) => ({
+            open: shouldOpen,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
       }
     };
 
@@ -1179,6 +1207,7 @@ export function AttemptReviewView({
                   canPreviewPaper={canPreviewPaper}
                   showPaperSplit={showPaperSplit}
                   onTogglePaperSplit={() => setShowPaperSplit(!showPaperSplit)}
+                  solutionExpandSignal={solutionExpandSignal}
                 />
               </div>
             )}

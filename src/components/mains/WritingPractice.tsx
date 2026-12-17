@@ -67,11 +67,11 @@ export function WritingPractice({
           {previous?.actionableRoadmap?.[0] || weakest[1].comment}
         </p>
       )}
-      <details>
-        <summary className="cursor-pointer font-semibold">
-          Answer checklist & evidence bank
+      <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 select-none">
+          Answer checklist &amp; evidence bank
         </summary>
-        <ol className="list-decimal pl-5 my-3">
+        <ol className="list-decimal pl-5 my-3 space-y-1 text-xs text-slate-600 dark:text-slate-300">
           <li>Address the directive and every part of the question.</li>
           <li>Support each main argument with relevant evidence.</li>
           <li>Group related points and conclude with a judgement.</li>
@@ -82,13 +82,14 @@ export function WritingPractice({
             aria-label="Evidence type"
             value={kind}
             onChange={(e) => setKind(e.target.value)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none cursor-pointer"
           >
             {["Example", "Quotation", "Statistic"].map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
           <input
-            className="border rounded p-2 min-w-0 flex-1"
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
             aria-label="Evidence and source"
             placeholder="Evidence, source and year"
             value={text}
@@ -100,49 +101,63 @@ export function WritingPractice({
             onClick={() =>
               save([...new Set([kind + " · " + text.trim(), ...entries])])
             }
+            className="inline-flex items-center justify-center rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             Save locally
           </button>
         </div>
         {entries.length > 0 && (
           <input
-            className="border rounded p-2 my-2"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 my-2 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
             aria-label="Search evidence"
             placeholder="Search evidence"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
         )}
-        <div className="max-h-48 overflow-auto">
+        <div className="max-h-48 overflow-auto divide-y divide-slate-200/70 dark:divide-slate-800">
           {entries
             .filter((t) => t.toLowerCase().includes(filter.toLowerCase()))
             .map((t) => (
-              <div key={t} className="py-2 border-t">
-                {t}{" "}
-                <button
-                  type="button"
-                  className="text-blue-700"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(t);
-                      setMessage("Copied");
-                    } catch {
-                      setMessage("Select the text to copy it.");
-                    }
-                  }}
-                >
-                  Copy
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => save(entries.filter((x) => x !== t))}
-                >
-                  Remove
-                </button>
+              <div
+                key={t}
+                className="py-2 flex items-start justify-between gap-2 text-xs text-slate-700 dark:text-slate-200"
+              >
+                <span className="min-w-0 break-words flex-1">{t}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(t);
+                        setMessage("Copied");
+                      } catch {
+                        setMessage("Select the text to copy it.");
+                      }
+                    }}
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                    onClick={() => save(entries.filter((x) => x !== t))}
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             ))}
         </div>
-        <span role="status">{message}</span>
+        {message && (
+          <span
+            role="status"
+            className="block mt-1 text-[11px] font-medium text-slate-500"
+          >
+            {message}
+          </span>
+        )}
       </details>
     </div>
   );

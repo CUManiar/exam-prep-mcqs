@@ -16,6 +16,7 @@ export function SolutionPanel({
 }: SolutionPanelProps) {
   return (
     <section
+      data-solution-panel=""
       aria-label={title}
       className={`rounded-xl border border-violet-200 bg-violet-50 text-slate-900 [overflow-wrap:anywhere] ${compact ? "space-y-1.5 p-3" : "space-y-2.5 p-3 sm:p-4"}`}
     >

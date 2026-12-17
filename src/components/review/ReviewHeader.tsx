@@ -199,7 +199,7 @@ export function ReviewHeader({
         {filterControl}
         <button
           type="button"
-          className="justify-self-end min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
+          className="xl:hidden justify-self-end min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
           aria-expanded={expanded}
           aria-controls="review-actions"
           onClick={() => {
@@ -212,7 +212,7 @@ export function ReviewHeader({
       </div>
       <div
         id="review-actions"
-        className={`${expanded ? "flex" : "hidden"} shrink-0 items-center justify-end gap-2 flex-wrap w-full max-xl:max-h-[40dvh] max-xl:overflow-auto`}
+        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full max-xl:max-h-[40dvh] max-xl:overflow-auto`}
         onClick={(event) => {
           if (
             (event.target as Element).closest("button") &&
