@@ -5,10 +5,11 @@ import type { ReactNode } from "react";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { isOfficialMockAttempt } from "../../lib/defaults";
 import {
+  computeEwmaDampedPrediction,
   computeNegativeLeakageMetrics,
   computeOverconfidenceMetrics,
+  computeQuestionReliability,
   computeStreamProjectionMetrics,
-  computeWeightedPrediction,
   normalizeDiagnosticSubject,
 } from "../../lib/diagnosticsMath";
 import {
@@ -222,16 +223,34 @@ export function StrategicDiagnosticsWidget({
     const overallAccuracyPct =
       totalQs > 0 ? Math.round((totalCorrect / totalQs) * 100) : 0;
 
-    const latestForPred = activeAttempts.slice(0, 3).map((a) => {
-      if (typeof a.accuracyPct === "number" && Number.isFinite(a.accuracyPct)) {
-        return a.accuracyPct;
-      }
+    const accSamples = activeAttempts.map((a) => {
       const qCount = a.answered || 0;
-      return qCount > 0 ? Math.round(((a.correct || 0) / qCount) * 100) : 0;
+      const val =
+        typeof a.accuracyPct === "number" && Number.isFinite(a.accuracyPct)
+          ? a.accuracyPct
+          : qCount > 0
+            ? Math.round(((a.correct || 0) / qCount) * 100)
+            : 0;
+      return {
+        value: val,
+        reliability: computeQuestionReliability(
+          a.answered || a.totalQuestions || 80,
+          80,
+        ),
+      };
     });
     const predictedAccuracyPct =
-      latestForPred.length > 0
-        ? Math.round(computeWeightedPrediction(latestForPred))
+      accSamples.length > 0
+        ? Math.round(
+            computeEwmaDampedPrediction(accSamples, {
+              decay: 0.72,
+              damping: 1.15,
+              maxTrendDelta: 8,
+              minVal: 0,
+              maxVal: 100,
+              maxWindow: 8,
+            }),
+          )
         : overallAccuracyPct;
 
     // Compare against prior 28-day window (days 29–56)
@@ -337,7 +356,7 @@ export function StrategicDiagnosticsWidget({
                 : "text-rose-700 font-semibold"
             }
           >
-            92: {projectedGS.cutoffMargin >= 0 ? "+" : ""}
+            Cut 92: {projectedGS.cutoffMargin >= 0 ? "+" : ""}
             {projectedGS.cutoffMargin}
           </span>
           <span
@@ -347,7 +366,7 @@ export function StrategicDiagnosticsWidget({
                 : "text-amber-700 font-semibold"
             }
           >
-            105: {projectedGS.safetyMargin >= 0 ? "+" : ""}
+            Safe 105: {projectedGS.safetyMargin >= 0 ? "+" : ""}
             {projectedGS.safetyMargin}
           </span>
         </div>
@@ -357,7 +376,7 @@ export function StrategicDiagnosticsWidget({
       detailTitle: "GS Prelims Prediction",
       detailHeaderRight: `${projectedGS?.mockCount ?? 0} GS mocks`,
       detailDescription:
-        "Forecasts your next GS Paper-I score from your earlier baseline, latest 3 mocks, and recency momentum (3× → 2× → 1×).",
+        "Combines up to 8 mocks using recency EWMA + question-count reliability + damped trend (all marks normalized /200).",
       detailRows: [
         ...(projectedGS?.priorAvgScore !== null && projectedGS
           ? [
@@ -457,7 +476,7 @@ export function StrategicDiagnosticsWidget({
                 : "text-rose-700 font-semibold"
             }
           >
-            66.7: {projectedCSAT.cutoffMargin >= 0 ? "+" : ""}
+            Pass 66.7: {projectedCSAT.cutoffMargin >= 0 ? "+" : ""}
             {projectedCSAT.cutoffMargin}
           </span>
           <span
@@ -467,7 +486,7 @@ export function StrategicDiagnosticsWidget({
                 : "text-amber-700 font-semibold"
             }
           >
-            75: {projectedCSAT.safetyMargin >= 0 ? "+" : ""}
+            Safe 75: {projectedCSAT.safetyMargin >= 0 ? "+" : ""}
             {projectedCSAT.safetyMargin}
           </span>
         </div>
@@ -477,7 +496,7 @@ export function StrategicDiagnosticsWidget({
       detailTitle: "CSAT Prelims Prediction",
       detailHeaderRight: `${projectedCSAT?.mockCount ?? 0} CSAT mocks`,
       detailDescription:
-        "Forecasts your next CSAT score from your earlier baseline, latest 3 mocks, and recency momentum (3× → 2× → 1×).",
+        "Combines up to 8 mocks using recency EWMA + question-count reliability + damped trend (all marks normalized /200).",
       detailRows: [
         ...(projectedCSAT?.priorAvgScore !== null && projectedCSAT
           ? [

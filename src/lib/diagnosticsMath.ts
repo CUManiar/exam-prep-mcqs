@@ -19,10 +19,15 @@ export interface StreamProjectionMetrics {
   averageMockAccuracy: number;
 }
 
+export interface ReliabilitySample {
+  value: number;
+  /** Statistical sample weight in [0.25, 1.0] based on mock question count vs full paper. */
+  reliability: number;
+}
+
 /**
- * Split sorted (newest-first) mock attempts into 3-mock recent vs prior windows
- * (aligned with LongitudinalChart's 3-mock rolling average), falling back to 1
- * when fewer than 4 attempts exist.
+ * Split sorted (newest-first) attempts into 3-item recent vs prior baseline windows
+ * (falling back to 1 when fewer than 4 attempts exist).
  */
 export function splitRecentPriorWindow<T>(items: T[]): {
   recent: T[];
@@ -39,19 +44,99 @@ export function splitRecentPriorWindow<T>(items: T[]): {
 }
 
 /**
- * Linear recency-weighted average over newest-first values (e.g. weights 3, 2, 1).
- * Emphasizes current momentum without letting older dips drag down a sharp turnaround.
+ * Statistical reliability weight based on questions in the paper vs a full paper
+ * (100 Qs for GS, 80 Qs for CSAT). Inclusive of sectional/topical tests while
+ * preventing small 10-25 Q quizzes from distorting full-paper forecasts.
  */
-export function computeWeightedPrediction(valuesNewestFirst: number[]): number {
-  if (valuesNewestFirst.length === 0) return 0;
-  let weightedSum = 0;
-  let weightTotal = 0;
-  valuesNewestFirst.forEach((val, idx) => {
-    const w = valuesNewestFirst.length - idx;
-    weightedSum += val * w;
-    weightTotal += w;
-  });
-  return Math.round((weightedSum / Math.max(1, weightTotal)) * 10) / 10;
+export function computeQuestionReliability(
+  questionCount: number,
+  standardFullQuestions: number,
+): number {
+  if (!Number.isFinite(questionCount) || questionCount <= 0) return 0.5;
+  const ratio = questionCount / Math.max(1, standardFullQuestions);
+  return Math.max(0.25, Math.min(1, ratio));
+}
+
+/**
+ * Reliability-weighted mean of samples.
+ */
+export function computeReliabilityWeightedMean(
+  samples: ReliabilitySample[],
+): number {
+  if (samples.length === 0) return 0;
+  let wSum = 0;
+  let vSum = 0;
+  for (const s of samples) {
+    const w = Math.max(0.05, s.reliability);
+    wSum += w;
+    vSum += w * s.value;
+  }
+  return Math.round((vSum / Math.max(0.05, wSum)) * 10) / 10;
+}
+
+/**
+ * Inclusive forecasting engine: Reliability-Weighted EWMA + Damped WLS Trend
+ * over up to the latest 8 observations (newest-first).
+ * - Decays older mocks smoothly (`decay = 0.72` per step)
+ * - Weights each test by sample size reliability (`[0.25..1.0]`)
+ * - Adds a damped weighted linear regression slope (horizon = 1.2 steps)
+ *   clamped cleanly to `[minVal, maxVal]` so sharp recoveries respond without overshoot.
+ */
+export function computeEwmaDampedPrediction(
+  samplesNewestFirst: ReliabilitySample[],
+  options: {
+    decay?: number;
+    damping?: number;
+    maxTrendDelta?: number;
+    minVal?: number;
+    maxVal?: number;
+    maxWindow?: number;
+  } = {},
+): number {
+  const {
+    decay = 0.72,
+    damping = 1.15,
+    maxTrendDelta = 15,
+    minVal = -Infinity,
+    maxVal = Infinity,
+    maxWindow = 8,
+  } = options;
+
+  const active = samplesNewestFirst.slice(0, maxWindow);
+  if (active.length === 0) return 0;
+
+  const weighted = active.map((s, idx) => ({
+    value: s.value,
+    t: active.length - 1 - idx, // chronological index: oldest = 0, newest = k - 1
+    w: Math.pow(decay, idx) * Math.max(0.1, s.reliability),
+  }));
+
+  const wSum = weighted.reduce((acc, item) => acc + item.w, 0);
+  if (wSum <= 0) return 0;
+
+  const ewma =
+    weighted.reduce((acc, item) => acc + item.w * item.value, 0) / wSum;
+
+  let trendAdjustment = 0;
+  if (weighted.length >= 3) {
+    const tBar =
+      weighted.reduce((acc, item) => acc + item.w * item.t, 0) / wSum;
+    let num = 0;
+    let den = 0;
+    for (const item of weighted) {
+      const dt = item.t - tBar;
+      num += item.w * dt * (item.value - ewma);
+      den += item.w * dt * dt;
+    }
+    const slope = den > 1e-6 ? num / den : 0;
+    trendAdjustment = Math.max(
+      -maxTrendDelta,
+      Math.min(maxTrendDelta, slope * damping),
+    );
+  }
+
+  const raw = Math.max(minVal, Math.min(maxVal, ewma + trendAdjustment));
+  return Math.round(raw * 10) / 10;
 }
 
 /**
@@ -76,7 +161,8 @@ export function computePercentDelta(
 }
 
 /**
- * Compute uniform Was -> Now -> Predicted metrics for GS and CSAT mock streams.
+ * Compute inclusive Was -> Now -> Predicted metrics across variable-mark and
+ * variable-length GS and CSAT mocks.
  */
 export function computeStreamProjectionMetrics(
   completedNewestFirst: Attempt[],
@@ -98,20 +184,30 @@ export function computeStreamProjectionMetrics(
   });
   if (mocks.length === 0) return null;
 
-  const normalize200 = (a: Attempt) =>
-    a.maxScore > 0 ? (a.score / a.maxScore) * 200 : 0;
+  const fullQs = targetStream === "CSAT" ? 80 : 100;
+  const toSample = (a: Attempt): ReliabilitySample => ({
+    value: a.maxScore > 0 ? (a.score / a.maxScore) * 200 : 0,
+    reliability: computeQuestionReliability(
+      a.totalQuestions || a.answered || fullQs,
+      fullQs,
+    ),
+  });
 
   const { recent, prior } = splitRecentPriorWindow(mocks);
-  const recentScores = recent.map(normalize200);
-  const avg = (arr: Attempt[]) =>
-    Math.round(
-      (arr.reduce((s, m) => s + normalize200(m), 0) / Math.max(1, arr.length)) *
-        10,
-    ) / 10;
+  const recentAvgScore = computeReliabilityWeightedMean(recent.map(toSample));
+  const priorAvgScore =
+    prior.length > 0
+      ? computeReliabilityWeightedMean(prior.map(toSample))
+      : null;
 
-  const recentAvgScore = avg(recent);
-  const priorAvgScore = prior.length > 0 ? avg(prior) : null;
-  const predictedScore = computeWeightedPrediction(recentScores);
+  const predictedScore = computeEwmaDampedPrediction(mocks.map(toSample), {
+    decay: 0.72,
+    damping: 1.15,
+    maxTrendDelta: 15,
+    minVal: -66.7,
+    maxVal: 200,
+    maxWindow: 8,
+  });
 
   const trendDelta =
     priorAvgScore !== null
@@ -200,16 +296,18 @@ export function computeOverconfidenceMetrics(
     }
   });
 
-  const attemptSureRate = (att: Attempt) => {
+  const toSureSample = (att: Attempt): ReliabilitySample => {
     const errs = att.incorrect || 0;
-    if (errs <= 0) return 0;
     let sureWrong = 0;
     for (const ans of Object.values(att.answers || {})) {
       if (ans.confidence === "sure" && ans.isCorrect === false) {
         sureWrong++;
       }
     }
-    return Math.round((sureWrong / errs) * 100);
+    return {
+      value: errs > 0 ? Math.round((sureWrong / errs) * 100) : 0,
+      reliability: errs > 0 ? Math.max(0.25, Math.min(1, errs / 20)) : 0.25,
+    };
   };
 
   const calcAggregateRate = (slice: Attempt[]) => {
@@ -230,7 +328,14 @@ export function computeOverconfidenceMetrics(
   const recentRate = calcAggregateRate(recent);
   const priorRate = prior.length > 0 ? calcAggregateRate(prior) : null;
   const predictedRate = Math.round(
-    computeWeightedPrediction(recent.map(attemptSureRate)),
+    computeEwmaDampedPrediction(completedNewestFirst.map(toSureSample), {
+      decay: 0.72,
+      damping: 1.15,
+      maxTrendDelta: 8,
+      minVal: 0,
+      maxVal: 100,
+      maxWindow: 8,
+    }),
   );
   const rateDelta = priorRate !== null ? recentRate - priorRate : null;
 
@@ -261,6 +366,13 @@ export function computeNegativeLeakageMetrics(completedNewestFirst: Attempt[]) {
 
   const attemptPenalty = (a: Attempt) =>
     Math.round((a.incorrect || 0) * (a.incorrectMarks || 0.667) * 10) / 10;
+  const toPenaltySample = (a: Attempt): ReliabilitySample => ({
+    value: attemptPenalty(a),
+    reliability: computeQuestionReliability(
+      a.totalQuestions || a.answered || 100,
+      100,
+    ),
+  });
 
   const totalNegatives = sourceAttempts.reduce(
     (sum, a) => sum + (a.incorrect || 0),
@@ -271,18 +383,25 @@ export function computeNegativeLeakageMetrics(completedNewestFirst: Attempt[]) {
       sourceAttempts.reduce((sum, a) => sum + attemptPenalty(a), 0) * 10,
     ) / 10;
 
-  const avgPen = (arr: Attempt[]) =>
-    Math.round(
-      (arr.reduce((sum, a) => sum + attemptPenalty(a), 0) /
-        Math.max(1, arr.length)) *
-        10,
-    ) / 10;
-
   const { recent, prior } = splitRecentPriorWindow(sourceAttempts);
-  const recentAvgPenaltyPerMock = avgPen(recent);
-  const priorAvgPenaltyPerMock = prior.length > 0 ? avgPen(prior) : null;
-  const predictedPenaltyPerMock = computeWeightedPrediction(
-    recent.map(attemptPenalty),
+  const recentAvgPenaltyPerMock = computeReliabilityWeightedMean(
+    recent.map(toPenaltySample),
+  );
+  const priorAvgPenaltyPerMock =
+    prior.length > 0
+      ? computeReliabilityWeightedMean(prior.map(toPenaltySample))
+      : null;
+
+  const predictedPenaltyPerMock = computeEwmaDampedPrediction(
+    sourceAttempts.map(toPenaltySample),
+    {
+      decay: 0.72,
+      damping: 1.15,
+      maxTrendDelta: 2,
+      minVal: 0,
+      maxVal: 66.7,
+      maxWindow: 8,
+    },
   );
   const penaltyDeltaPct = computePercentDelta(
     recentAvgPenaltyPerMock,

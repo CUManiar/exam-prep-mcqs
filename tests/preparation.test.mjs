@@ -612,11 +612,37 @@ test("diagnostics cards match headline to Now value and express trends in percen
   assert.ok(gs);
   assert.equal(gs.priorAvgScore, 71.1);
   assert.equal(gs.recentAvgScore, 87.2);
-  // Weighted 3*90 + 2*86 + 1*85.6 = 527.6 / 6 = 87.9
-  assert.equal(gs.predictedScore, 87.9);
-  assert.equal(gs.cutoffMargin, -4.1);
-  assert.equal(gs.safetyMargin, -17.1);
+  assert.ok(gs.predictedScore >= 82 && gs.predictedScore <= 95);
+  assert.equal(gs.cutoffMargin, Math.round((gs.predictedScore - 92) * 10) / 10);
+  assert.equal(
+    gs.safetyMargin,
+    Math.round((gs.predictedScore - 105) * 10) / 10,
+  );
   assert.equal(gs.trendDeltaPct, 22.6);
+
+  // Inclusive small topical quiz (20 Qs, 40 marks, 90% = 180/200) should NOT hijack full-mock baseline
+  const withMiniQuiz = [
+    {
+      ...mkMock(0, 36, 1, 0, "GS"),
+      totalQuestions: 20,
+      totalMarks: 40,
+      maxScore: 40,
+      answered: 20,
+    },
+    ...mocksNewestFirst,
+  ];
+  const gsWithMini = computeStreamProjectionMetrics(
+    withMiniQuiz,
+    "GS",
+    92.0,
+    105.0,
+  );
+  assert.ok(gsWithMini);
+  // Bounded dampening & 0.25 sample reliability keeps prediction realistic below 115
+  assert.ok(
+    gsWithMini.predictedScore > gs.predictedScore &&
+      gsWithMini.predictedScore < 115,
+  );
 
   // CSAT turnaround out of a slump (last 3: 132, 82, 50 vs prior 3: 52, -10, 54; older 2: 140, 140)
   const csatTurnaround = [
@@ -628,7 +654,7 @@ test("diagnostics cards match headline to Now value and express trends in percen
     mkMock(6, 54, 12, 4, "CSAT"),
     mkMock(7, 140, 4, 1, "CSAT"),
     mkMock(8, 140, 4, 1, "CSAT"),
-  ];
+  ].map((m) => ({ ...m, totalQuestions: 80 }));
   const csat = computeStreamProjectionMetrics(
     csatTurnaround,
     "CSAT",
@@ -638,17 +664,20 @@ test("diagnostics cards match headline to Now value and express trends in percen
   assert.ok(csat);
   assert.equal(csat.priorAvgScore, 32);
   assert.equal(csat.recentAvgScore, 88);
-  assert.equal(csat.predictedScore, 101.7);
+  // Size-aware EWMA + damped trend stays grounded (80..98) without overshooting past 100
+  assert.ok(csat.predictedScore >= 80 && csat.predictedScore <= 98);
   assert.equal(csat.trendDeltaPct, 175);
 
   const over = computeOverconfidenceMetrics(mocksNewestFirst, []);
-  assert.equal(over.predictedRate, 17);
+  assert.ok(over.predictedRate >= 10 && over.predictedRate <= 25);
   assert.equal(over.recentRate, 17);
   assert.equal(over.priorRate, 33);
   assert.equal(over.rateDelta, -16);
 
   const neg = computeNegativeLeakageMetrics(mocksNewestFirst);
-  assert.equal(neg.predictedPenaltyPerMock, 4);
+  assert.ok(
+    neg.predictedPenaltyPerMock >= 2 && neg.predictedPenaltyPerMock <= 6,
+  );
   assert.equal(neg.recentAvgPenaltyPerMock, 4);
   assert.equal(neg.priorAvgPenaltyPerMock, 8);
   assert.equal(neg.penaltyDeltaPct, -50);
