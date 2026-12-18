@@ -34,7 +34,7 @@ import {
   getCustomPapers,
 } from "../lib/storage";
 import {
-  parseQuestionnaireMarkdown,
+  hydratePaperParsedQuestions,
   parseMarkdownHeader,
 } from "../lib/markdownPaperParser";
 import {
@@ -142,24 +142,27 @@ export function ExamSessionView({
 
   const effectivePaper = useMemo<QuestionPaper>(() => {
     let p = { ...paper };
-    if (!p.parsedQuestions || p.parsedQuestions.length === 0) {
-      if (p.markdownContent) {
-        p.parsedQuestions = parseQuestionnaireMarkdown(p.markdownContent);
-      } else if (
-        p.qpUrl?.startsWith("local://") ||
-        p.id.startsWith("custom_md_")
-      ) {
-        const local = getCustomPapers().find((cp) => cp.id === p.id);
-        if (local?.parsedQuestions?.length) {
-          p = { ...local, ...p, parsedQuestions: local.parsedQuestions };
-        } else if (local?.markdownContent) {
-          p = {
-            ...local,
-            ...p,
-            parsedQuestions: parseQuestionnaireMarkdown(local.markdownContent),
-          };
-        }
+    if (
+      (!p.parsedQuestions || p.parsedQuestions.length === 0) &&
+      !p.markdownContent &&
+      (p.qpUrl?.startsWith("local://") || p.id.startsWith("custom_md_"))
+    ) {
+      const local = getCustomPapers().find((cp) => cp.id === p.id);
+      if (local) {
+        p = {
+          ...local,
+          ...p,
+          parsedQuestions:
+            p.parsedQuestions && p.parsedQuestions.length > 0
+              ? p.parsedQuestions
+              : local.parsedQuestions,
+          markdownContent: p.markdownContent || local.markdownContent,
+        };
       }
+    }
+    const hydratedQs = hydratePaperParsedQuestions(p);
+    if (hydratedQs !== p.parsedQuestions) {
+      p = { ...p, parsedQuestions: hydratedQs };
     }
     if ((!p.instructions || p.instructions.length === 0) && p.markdownContent) {
       p.instructions = parseMarkdownHeader(p.markdownContent).instructions;

@@ -26,8 +26,14 @@ import { isRetestPaper } from "../lib/retestUtils";
 import {
   getSubjectiveScopeLabel,
   inferSubjectiveTestScope,
+  resolveSubjectivePaperTotalMarks,
   SubjectiveTestScope,
 } from "../lib/subjective";
+import {
+  formatQuestionMarksSchedule,
+  hydratePaperParsedQuestions,
+  parseQuestionMarksSchedule,
+} from "../lib/markdownPaperParser";
 import {
   BookOpen,
   Search,
@@ -392,6 +398,7 @@ export function PapersView({
     useState<SubjectiveTestScope>("full");
   const [editIncludeInSubjDash, setEditIncludeInSubjDash] =
     useState<boolean>(true);
+  const [editMarksSchedule, setEditMarksSchedule] = useState<string>("");
   const [viewingSummaryPaper, setViewingSummaryPaper] =
     useState<QuestionPaper | null>(null);
 
@@ -431,6 +438,8 @@ export function PapersView({
     );
     setEditSubjectiveScope(inferSubjectiveTestScope(p));
     setEditIncludeInSubjDash(p.includeInSubjectiveDashboard !== false);
+    const hydratedQs = hydratePaperParsedQuestions(p);
+    setEditMarksSchedule(formatQuestionMarksSchedule(hydratedQs));
   };
 
   const handleSaveEdit = async () => {
@@ -438,13 +447,54 @@ export function PapersView({
     setEditError(null);
     setIsSavingEdit(true);
     try {
+      let nextParsedQuestions = editingPaper.parsedQuestions;
+      let nextTotalMarks = editTotalMarks;
+      let nextTotalQuestions = editTotalQuestions;
+
+      if (editingPaper.examType === "subjective" && editMarksSchedule.trim()) {
+        const schedule = parseQuestionMarksSchedule(editMarksSchedule);
+        const scheduledNos = Object.keys(schedule).map(Number);
+        if (scheduledNos.length > 0) {
+          const baseQs =
+            hydratePaperParsedQuestions(editingPaper) ||
+            editingPaper.parsedQuestions ||
+            [];
+          const byNo = new Map(baseQs.map((q) => [q.questionNo, { ...q }]));
+          nextTotalQuestions = Math.max(editTotalQuestions, ...scheduledNos);
+          for (let qNo = 1; qNo <= nextTotalQuestions; qNo++) {
+            const existing = byNo.get(qNo) || {
+              questionNo: qNo,
+              text: `Question ${qNo}`,
+              options: {},
+            };
+            if (schedule[qNo] !== undefined) {
+              existing.maxMarks = schedule[qNo];
+            }
+            byNo.set(qNo, existing);
+          }
+          nextParsedQuestions = Array.from(byNo.values()).sort(
+            (a, b) => a.questionNo - b.questionNo,
+          );
+          if (scheduledNos.length >= nextTotalQuestions) {
+            nextTotalMarks = resolveSubjectivePaperTotalMarks(
+              nextParsedQuestions,
+              undefined,
+              nextTotalQuestions,
+            );
+          }
+        }
+      }
+
       const updated: QuestionPaper = {
         ...editingPaper,
-        totalQuestions: editTotalQuestions,
-        totalMarks: editTotalMarks,
+        totalQuestions: nextTotalQuestions,
+        totalMarks: nextTotalMarks,
         correctMarks: editCorrectMarks,
         incorrectMarks: editIncorrectMarks,
         timeMinutes: editTimeMinutes,
+        ...(nextParsedQuestions
+          ? { parsedQuestions: nextParsedQuestions }
+          : {}),
         cutoffEnabled: editCutoffEnabled,
         cutoffType: editCutoffType,
         cutoffValue:
@@ -2334,6 +2384,52 @@ export function PapersView({
                           Mini / Topic Unit Test (Clarification)
                         </option>
                       </select>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-slate-700 font-bold">
+                          Per-Question Marks Schedule
+                        </label>
+                        {editMarksSchedule.trim() &&
+                          (() => {
+                            const parsed =
+                              parseQuestionMarksSchedule(editMarksSchedule);
+                            const vals = Object.values(parsed);
+                            if (vals.length === 0) return null;
+                            const sum =
+                              Math.round(
+                                vals.reduce((s, v) => s + v, 0) * 100,
+                              ) / 100;
+                            return (
+                              <span className="font-mono text-[10px] font-bold text-violet-700 bg-violet-100 px-1.5 py-0.5 rounded">
+                                {vals.length} Qs · {sum} pts
+                              </span>
+                            );
+                          })()}
+                      </div>
+                      <input
+                        type="text"
+                        value={editMarksSchedule}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setEditMarksSchedule(next);
+                          const parsed = parseQuestionMarksSchedule(next);
+                          const vals = Object.values(parsed);
+                          if (vals.length >= editTotalQuestions) {
+                            const sum =
+                              Math.round(
+                                vals.reduce((s, v) => s + v, 0) * 100,
+                              ) / 100;
+                            setEditTotalMarks(sum);
+                          }
+                        }}
+                        placeholder="e.g. Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
+                      />
+                      <span className="block text-[10px] text-slate-500 mt-1">
+                        Sets prior paper-setter max marks per question before
+                        evaluation.
+                      </span>
                     </div>
                     <label className="flex items-start gap-2 font-semibold text-slate-700 cursor-pointer">
                       <input

@@ -54,7 +54,6 @@ interface QuestionInspectorProps {
     assessment: SubjectiveAssessment,
     marks?: number,
   ) => void;
-  onSetSubjectiveMaxMarks?: (qNo: number, maxMarks?: number) => void;
   onNavigatePrev: () => void;
   onNavigateNext: () => void;
   onJumpToNextMistake?: () => void;
@@ -81,7 +80,6 @@ export function QuestionInspector({
   onToggleReviewed,
   onSaveEvaluationComment,
   onSetSubjectiveAssessment,
-  onSetSubjectiveMaxMarks,
   onNavigatePrev,
   onNavigateNext,
   onJumpToNextMistake,
@@ -159,15 +157,10 @@ export function QuestionInspector({
   const isSlow = (question.timeSpentSeconds || 0) >= 90;
 
   const fullMarks = getFullMarks(qNo);
-  const paperExplicitMaxMarks =
+  const explicitMaxMarks =
     parsedQuestion?.maxMarks && parsedQuestion.maxMarks > 0
       ? parsedQuestion.maxMarks
       : undefined;
-  const customExplicitMaxMarks =
-    question.customMaxMarks && question.customMaxMarks > 0
-      ? question.customMaxMarks
-      : undefined;
-  const explicitMaxMarks = customExplicitMaxMarks ?? paperExplicitMaxMarks;
   const maxMarksLabel =
     explicitMaxMarks !== undefined ? ` / ${explicitMaxMarks} pts` : " pts";
   const subjectiveAwardedMarks = isSubjective
@@ -622,68 +615,11 @@ export function QuestionInspector({
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Subjective Response Status &amp; Marks
               </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                {onSetSubjectiveMaxMarks && (
-                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                    <span>Max:</span>
-                    <input
-                      type="number"
-                      min={0.25}
-                      max={250}
-                      step="0.5"
-                      aria-label={`Max marks for Question ${qNo}`}
-                      placeholder={String(Number(fullMarks.toFixed(2)))}
-                      value={explicitMaxMarks ?? ""}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
-                        if (!raw) {
-                          onSetSubjectiveMaxMarks(qNo, undefined);
-                          return;
-                        }
-                        const num = Number(raw);
-                        if (Number.isFinite(num) && num > 0) {
-                          onSetSubjectiveMaxMarks(qNo, num);
-                        }
-                      }}
-                      className="w-14 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                    />
-                    <span className="text-slate-400">pts</span>
-                    {customExplicitMaxMarks !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => onSetSubjectiveMaxMarks(qNo, undefined)}
-                        className="ml-0.5 text-[10px] font-medium text-indigo-600 hover:underline cursor-pointer"
-                        title="Reset custom max marks to paper default"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </label>
-                )}
-                <span className="font-mono text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
-                  {subjectiveAwardedMarks}
-                  {maxMarksLabel}
-                </span>
-              </div>
+              <span className="font-mono text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                {subjectiveAwardedMarks}
+                {maxMarksLabel}
+              </span>
             </div>
-
-            {onSetSubjectiveMaxMarks && explicitMaxMarks === undefined && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                <span className="font-medium text-slate-500">
-                  Quick set max:
-                </span>
-                {[1, 2, 5, 10, 15, 20].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => onSetSubjectiveMaxMarks(qNo, preset)}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer"
-                  >
-                    {preset}M
-                  </button>
-                ))}
-              </div>
-            )}
 
             {rawCandidate && rawCandidate !== "attempted" && (
               <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1 shadow-2xs">

@@ -10,7 +10,10 @@ import {
 } from "./defaults";
 import { readJsonStore, writeJsonStore, deleteFile } from "./cloudStorage";
 import { findQuestionsForSyllabusTopic } from "./syllabusQuestionIndex";
-import { parseMarkdownHeader } from "./markdownPaperParser";
+import {
+  hydratePaperParsedQuestions,
+  parseMarkdownHeader,
+} from "./markdownPaperParser";
 import { resolveSubjectivePaperTotalMarks } from "./subjective";
 
 let adminClient: SupabaseClient | null | undefined;
@@ -38,7 +41,12 @@ function normalizePaper(row: Record<string, any>): QuestionPaper {
   const label = row.label || row.title || row.subject || "Imported paper";
   const markdownStr = row.markdown_content || row.markdownContent || undefined;
   const mdHeader = markdownStr ? parseMarkdownHeader(markdownStr) : undefined;
-  const parsedQs = row.parsed_questions || row.parsedQuestions || undefined;
+  const parsedQs = hydratePaperParsedQuestions({
+    parsedQuestions: row.parsed_questions || row.parsedQuestions || undefined,
+    markdownContent: markdownStr,
+    instructions: row.instructions || mdHeader?.instructions || undefined,
+    subject: row.subject || "",
+  });
   const examTypeVal = row.exam_type || row.examType || "objective";
   const paper: QuestionPaper = {
     id: row.id,

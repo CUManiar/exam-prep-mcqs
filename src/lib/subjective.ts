@@ -19,22 +19,13 @@ export const SUBJECTIVE_SUBMISSION_RULES: readonly string[] = [
 
 /**
  * Return ONLY an explicit per-question maxMarks declared by the paper setter
- * (via `ParsedQuestion.maxMarks`) or explicitly set by the student/evaluator
- * (`answer.customMaxMarks`). Returns `undefined` when neither exists so entered
- * marks (like 5.5 on an unweighted 60/16 paper) are never clipped artificially.
+ * (on `ParsedQuestion.maxMarks`). Returns `undefined` when the paper does not
+ * declare a per-question cap so entered marks are never clipped artificially.
  */
 export function getExplicitSubjectiveQuestionMaxMarks(
   questionNo: number,
   paper?: QuestionPaper | null,
-  answer?: Pick<QuestionAnswer, "customMaxMarks"> | null,
 ): number | undefined {
-  if (
-    answer?.customMaxMarks !== undefined &&
-    Number.isFinite(Number(answer.customMaxMarks)) &&
-    Number(answer.customMaxMarks) > 0
-  ) {
-    return Number(Number(answer.customMaxMarks).toFixed(6));
-  }
   const questions = paper?.parsedQuestions || [];
   const target = questions.find((q) => q.questionNo === questionNo);
   if (
@@ -410,9 +401,8 @@ export function computeSubjectiveAttemptMetrics(
 
   for (const qNo of qNos) {
     const ans = attempt.answers?.[qNo];
-    const explicitMax = getExplicitSubjectiveQuestionMaxMarks(qNo, paper, ans);
-    const qMax =
-      explicitMax ?? getSubjectiveQuestionMaxMarks(qNo, paper, fallbackPerQ);
+    const explicitMax = getExplicitSubjectiveQuestionMaxMarks(qNo, paper);
+    const qMax = getSubjectiveQuestionMaxMarks(qNo, paper, fallbackPerQ);
     const attempted = isSubjectiveQuestionAttempted(ans, hasSubmissionFile);
     const isGraded =
       ans !== undefined &&

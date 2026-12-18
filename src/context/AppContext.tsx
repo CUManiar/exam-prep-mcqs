@@ -67,7 +67,7 @@ import {
 } from "../lib/storage";
 import { isEphemeralPracticePaper } from "../lib/retestUtils";
 import {
-  parseQuestionnaireMarkdown,
+  hydratePaperParsedQuestions,
   parseMarkdownHeader,
 } from "../lib/markdownPaperParser";
 import { ConfirmationModal } from "../components/ConfirmationModal";
@@ -603,19 +603,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ),
               ];
 
-              // Ensure all markdown papers have their parsed questions & rules enriched
+              // Ensure all markdown/custom papers have their parsed questions & rules enriched
               const enriched = merged.map((p) => {
-                if (p.markdownContent) {
-                  if (!p.parsedQuestions || p.parsedQuestions.length === 0) {
-                    p.parsedQuestions = parseQuestionnaireMarkdown(
-                      p.markdownContent,
-                    );
-                  }
-                  if (!p.instructions || p.instructions.length === 0) {
-                    p.instructions = parseMarkdownHeader(
-                      p.markdownContent,
-                    ).instructions;
-                  }
+                const hydratedQs = hydratePaperParsedQuestions(p);
+                if (hydratedQs !== p.parsedQuestions) {
+                  p = { ...p, parsedQuestions: hydratedQs };
+                }
+                if (
+                  p.markdownContent &&
+                  (!p.instructions || p.instructions.length === 0)
+                ) {
+                  p = {
+                    ...p,
+                    instructions: parseMarkdownHeader(p.markdownContent)
+                      .instructions,
+                  };
                 }
                 return p;
               });
@@ -686,17 +688,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const enriched = loadedPapers
               .filter((p) => !isUserUploadedPaper(p) || !p.userId)
               .map((p) => {
-                if (p.markdownContent) {
-                  if (!p.parsedQuestions || p.parsedQuestions.length === 0) {
-                    p.parsedQuestions = parseQuestionnaireMarkdown(
-                      p.markdownContent,
-                    );
-                  }
-                  if (!p.instructions || p.instructions.length === 0) {
-                    p.instructions = parseMarkdownHeader(
-                      p.markdownContent,
-                    ).instructions;
-                  }
+                const hydratedQs = hydratePaperParsedQuestions(p);
+                if (hydratedQs !== p.parsedQuestions) {
+                  p = { ...p, parsedQuestions: hydratedQs };
+                }
+                if (
+                  p.markdownContent &&
+                  (!p.instructions || p.instructions.length === 0)
+                ) {
+                  p = {
+                    ...p,
+                    instructions: parseMarkdownHeader(p.markdownContent)
+                      .instructions,
+                  };
                 }
                 return p;
               });

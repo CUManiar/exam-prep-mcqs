@@ -1,6 +1,9 @@
 import { QuestionPaper } from "../types";
 import { inferPaperStream } from "../paperStream";
-import { parseMarkdownHeader } from "../markdownPaperParser";
+import {
+  hydratePaperParsedQuestions,
+  parseMarkdownHeader,
+} from "../markdownPaperParser";
 import { resolveSubjectivePaperTotalMarks } from "../subjective";
 import { getSupabaseClient, getUserProfile } from "./client";
 
@@ -86,7 +89,13 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
   }
   const markdownStr = row.markdown_content || row.markdownContent || undefined;
   const mdHeader = markdownStr ? parseMarkdownHeader(markdownStr) : undefined;
-  const parsedQs = row.parsed_questions || row.parsedQuestions || undefined;
+  const rawParsedQs = row.parsed_questions || row.parsedQuestions || undefined;
+  const parsedQs = hydratePaperParsedQuestions({
+    parsedQuestions: rawParsedQs,
+    markdownContent: markdownStr,
+    instructions: row.instructions || mdHeader?.instructions || undefined,
+    subject: row.subject || "",
+  });
   const examTypeVal = (row.exam_type || "objective") as any;
   return {
     id: row.id,

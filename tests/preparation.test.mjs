@@ -18,6 +18,8 @@ import { recordUsage } from "../src/lib/aiUsage.ts";
 import {
   extractQuestionMaxMarks,
   extractWordLimit,
+  formatQuestionMarksSchedule,
+  hydratePaperParsedQuestions,
   parseMarkdownHeader,
   parseQuestionMarksSchedule,
   parseQuestionnaireMarkdown,
@@ -1056,8 +1058,8 @@ test("Subjective stream classifier separates GS1..GS4, Essay, and Optional", () 
   );
 });
 
-test("Per-question marks schedule import and attempt customMaxMarks override 3.75 fallback", () => {
-  // 1. Parse Durkheim range marks schedule from import markdown header
+test("Prior paper per-question marks schedules, section headings, and legacy hydration", () => {
+  // 1. Parse Durkheim range marks schedule from import markdown header & format back cleanly
   const schedule = parseQuestionMarksSchedule(
     "Q1–7: 1, Q8–11: 2, Q12–14: 5, Q15: 10, Q16: 20",
   );
@@ -1082,41 +1084,57 @@ test("Per-question marks schedule import and attempt customMaxMarks override 3.7
   assert.equal(parsed[2].maxMarks, 1);
   assert.equal(parsed[15].maxMarks, 20);
   assert.equal(resolveSubjectivePaperTotalMarks(parsed), 60);
+  assert.equal(
+    formatQuestionMarksSchedule(parsed),
+    "Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20",
+  );
 
-  // 2. Unweighted paper without parsed maxMarks: customMaxMarks in attempt overrides 60/16 = 3.75 fallback,
-  // while legacy unflagged answer.maxMarks (3.75) stays ignored
-  const unweightedPaper = {
-    id: "custom_durkheim_unweighted",
+  // 2. Section headings and Q(marks): markers in markdown propagate to questions automatically
+  const sectionedMd = [
+    "## Section A (1 Mark each)",
+    "Q1. Define anomic suicide.",
+    "Q2. Define egoistic suicide.",
+    "## Section B (5 Marks each)",
+    "Q3 (10 marks): Special override question.",
+    "Q4. Standard Section B question.",
+  ].join("\n");
+  const sectionedParsed = parseQuestionnaireMarkdown(sectionedMd, "Sociology");
+  assert.equal(sectionedParsed[0].maxMarks, 1);
+  assert.equal(sectionedParsed[1].maxMarks, 1);
+  assert.equal(sectionedParsed[2].maxMarks, 10);
+  assert.equal(sectionedParsed[3].maxMarks, 5);
+
+  // 3. Hydrate legacy cached parsedQuestions that lacked maxMarks from markdownContent / instructions
+  const legacyPaper = {
+    id: "custom_durkheim_legacy",
     examType: "subjective",
     category: "mains",
     subject: "Sociology",
     totalQuestions: 16,
     totalMarks: 60,
-    correctMarks: 1,
-    incorrectMarks: 0,
+    parsedQuestions: Array.from({ length: 16 }, (_, i) => ({
+      questionNo: i + 1,
+      text: `Question ${i + 1}`,
+      options: {},
+      wordLimit: 20,
+    })),
+    markdownContent: md,
   };
-  assert.equal(
-    getExplicitSubjectiveQuestionMaxMarks(3, unweightedPaper, {
-      questionNo: 3,
-      selected: null,
-      maxMarks: 3.75,
-    }),
-    undefined,
-  );
-  assert.equal(
-    getExplicitSubjectiveQuestionMaxMarks(3, unweightedPaper, {
-      questionNo: 3,
-      selected: null,
-      customMaxMarks: 1,
-    }),
-    1,
-  );
-  assert.equal(getSubjectiveQuestionMaxMarks(3, unweightedPaper, 3.75, 1), 1);
-  // "Strong" button awards that question's own max (1 for Q3, 20 for Q16), not 3.75
+  const hydrated = hydratePaperParsedQuestions(legacyPaper);
+  assert.ok(hydrated);
+  assert.equal(hydrated[0].maxMarks, 1);
+  assert.equal(hydrated[2].maxMarks, 1);
+  assert.equal(hydrated[15].maxMarks, 20);
+
+  const hydratedPaper = { ...legacyPaper, parsedQuestions: hydrated };
+  assert.equal(getExplicitSubjectiveQuestionMaxMarks(3, hydratedPaper), 1);
+  assert.equal(getExplicitSubjectiveQuestionMaxMarks(16, hydratedPaper), 20);
+
+  // 4. "Strong" button awards that question's own prior paper max (1 for Q3, 20 for Q16), not 3.75
   assert.equal(
     getSubjectiveQuestionScoredMarks({
-      maxMarks: 1,
-      explicitMaxMarks: 1,
+      maxMarks: getSubjectiveQuestionMaxMarks(3, hydratedPaper),
+      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(3, hydratedPaper),
       assessment: "strong",
       isAttempted: true,
     }),
@@ -1124,14 +1142,17 @@ test("Per-question marks schedule import and attempt customMaxMarks override 3.7
   );
   assert.equal(
     getSubjectiveQuestionScoredMarks({
-      maxMarks: 20,
-      explicitMaxMarks: 20,
+      maxMarks: getSubjectiveQuestionMaxMarks(16, hydratedPaper),
+      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(
+        16,
+        hydratedPaper,
+      ),
       assessment: "strong",
       isAttempted: true,
     }),
     20,
   );
 
-  // 3. Trailing "5M" inline syntax in extractQuestionMaxMarks
+  // 5. Trailing "5M" inline syntax in extractQuestionMaxMarks
   assert.equal(extractQuestionMaxMarks("Discuss sacred vs profane — 5M"), 5);
 });

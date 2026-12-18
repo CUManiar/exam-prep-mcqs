@@ -998,7 +998,7 @@ function buildAttemptDetails(
               ? (paper?.totalMarks || attempt.totalMarks || 0) /
                   attempt.totalQuestions
               : undefined,
-            ans?.customMaxMarks,
+            getExplicitSubjectiveQuestionMaxMarks(qNo, paper),
           )
         : (paper?.correctMarks ?? attempt.correctMarks ?? null),
     };
@@ -1096,7 +1096,7 @@ function getFullMarks(
       qNo,
       paper,
       subjectiveMarksPerQ,
-      ans?.customMaxMarks,
+      getExplicitSubjectiveQuestionMaxMarks(qNo, paper),
     );
   }
   const effectiveCorrect =
@@ -1127,7 +1127,7 @@ function getAssessmentMarks(
   if (paper?.examType === "subjective") {
     return getSubjectiveQuestionScoredMarks({
       maxMarks: full,
-      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(qNo, paper, ans),
+      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(qNo, paper),
       assessment,
       subjectiveMarks,
       isAttempted: isSubjectiveQuestionAttempted(ans, hasSubmissionFile),
@@ -2231,14 +2231,7 @@ export function createPortalMcpServer(
                 .number()
                 .optional()
                 .describe(
-                  "Marks awarded for this question. If omitted for subjective strong/partial/no-attempt, derived from question's own max.",
-                ),
-              maxMarks: z
-                .number()
-                .positive()
-                .optional()
-                .describe(
-                  "Optional explicit per-question max marks for this question on the attempt (saved as customMaxMarks).",
+                  "Marks awarded for this question. If omitted for subjective strong/partial/no-attempt, derived from question's own max on the paper.",
                 ),
               assessment: z
                 .enum(["strong", "partial", "needs-work", "no-attempt"])
@@ -2344,21 +2337,8 @@ export function createPortalMcpServer(
 
         const isCloze =
           !isSubjective && isClozeQuestion(qNo, paper, currentAnswer);
-        const gradeCustomMax =
-          isSubjective &&
-          grade.maxMarks !== undefined &&
-          Number.isFinite(Number(grade.maxMarks)) &&
-          Number(grade.maxMarks) > 0
-            ? Number(Number(grade.maxMarks).toFixed(6))
-            : currentAnswer.customMaxMarks;
-        const workingAnswer: QuestionAnswer = {
-          ...currentAnswer,
-          ...(gradeCustomMax !== undefined
-            ? { customMaxMarks: gradeCustomMax }
-            : {}),
-        };
         const explicitMax = isSubjective
-          ? getExplicitSubjectiveQuestionMaxMarks(qNo, paper, workingAnswer)
+          ? getExplicitSubjectiveQuestionMaxMarks(qNo, paper)
           : undefined;
         const fullMarks = isCloze
           ? correctMarksPerQ
@@ -2411,7 +2391,7 @@ export function createPortalMcpServer(
 
         const timestamp = new Date().toISOString();
         updatedAnswers[qNo] = {
-          ...workingAnswer,
+          ...currentAnswer,
           selected: isCloze
             ? currentAnswer.selected
             : assessment === "no-attempt" && cappedMarks === 0

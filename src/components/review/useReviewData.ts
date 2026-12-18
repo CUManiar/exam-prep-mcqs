@@ -13,6 +13,7 @@ import {
   formatCustomIdentifier,
 } from "../../lib/defaults";
 import {
+  hydratePaperParsedQuestions,
   parseQuestionnaireMarkdown,
   parseMarkdownHeader,
   ParsedMarkdownHeader,
@@ -152,11 +153,18 @@ function resolveMaxScore(
 // ─── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
-  // Paper matching
-  const matchedPaper = useMemo(
+  // Paper matching (always hydrate missing paper-setter maxMarks/wordLimit from markdown/instructions)
+  const rawMatchedPaper = useMemo(
     () => matchPaper(attempt, papers),
     [papers, attempt.paperId, attempt.paperLabel],
   );
+  const matchedPaper = useMemo(() => {
+    if (!rawMatchedPaper) return undefined;
+    const hydratedQs = hydratePaperParsedQuestions(rawMatchedPaper);
+    return hydratedQs !== rawMatchedPaper.parsedQuestions
+      ? { ...rawMatchedPaper, parsedQuestions: hydratedQs }
+      : rawMatchedPaper;
+  }, [rawMatchedPaper]);
 
   const isMarkdownPaper = useMemo(
     () =>
@@ -189,12 +197,17 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   // Markdown parsing
   const markdownQuestions: ParsedQuestion[] = useMemo(() => {
-    if (matchedPaper?.parsedQuestions?.length)
-      return matchedPaper.parsedQuestions;
+    if (matchedPaper) {
+      const hydrated = hydratePaperParsedQuestions(matchedPaper);
+      if (hydrated?.length) return hydrated;
+    }
+    const found = getCustomPapers().find((p) => p.id === attempt.paperId);
+    if (found) {
+      const hydrated = hydratePaperParsedQuestions(found);
+      if (hydrated?.length) return hydrated;
+    }
     if (matchedPaper?.markdownContent)
       return parseQuestionnaireMarkdown(matchedPaper.markdownContent);
-    const found = getCustomPapers().find((p) => p.id === attempt.paperId);
-    if (found?.parsedQuestions?.length) return found.parsedQuestions;
     if (found?.markdownContent)
       return parseQuestionnaireMarkdown(found.markdownContent);
 
@@ -299,11 +312,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           qNo,
           matchedPaper,
           subjectiveMarksPerQ,
-          getExplicitSubjectiveQuestionMaxMarks(
-            qNo,
-            matchedPaper,
-            attempt.answers?.[qNo],
-          ),
+          getExplicitSubjectiveQuestionMaxMarks(qNo, matchedPaper),
         )
       : correctMarksPerQ;
 
@@ -319,7 +328,6 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(
           qNo,
           matchedPaper,
-          attempt.answers?.[qNo],
         ),
         assessment,
         subjectiveMarks,
