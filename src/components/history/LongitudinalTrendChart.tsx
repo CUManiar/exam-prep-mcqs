@@ -333,10 +333,10 @@ export function LongitudinalTrendChart({
     let cutoff: number | null = null;
     if (metric === "score") {
       if (subjectFilter === "csat") cutoff = 66.67;
-      else if (subjectFilter === "gs1") cutoff = 90.0;
+      else if (subjectFilter === "gs1") cutoff = 93.0;
     } else if (metric === "scorePct") {
       if (subjectFilter === "csat") cutoff = 33.3;
-      else if (subjectFilter === "gs1") cutoff = 45.0;
+      else if (subjectFilter === "gs1") cutoff = 46.5;
     }
 
     const dataMin = Math.min(...values);
@@ -540,7 +540,7 @@ export function LongitudinalTrendChart({
     const swingRange = Math.round((maxPct - minPct) * 10) / 10;
 
     const cutoffPctTarget =
-      subjectFilter === "csat" ? 33.3 : subjectFilter === "gs1" ? 45.0 : 45.0;
+      subjectFilter === "csat" ? 33.3 : subjectFilter === "gs1" ? 46.5 : 46.5;
     const clearedCount = paired.filter(
       (x) => x.diag.scorePct >= cutoffPctTarget,
     ).length;

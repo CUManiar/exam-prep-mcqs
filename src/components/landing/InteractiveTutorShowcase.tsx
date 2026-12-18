@@ -5,17 +5,11 @@ import Link from "next/link";
 import {
   ArrowRight,
   Bot,
-  Brain,
   Check,
-  CheckCircle2,
-  Copy,
   Download,
   Flame,
-  Info,
-  Lightbulb,
   Sparkles,
   User,
-  Zap,
 } from "lucide-react";
 import { PrepStage, ResponseFormat } from "../../lib/types";
 import { STAGE_METADATA } from "../revision/PrepStageSelector";

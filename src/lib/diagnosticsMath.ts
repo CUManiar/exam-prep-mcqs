@@ -1,6 +1,98 @@
 import type { Attempt, QuestionPaper } from "./types";
 import { inferPaperStream } from "./paperStream.ts";
 
+export type UpscCutoffCategory = "UR" | "EWS" | "OBC" | "SC" | "ST";
+
+export interface UpscCategoryBenchmark {
+  category: UpscCutoffCategory;
+  label: string;
+  cutoff: number;
+  borderlineLow: number;
+  borderlineHigh: number;
+  safe: number;
+  note: string;
+}
+
+/**
+ * Calibrated from official UPSC CSE Prelims GS Paper-I cutoffs (2019-2025):
+ * UR 2025 reached 92.66 (range 87.54-92.66 ex-2023), EWS 92.00, OBC 89.34, SC 84.00, ST 82.66.
+ */
+export const UPSC_CATEGORY_BENCHMARKS: Record<
+  UpscCutoffCategory,
+  UpscCategoryBenchmark
+> = {
+  UR: {
+    category: "UR",
+    label: "UR",
+    cutoff: 93,
+    borderlineLow: 88,
+    borderlineHigh: 96,
+    safe: 105,
+    note: "2025 UR cutoff was 92.66",
+  },
+  EWS: {
+    category: "EWS",
+    label: "EWS",
+    cutoff: 92,
+    borderlineLow: 86,
+    borderlineHigh: 95,
+    safe: 104,
+    note: "2025 EWS cutoff was 92.00",
+  },
+  OBC: {
+    category: "OBC",
+    label: "OBC",
+    cutoff: 90,
+    borderlineLow: 85,
+    borderlineHigh: 93,
+    safe: 102,
+    note: "2025 OBC cutoff was 89.34",
+  },
+  SC: {
+    category: "SC",
+    label: "SC",
+    cutoff: 84,
+    borderlineLow: 79,
+    borderlineHigh: 87,
+    safe: 96,
+    note: "2025 SC cutoff was 84.00",
+  },
+  ST: {
+    category: "ST",
+    label: "ST",
+    cutoff: 83,
+    borderlineLow: 74,
+    borderlineHigh: 86,
+    safe: 95,
+    note: "2025 ST cutoff was 82.66",
+  },
+};
+
+export type GsCutoffBandStatus =
+  "below" | "borderline" | "likely-clear" | "safe";
+
+export function evaluateGsCutoffBand(
+  score: number,
+  category: UpscCutoffCategory = "UR",
+): {
+  status: GsCutoffBandStatus;
+  label: string;
+  benchmark: UpscCategoryBenchmark;
+} {
+  const benchmark =
+    UPSC_CATEGORY_BENCHMARKS[category] || UPSC_CATEGORY_BENCHMARKS.UR;
+  if (score >= benchmark.safe) {
+    return { status: "safe", label: "Safe", benchmark };
+  }
+  if (score >= benchmark.borderlineHigh) {
+    return { status: "likely-clear", label: "Likely Clear", benchmark };
+  }
+  if (score >= benchmark.borderlineLow) {
+    return { status: "borderline", label: "Borderline", benchmark };
+  }
+  return { status: "below", label: "Below", benchmark };
+}
+
 export interface StreamProjectionMetrics {
   predictedScore: number;
   cutoffBenchmark: number;

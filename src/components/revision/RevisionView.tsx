@@ -3,16 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  BookOpen,
   Bot,
   Brain,
   Check,
-  ChevronDown,
   Cloud,
   Copy,
   Download,
   Flame,
-  GraduationCap,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,11 +23,9 @@ import {
   Square,
   Trash2,
   User,
-  X,
 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import {
-  clearRevisionConfig,
   getRevisionConfig,
   RevisionProviderConfig,
   sendRevisionQuery,

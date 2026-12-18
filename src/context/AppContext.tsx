@@ -37,7 +37,6 @@ import {
 import {
   getAttempts,
   saveAttempt,
-  saveAttemptsBatch,
   updateAttempt,
   deleteAttempt,
   getAllPapers,
@@ -56,7 +55,6 @@ import {
   saveCustomSyllabusMarkdown,
   removeLocalCustomPaper,
   saveCustomPaper,
-  saveCustomPapersBatch,
   saveEphemeralPracticePaper,
   getCustomPapers,
   getGuestReviewAttempt,

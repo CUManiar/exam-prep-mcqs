@@ -10,7 +10,10 @@ import {
   computeOverconfidenceMetrics,
   computeQuestionReliability,
   computeStreamProjectionMetrics,
+  evaluateGsCutoffBand,
   normalizeDiagnosticSubject,
+  UPSC_CATEGORY_BENCHMARKS,
+  UpscCutoffCategory,
 } from "../../lib/diagnosticsMath";
 import {
   AlertTriangle,
@@ -109,6 +112,22 @@ export function StrategicDiagnosticsWidget({
   papers,
 }: StrategicDiagnosticsWidgetProps) {
   const [activeCard, setActiveCard] = useState<CardId | null>(null);
+  const [gsCategory, setGsCategory] = useState<UpscCutoffCategory>(() => {
+    if (typeof window === "undefined") return "UR";
+    const saved = localStorage.getItem(
+      "exam_prep_cutoff_category",
+    ) as UpscCutoffCategory | null;
+    return saved && saved in UPSC_CATEGORY_BENCHMARKS ? saved : "UR";
+  });
+  const handleSelectGsCategory = (cat: UpscCutoffCategory) => {
+    setGsCategory(cat);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("exam_prep_cutoff_category", cat);
+      } catch {}
+    }
+  };
+  const gsBenchmark = UPSC_CATEGORY_BENCHMARKS[gsCategory];
   const sectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -143,10 +162,23 @@ export function StrategicDiagnosticsWidget({
       );
   }, [attempts, papers]);
 
-  // 1. PROJECTED PRELIMS SCORES — SEPARATE GS (92 / 105) & CSAT (66.67 / 75)
+  // 1. PROJECTED PRELIMS SCORES — GS (Category 2025 benchmark + borderline band) & CSAT (66.67 / 75)
   const projectedGS = useMemo(
-    () => computeStreamProjectionMetrics(completed, "GS", 92.0, 105.0),
-    [completed],
+    () =>
+      computeStreamProjectionMetrics(
+        completed,
+        "GS",
+        gsBenchmark.cutoff,
+        gsBenchmark.safe,
+      ),
+    [completed, gsBenchmark.cutoff, gsBenchmark.safe],
+  );
+  const gsBand = useMemo(
+    () =>
+      projectedGS
+        ? evaluateGsCutoffBand(projectedGS.predictedScore, gsCategory)
+        : null,
+    [projectedGS, gsCategory],
   );
   const projectedCSAT = useMemo(
     () => computeStreamProjectionMetrics(completed, "CSAT", 66.67, 75.0),
@@ -298,16 +330,6 @@ export function StrategicDiagnosticsWidget({
     };
   }, [completed, papers]);
 
-  const sureAccuracyPct =
-    sureMistakesAnalysis.totalSureAttempts > 0
-      ? Math.round(
-          ((sureMistakesAnalysis.totalSureAttempts -
-            sureMistakesAnalysis.totalSureMistakes) /
-            sureMistakesAnalysis.totalSureAttempts) *
-            100,
-        )
-      : 100;
-
   const cards: DiagnosticCardConfig[] = [
     {
       id: "gs",
@@ -347,36 +369,41 @@ export function StrategicDiagnosticsWidget({
               comparisonText: `Was ${projectedGS.priorAvgScore} → Now ${projectedGS.recentAvgScore}`,
             }
           : null,
-      subline: projectedGS ? (
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium">
-          <span
-            className={
-              projectedGS.cutoffMargin >= 0
-                ? "text-emerald-700 font-semibold"
-                : "text-rose-700 font-semibold"
-            }
-          >
-            Cut 92: {projectedGS.cutoffMargin >= 0 ? "+" : ""}
-            {projectedGS.cutoffMargin}
-          </span>
-          <span
-            className={
-              projectedGS.safetyMargin >= 0
-                ? "text-emerald-700 font-semibold"
-                : "text-amber-700 font-semibold"
-            }
-          >
-            Safe 105: {projectedGS.safetyMargin >= 0 ? "+" : ""}
-            {projectedGS.safetyMargin}
-          </span>
-        </div>
-      ) : (
-        <span className="text-[11px] text-slate-500">Need ≥1 GS mock</span>
-      ),
-      detailTitle: "GS Prelims Prediction",
+      subline:
+        projectedGS && gsBand ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium">
+            <span
+              className={
+                gsBand.status === "safe" || gsBand.status === "likely-clear"
+                  ? "text-emerald-700 font-semibold"
+                  : gsBand.status === "borderline"
+                    ? "text-amber-700 font-semibold"
+                    : "text-rose-700 font-semibold"
+              }
+              title={`Borderline zone ${gsBenchmark.borderlineLow}–${gsBenchmark.borderlineHigh} (${gsBenchmark.note})`}
+            >
+              {gsCategory} {gsBenchmark.cutoff}:{" "}
+              {projectedGS.cutoffMargin >= 0 ? "+" : ""}
+              {projectedGS.cutoffMargin}
+            </span>
+            <span
+              className={
+                projectedGS.safetyMargin >= 0
+                  ? "text-emerald-700 font-semibold"
+                  : "text-amber-700 font-semibold"
+              }
+            >
+              Safe {gsBenchmark.safe}:{" "}
+              {projectedGS.safetyMargin >= 0 ? "+" : ""}
+              {projectedGS.safetyMargin}
+            </span>
+          </div>
+        ) : (
+          <span className="text-[11px] text-slate-500">Need ≥1 GS mock</span>
+        ),
+      detailTitle: `GS Prelims Prediction (${gsBenchmark.label})`,
       detailHeaderRight: `${projectedGS?.mockCount ?? 0} GS mocks`,
-      detailDescription:
-        "Combines up to 8 mocks using recency EWMA + question-count reliability + damped trend (all marks normalized /200).",
+      detailDescription: `Combines up to 8 mocks using recency EWMA + question-count reliability + damped trend. ${gsBenchmark.note}; borderline zone ${gsBenchmark.borderlineLow}–${gsBenchmark.borderlineHigh}.`,
       detailRows: [
         ...(projectedGS?.priorAvgScore !== null && projectedGS
           ? [
@@ -406,16 +433,20 @@ export function StrategicDiagnosticsWidget({
             ]
           : []),
         {
-          label: "Target vs Cutoff (92):",
-          value: projectedGS
-            ? `${projectedGS.cutoffMargin >= 0 ? "+" : ""}${projectedGS.cutoffMargin} pts (${projectedGS.isQualifying ? "Pass" : "Short"})`
-            : "—",
-          valueClass: projectedGS?.isQualifying
-            ? "text-emerald-400 font-bold"
-            : "text-rose-400 font-bold",
+          label: `Band vs ${gsCategory} Cutoff (${gsBenchmark.cutoff}):`,
+          value:
+            projectedGS && gsBand
+              ? `${projectedGS.cutoffMargin >= 0 ? "+" : ""}${projectedGS.cutoffMargin} pts (${gsBand.label})`
+              : "—",
+          valueClass:
+            gsBand?.status === "safe" || gsBand?.status === "likely-clear"
+              ? "text-emerald-400 font-bold"
+              : gsBand?.status === "borderline"
+                ? "text-amber-300 font-bold"
+                : "text-rose-400 font-bold",
         },
         {
-          label: "Target vs Safe (105):",
+          label: `Safe Buffer (${gsBenchmark.safe}+):`,
           value: projectedGS
             ? `${projectedGS.safetyMargin >= 0 ? "+" : ""}${projectedGS.safetyMargin} pts (${projectedGS.isSafeBuffer ? "Safe" : "Gap"})`
             : "—",
@@ -424,8 +455,7 @@ export function StrategicDiagnosticsWidget({
             : "text-amber-400 font-bold",
         },
       ],
-      detailTip:
-        "Target 105+ predicted to comfortably clear official key variations.",
+      detailTip: `Keep predicted score above ${gsBenchmark.safe}+ (above the ${gsBenchmark.borderlineLow}–${gsBenchmark.borderlineHigh} danger zone) to absorb official key variance.`,
       detailTipClass: "text-indigo-300",
       popoverAlign: "left",
     },
@@ -838,24 +868,49 @@ export function StrategicDiagnosticsWidget({
                     {card.label}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  aria-label={`Show details for ${card.label}`}
-                  onClick={() => setActiveCard(isOpen ? null : card.id)}
-                  className={`inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                    isOpen
-                      ? "bg-indigo-50 text-indigo-700"
-                      : `text-slate-400 hover:bg-slate-100 hover:text-slate-700 ${card.infoHoverColor}`
-                  }`}
-                  title="Tap or hover for diagnostic breakdown"
-                >
-                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
-                  <ChevronDown
-                    className={`h-3 w-3 xl:hidden transition-transform ${isOpen ? "rotate-180" : ""}`}
-                    aria-hidden="true"
-                  />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {card.id === "gs" && (
+                    <select
+                      aria-label="GS cutoff category"
+                      value={gsCategory}
+                      onChange={(e) =>
+                        handleSelectGsCategory(
+                          e.target.value as UpscCutoffCategory,
+                        )
+                      }
+                      title="Select UPSC category cutoff target (2025 calibrated)"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 focus:border-indigo-400 focus:outline-none cursor-pointer"
+                    >
+                      {(
+                        Object.keys(
+                          UPSC_CATEGORY_BENCHMARKS,
+                        ) as UpscCutoffCategory[]
+                      ).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-label={`Show details for ${card.label}`}
+                    onClick={() => setActiveCard(isOpen ? null : card.id)}
+                    className={`inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      isOpen
+                        ? "bg-indigo-50 text-indigo-700"
+                        : `text-slate-400 hover:bg-slate-100 hover:text-slate-700 ${card.infoHoverColor}`
+                    }`}
+                    title="Tap or hover for diagnostic breakdown"
+                  >
+                    <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ChevronDown
+                      className={`h-3 w-3 xl:hidden transition-transform ${isOpen ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
               </div>
 
               {/* Primary Metric Value */}

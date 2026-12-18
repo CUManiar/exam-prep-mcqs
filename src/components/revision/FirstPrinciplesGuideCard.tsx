@@ -1,16 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Brain,
-  ChevronDown,
-  ChevronUp,
-  HelpCircle,
-  Lightbulb,
-  Sparkles,
-  ArrowRight,
-  BookOpen,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Lightbulb, ArrowRight } from "lucide-react";
 
 interface FirstPrinciplesGuideCardProps {
   onSelectPrompt: (prompt: string) => void;

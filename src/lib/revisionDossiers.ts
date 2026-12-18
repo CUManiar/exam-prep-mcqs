@@ -58,33 +58,3 @@ flowchart TD
 
   return report;
 }
-
-/**
- * Builds a comprehensive question dissection summary for active exam questions.
- */
-export function generateQuestionDissection(context: RevisionContext): string {
-  const q = context.question;
-  if (!q) return "";
-
-  const optionsText = q.options
-    ? Object.entries(q.options)
-        .map(([k, v]) => `- **(${k})**: ${v}`)
-        .join("\n")
-    : "";
-
-  return `### 🏛️ Question #${q.questionNo} Dissection: ${q.topic || "UPSC High-Yield Topic"}
-
-**Question Prompt**:
-> ${q.text}
-
-${optionsText ? `\n**Options**:\n${optionsText}\n` : ""}
-
-#### Official Answer Key: **Option (${q.answer || "Official Key"})**
-${q.explanation ? `\n**Official Explanation**:\n${q.explanation}\n` : ""}
-
-#### Elimination Technique
-- Deconstruct the statement qualifiers: identify absolute words (*only, all, always*) vs nuanced words (*can, generally, may*).
-- Check institutional attribution: Verify if the administering body is constitutional or statutory.
-
-${context.userAnswer ? `> [!NOTE]\n> **Your Response**: Selected **(${context.userAnswer.selected || "Unattempted"})** — ${context.userAnswer.isCorrect ? "Correct! ✅" : "Incorrect ❌. Review the trap above."}` : ""}`;
-}

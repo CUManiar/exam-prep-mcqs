@@ -29,6 +29,8 @@ import {
   resolveSubjectivePaperTotalMarks,
 } from "../src/lib/subjective.ts";
 import {
+  UPSC_CATEGORY_BENCHMARKS,
+  evaluateGsCutoffBand,
   computeNegativeLeakageMetrics,
   computeOverconfidenceMetrics,
   computeStreamProjectionMetrics,
@@ -749,4 +751,27 @@ test("MCP paper import validator rejects ambiguous or mismatched payloads strict
   );
   assert.equal(badMcqInSubj.valid, false);
   assert.match(badMcqInSubj.errors[0], /cannot include MCQ options/);
+});
+
+test("UPSC GS cutoff benchmarks and band evaluation reflect 2025-calibrated tiers", () => {
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.UR.cutoff, 93);
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.UR.safe, 105);
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.EWS.cutoff, 92);
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.OBC.cutoff, 90);
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.SC.cutoff, 84);
+  assert.equal(UPSC_CATEGORY_BENCHMARKS.ST.cutoff, 83);
+
+  assert.equal(evaluateGsCutoffBand(82.3, "UR").status, "below");
+  assert.equal(evaluateGsCutoffBand(87.9, "UR").status, "below");
+  assert.equal(evaluateGsCutoffBand(88, "UR").status, "borderline");
+  assert.equal(evaluateGsCutoffBand(93, "UR").status, "borderline");
+  assert.equal(evaluateGsCutoffBand(95.9, "UR").status, "borderline");
+  assert.equal(evaluateGsCutoffBand(96, "UR").status, "likely-clear");
+  assert.equal(evaluateGsCutoffBand(104.9, "UR").status, "likely-clear");
+  assert.equal(evaluateGsCutoffBand(105, "UR").status, "safe");
+
+  assert.equal(evaluateGsCutoffBand(86, "OBC").status, "borderline");
+  assert.equal(evaluateGsCutoffBand(93, "OBC").status, "likely-clear");
+  assert.equal(evaluateGsCutoffBand(85, "SC").status, "borderline");
+  assert.equal(evaluateGsCutoffBand(96, "SC").status, "safe");
 });

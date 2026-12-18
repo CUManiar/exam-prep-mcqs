@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   Sparkles,
   Flame,
-  ArrowRight,
   Layers,
   BookOpen,
   RotateCcw,

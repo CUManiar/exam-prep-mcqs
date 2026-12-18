@@ -77,94 +77,6 @@ export function isOfficialMockAttempt(
   );
 }
 
-export function normalizeClozeText(text: string): string {
-  if (!text) return "";
-  return text
-    .toLowerCase()
-    .replace(/[^\w\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export interface ClozeEvaluationResult {
-  isCorrect: boolean | null;
-  scoreFraction: number;
-  partial?: boolean;
-}
-
-export function evaluateClozeMatch(
-  userAnswer?: string | null,
-  refAnswer?: string | null,
-  explanation?: string | null,
-): ClozeEvaluationResult {
-  if (!userAnswer || !userAnswer.trim()) {
-    return { isCorrect: null, scoreFraction: 0 };
-  }
-
-  const uNorm = normalizeClozeText(userAnswer);
-  if (!uNorm) return { isCorrect: null, scoreFraction: 0 };
-
-  const targets: string[] = [];
-  if (refAnswer && refAnswer.trim()) {
-    targets.push(refAnswer.trim());
-    refAnswer.split(/\s*(?:\/|;|\bor\b)\s*/i).forEach((t) => {
-      const trimmed = t.trim();
-      if (trimmed && !targets.includes(trimmed)) targets.push(trimmed);
-    });
-  }
-
-  // 1. Direct or substring match on reference answer variants
-  for (const t of targets) {
-    const tNorm = normalizeClozeText(t);
-    if (!tNorm) continue;
-    if (uNorm === tNorm) {
-      return { isCorrect: true, scoreFraction: 1.0 };
-    }
-    if (tNorm.length >= 4 || /\d+/.test(tNorm)) {
-      if (uNorm.includes(tNorm) || tNorm.includes(uNorm)) {
-        return { isCorrect: true, scoreFraction: 1.0 };
-      }
-    }
-  }
-
-  // 2. Token overlap analysis against targets
-  const uWords = new Set(uNorm.split(" ").filter((w) => w.length > 2));
-  if (uWords.size > 0 && targets.length > 0) {
-    for (const t of targets) {
-      const tNorm = normalizeClozeText(t);
-      const tWords = new Set(tNorm.split(" ").filter((w) => w.length > 2));
-      if (tWords.size === 0) continue;
-      let matchCount = 0;
-      for (const w of uWords) {
-        if (tWords.has(w)) matchCount++;
-      }
-      const recall = matchCount / tWords.size;
-      const precision = matchCount / uWords.size;
-      if (recall >= 0.75 || (recall >= 0.5 && precision >= 0.5)) {
-        return { isCorrect: true, scoreFraction: 1.0 };
-      }
-      if (recall >= 0.4 || matchCount >= 2) {
-        return { isCorrect: true, scoreFraction: 0.5, partial: true };
-      }
-    }
-  }
-
-  // 3. Fallback to explanation if reference answer was absent or uninformative
-  if (explanation && (!refAnswer || refAnswer.trim().length < 3)) {
-    const expNorm = normalizeClozeText(explanation);
-    if (uNorm.length >= 4 && expNorm.includes(uNorm)) {
-      return { isCorrect: true, scoreFraction: 1.0 };
-    }
-  }
-
-  // If no reference answer or explanation exists at all, cannot evaluate automatically
-  if (!refAnswer && !explanation) {
-    return { isCorrect: null, scoreFraction: 0 };
-  }
-
-  return { isCorrect: false, scoreFraction: 0 };
-}
-
 export function parseAnswerKeyDetailed(text: string): {
   answers: Record<number, string>;
   explanations: Record<number, string>;
@@ -212,16 +124,6 @@ export function parseAnswerKeyDetailed(text: string): {
     }
   }
   return { answers, explanations };
-}
-
-export function parseAnswerKeyText(text: string): Record<number, string> {
-  return parseAnswerKeyDetailed(text).answers;
-}
-
-export function parseAnswerKeyExplanations(
-  text: string,
-): Record<number, string> {
-  return parseAnswerKeyDetailed(text).explanations;
 }
 
 export function formatTimeSeconds(seconds: number): string {

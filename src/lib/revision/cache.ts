@@ -4,7 +4,6 @@
  */
 
 const CACHE_PREFIX = "upsc_revision_cache_";
-const MAX_CACHE_ENTRIES = 50;
 
 function hashString(str: string): string {
   let hash = 0;

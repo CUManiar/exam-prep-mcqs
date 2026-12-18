@@ -67,7 +67,6 @@ import {
   XCircle,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   BookOpen,
   Edit3,
   UploadCloud,
@@ -334,11 +333,7 @@ export function ExamSessionView({
       }
     }
   }, [isScanUploadPhase, submissionFiles, aiEvalProvider]);
-  const [isUploadingScan, setIsUploadingScan] = useState<boolean>(false);
   const [fullBookletUrl, setFullBookletUrl] = useState<string | undefined>(
-    undefined,
-  );
-  const [fullBookletName, setFullBookletName] = useState<string | undefined>(
     undefined,
   );
 
@@ -1384,28 +1379,6 @@ export function ExamSessionView({
         subjectiveAssessment: undefined,
       },
     }));
-  };
-
-  // Upload complete exam handwritten answer booklet (Single PDF for entire mock)
-  const handleUploadFullBooklet = async (file: File) => {
-    setIsUploadingScan(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/upload-submission", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (data.ok) {
-        setFullBookletUrl(data.url);
-        setFullBookletName(data.fileName);
-      }
-    } catch (err) {
-      console.error("Failed to upload full booklet:", err);
-    } finally {
-      setIsUploadingScan(false);
-    }
   };
 
   // Computed counts & status
@@ -4281,7 +4254,6 @@ export function ExamSessionView({
                                 .catch(() => null);
                               if (upRes.ok && upData?.ok && upData?.url) {
                                 setFullBookletUrl(upData.url);
-                                setFullBookletName(upData.fileName);
                                 return upData.url as string;
                               }
                             } catch (upErr: any) {

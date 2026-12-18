@@ -13,7 +13,6 @@ import {
   BookOpen,
   Send,
   Loader2,
-  Trash2,
   Plus,
   Copy,
   Check,
@@ -31,10 +30,8 @@ import {
   Target,
   RotateCcw,
   Square,
-  TrendingUp,
   BarChart3,
   GitCompare,
-  ArrowRight,
 } from "lucide-react";
 import {
   MainsEvaluationResult,
@@ -43,13 +40,11 @@ import {
   MainsQuestionItem,
   loadMainsSessions,
   saveMainsSessions,
-  normalizeSessionQuestions,
   normalizeSessionAttempts,
   migrateMainsSessionsToSingleQuestionBooklet,
   isImageBlankOrNegligible,
   formatMainsDefaultTitle,
   recordDeletedMainsSessionId,
-  loadMainsSessionsFromIndexedDB,
   getSessionWithFullImagesFromIDB,
 } from "@/lib/mainsEvaluation";
 import { MainsAttemptComparisonView } from "./MainsAttemptComparisonView";
@@ -104,7 +99,7 @@ export function MainsEvaluationView() {
   const [isComparingAttempts, setIsComparingAttempts] =
     useState<boolean>(false);
   const [questions, setQuestions] = useState<MainsQuestionItem[]>([]);
-  const [activeQuestionIndex, setActiveQuestionIndex] = useState<number>(0);
+  const activeQuestionIndex = 0;
   const [isFormExpanded, setIsFormExpanded] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"pyq" | "booklet" | "dashboard">(
     () => (searchParams.get("q") ? "booklet" : "pyq"),
@@ -632,40 +627,6 @@ export function MainsEvaluationView() {
         handleNewEvaluation();
       }
     }
-  };
-
-  const handleSaveHumanScore = (score: number) => {
-    if (!evaluation) return;
-    const updatedEval: MainsEvaluationResult = {
-      ...evaluation,
-      humanScore: score,
-    };
-    setEvaluation(updatedEval);
-
-    setAttempts((prev) => {
-      const copy = [...prev];
-      if (copy[activeAttemptIndex]) {
-        copy[activeAttemptIndex] = {
-          ...copy[activeAttemptIndex],
-          evaluation: updatedEval,
-        };
-      }
-      return copy;
-    });
-
-    setSessions((prev) => {
-      const updated = prev.map((s) => {
-        if (s.id === currentSessionId) {
-          const atts = (s.attempts || []).map((a, i) =>
-            i === activeAttemptIndex ? { ...a, evaluation: updatedEval } : a,
-          );
-          return { ...s, attempts: atts, evaluation: updatedEval };
-        }
-        return s;
-      });
-      persistSessions(updated);
-      return updated;
-    });
   };
 
   // Helper to load PDF.js dynamically

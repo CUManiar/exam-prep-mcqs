@@ -18,7 +18,6 @@ import {
   LogOut,
   Palette,
   RotateCcw,
-  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,

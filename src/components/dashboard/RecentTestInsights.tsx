@@ -287,7 +287,7 @@ export function RecentTestInsights({
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-200/80 pt-2">
-              <span>Prelims Cutoff Benchmark ~45–50%</span>
+              <span>Prelims Cutoff Benchmark ~46.5–52.5% (93–105)</span>
               <span className="text-slate-600 font-semibold">
                 Latest:{" "}
                 {trajectoryPoints[trajectoryPoints.length - 1]?.scorePct}% Score
