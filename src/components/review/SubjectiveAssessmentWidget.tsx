@@ -8,6 +8,7 @@ interface SubjectiveAssessmentWidgetProps {
   isSubjective?: boolean;
   partialMarks?: number;
   maxPartialMarks: number;
+  explicitMaxMarks?: number;
   penaltyMarks?: number;
   onChange: (assessment: SubjectiveAssessment) => void;
   onPartialMarksChange: (marks: number) => void;
@@ -20,23 +21,28 @@ export function SubjectiveAssessmentWidget({
   isSubjective = false,
   partialMarks,
   maxPartialMarks,
+  explicitMaxMarks,
   penaltyMarks,
   onChange,
   onPartialMarksChange,
   compact = false,
 }: SubjectiveAssessmentWidgetProps) {
+  const hasExplicitMax = !isSubjective || explicitMaxMarks !== undefined;
+  const effectiveMax = explicitMaxMarks ?? maxPartialMarks;
   const currentPartialMarks =
     partialMarks !== undefined
       ? partialMarks
       : value === "needs-work" && isSubjective
         ? 0
-        : maxPartialMarks * 0.5;
+        : effectiveMax * 0.5;
 
   const options = [
     {
       value: "strong" as const,
       label: isSubjective ? "Strong" : "Exact / Strong",
-      points: `+${maxPartialMarks.toFixed(2)} pts`,
+      points: hasExplicitMax
+        ? `+${effectiveMax.toFixed(2)} pts`
+        : `+${maxPartialMarks.toFixed(2)} avg`,
       description: "Full marks awarded",
       active: "border-emerald-600 bg-emerald-600 text-white shadow-xs",
       idle: "border-emerald-200 text-emerald-800 hover:bg-emerald-50",
@@ -174,22 +180,20 @@ export function SubjectiveAssessmentWidget({
             <input
               type="number"
               min={0}
-              max={maxPartialMarks}
+              max={hasExplicitMax ? effectiveMax : undefined}
               step="0.25"
               value={currentPartialMarks}
               onChange={(event) => {
                 event.stopPropagation();
+                const raw = Math.max(0, Number(event.target.value) || 0);
                 onPartialMarksChange(
-                  Math.min(
-                    maxPartialMarks,
-                    Math.max(0, Number(event.target.value) || 0),
-                  ),
+                  hasExplicitMax ? Math.min(effectiveMax, raw) : raw,
                 );
               }}
               className="w-16 rounded-md border border-amber-300 bg-white px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-950 shadow-2xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
             />
             <span className="text-[11px] font-mono font-semibold text-amber-900">
-              / {maxPartialMarks.toFixed(2)} pts
+              {hasExplicitMax ? `/ ${effectiveMax.toFixed(2)} pts` : "pts"}
             </span>
           </div>
         </div>

@@ -18,18 +18,15 @@ export const SUBJECTIVE_SUBMISSION_RULES: readonly string[] = [
 ];
 
 /**
- * Resolve the effective paper-setter maximum marks for a specific subjective question.
- * Priority:
- * 1) Explicit `ParsedQuestion.maxMarks` on that question
- * 2) Remaining paper `totalMarks` distributed evenly across questions without explicit `maxMarks`
- * 3) Uniform `fallbackPerQ` (`paper.totalMarks / paper.totalQuestions`)
+ * Return ONLY an explicit per-question maxMarks declared by the paper setter
+ * (either via `ParsedQuestion.maxMarks` or inline in question text). Returns
+ * `undefined` when the paper does not declare a per-question cap so entered
+ * marks (like 5.5 on an unweighted 60/16 paper) are never clipped artificially.
  */
-export function getSubjectiveQuestionMaxMarks(
+export function getExplicitSubjectiveQuestionMaxMarks(
   questionNo: number,
   paper?: QuestionPaper | null,
-  fallbackPerQ?: number,
-  answerMaxMarks?: number,
-): number {
+): number | undefined {
   const questions = paper?.parsedQuestions || [];
   const target = questions.find((q) => q.questionNo === questionNo);
   if (
@@ -37,20 +34,38 @@ export function getSubjectiveQuestionMaxMarks(
     Number.isFinite(Number(target.maxMarks)) &&
     Number(target.maxMarks) > 0
   ) {
-    return Math.round(Number(target.maxMarks) * 100) / 100;
+    return Number(Number(target.maxMarks).toFixed(6));
   }
+  return undefined;
+}
+
+/**
+ * Resolve the effective paper-setter maximum marks for a specific subjective question.
+ * Priority:
+ * 1) Explicit `ParsedQuestion.maxMarks` on that question
+ * 2) Remaining paper `totalMarks` distributed evenly across questions without explicit `maxMarks`
+ * 3) Uniform `fallbackPerQ` (`paper.totalMarks / paper.totalQuestions`) or `paper.correctMarks`
+ */
+export function getSubjectiveQuestionMaxMarks(
+  questionNo: number,
+  paper?: QuestionPaper | null,
+  fallbackPerQ?: number,
+  answerMaxMarks?: number,
+): number {
+  const explicit = getExplicitSubjectiveQuestionMaxMarks(questionNo, paper);
+  if (explicit !== undefined) return explicit;
 
   if (
     answerMaxMarks !== undefined &&
     Number.isFinite(Number(answerMaxMarks)) &&
     Number(answerMaxMarks) > 0
   ) {
-    return Math.round(Number(answerMaxMarks) * 100) / 100;
+    return Number(Number(answerMaxMarks).toFixed(6));
   }
 
   const totalQuestions = Math.max(
     paper?.totalQuestions || 0,
-    questions.length || 0,
+    (paper?.parsedQuestions || []).length || 0,
   );
   const paperTotalMarks =
     paper?.totalMarks !== undefined && Number(paper.totalMarks) > 0
@@ -58,6 +73,7 @@ export function getSubjectiveQuestionMaxMarks(
       : 0;
 
   if (totalQuestions > 0 && paperTotalMarks > 0) {
+    const questions = paper?.parsedQuestions || [];
     const explicitQuestions = questions.filter(
       (q) =>
         q.maxMarks !== undefined &&
@@ -73,11 +89,9 @@ export function getSubjectiveQuestionMaxMarks(
       totalQuestions - explicitQuestions.length,
     );
     if (unmarkedCount > 0 && paperTotalMarks > knownSum) {
-      return (
-        Math.round(((paperTotalMarks - knownSum) / unmarkedCount) * 100) / 100
-      );
+      return Number(((paperTotalMarks - knownSum) / unmarkedCount).toFixed(6));
     }
-    return Math.round((paperTotalMarks / totalQuestions) * 100) / 100;
+    return Number((paperTotalMarks / totalQuestions).toFixed(6));
   }
 
   if (
@@ -85,7 +99,15 @@ export function getSubjectiveQuestionMaxMarks(
     Number.isFinite(fallbackPerQ) &&
     fallbackPerQ > 0
   ) {
-    return Math.round(fallbackPerQ * 100) / 100;
+    return Number(fallbackPerQ.toFixed(6));
+  }
+
+  if (
+    paper?.correctMarks !== undefined &&
+    Number.isFinite(Number(paper.correctMarks)) &&
+    Number(paper.correctMarks) > 0
+  ) {
+    return Number(Number(paper.correctMarks).toFixed(6));
   }
 
   return 10;
@@ -241,19 +263,19 @@ export function getMarksScaleRubricNote(
 
 /**
  * Determine whether a subjective question counts as attempted.
- * Counts as attempted when explicit marks (> 0 or explicit grading with non-"no-attempt"
- * tag), written answer/selected status, uploaded file, or scratchpad note exists.
+ * Counts as attempted if `subjectiveMarks` is set, a written response/note or
+ * answer file exists, or a non-`no-attempt` assessment was assigned.
  */
 export function isSubjectiveQuestionAttempted(
   answer?: QuestionAnswer | null,
   hasSubmissionFile = false,
 ): boolean {
-  if (!answer) return false;
+  if (!answer) return hasSubmissionFile;
   if (answer.subjectiveAssessment === "no-attempt") return false;
   if (
     answer.subjectiveMarks !== undefined &&
-    Number.isFinite(Number(answer.subjectiveMarks)) &&
-    Number(answer.subjectiveMarks) > 0
+    answer.subjectiveMarks !== null &&
+    Number.isFinite(Number(answer.subjectiveMarks))
   ) {
     return true;
   }
@@ -270,35 +292,24 @@ export function isSubjectiveQuestionAttempted(
     return true;
   }
   if (answer.subjectiveAssessment !== undefined) {
-    if (answer.subjectiveAssessment !== "needs-work") {
-      return true;
-    }
-    if (
-      answer.evaluationComment &&
-      /\bnot\s+attempted\b/i.test(answer.evaluationComment)
-    ) {
-      return false;
-    }
-    return hasSubmissionFile || answer.subjectiveMarks !== undefined;
+    return true;
   }
-  return false;
+  return hasSubmissionFile;
 }
 
 /**
  * Resolve scored marks for a subjective question.
  * Qualitative tags ("strong", "partial", "needs-work") are feedback only;
- * any entered subjectiveMarks is preserved (clamped to [0, maxMarks]).
+ * any entered subjectiveMarks is preserved with exact precision (no rounding
+ * and no cap at paper.correctMarks — capped only at that question's own explicit max).
  */
 export function getSubjectiveQuestionScoredMarks(params: {
   maxMarks: number;
+  explicitMaxMarks?: number;
   assessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
   isAttempted: boolean;
 }): number {
-  const cap =
-    Number.isFinite(params.maxMarks) && params.maxMarks > 0
-      ? params.maxMarks
-      : 0;
   const hasExplicitMarks =
     params.subjectiveMarks !== undefined &&
     params.subjectiveMarks !== null &&
@@ -308,19 +319,32 @@ export function getSubjectiveQuestionScoredMarks(params: {
 
   if (hasExplicitMarks) {
     const raw = Math.max(0, Number(params.subjectiveMarks));
-    const capped = cap > 0 ? Math.min(cap, raw) : raw;
-    return Math.round(capped * 100) / 100;
+    const cap =
+      params.explicitMaxMarks !== undefined &&
+      Number.isFinite(params.explicitMaxMarks) &&
+      params.explicitMaxMarks > 0
+        ? params.explicitMaxMarks
+        : undefined;
+    const capped = cap !== undefined ? Math.min(cap, raw) : raw;
+    return Number(capped.toFixed(6));
   }
 
   if (!params.isAttempted) return 0;
-  if (params.assessment === "strong") return cap;
-  if (params.assessment === "partial") return Math.round(cap * 0.5 * 100) / 100;
+  const fallbackCap =
+    Number.isFinite(params.maxMarks) && params.maxMarks > 0
+      ? params.maxMarks
+      : 0;
+  if (params.assessment === "strong") return Number(fallbackCap.toFixed(6));
+  if (params.assessment === "partial") {
+    return Number((fallbackCap * 0.5).toFixed(6));
+  }
   return 0;
 }
 
 /**
  * Compute aggregate score, attempted marks yield (%), and band counts
- * for a subjective attempt using per-question maxMarks.
+ * for a subjective attempt. Uses one shared formula across MCP, UI, Dashboard,
+ * and History analytics.
  */
 export function computeSubjectiveAttemptMetrics(
   attempt: Pick<
@@ -363,7 +387,7 @@ export function computeSubjectiveAttemptMetrics(
   const fallbackPerQ = totalQ > 0 ? resolvedTotalMarks / totalQ : 10;
 
   let score = 0;
-  let attemptedMaxMarks = 0;
+  let gradedMaxMarks = 0;
   let answered = 0;
   let strongCount = 0;
   let partialCount = 0;
@@ -378,41 +402,49 @@ export function computeSubjectiveAttemptMetrics(
 
   for (const qNo of qNos) {
     const ans = attempt.answers?.[qNo];
-    const qMax = getSubjectiveQuestionMaxMarks(
-      qNo,
-      paper,
-      fallbackPerQ,
-      ans?.maxMarks,
-    );
+    const explicitMax = getExplicitSubjectiveQuestionMaxMarks(qNo, paper);
+    const qMax = getSubjectiveQuestionMaxMarks(qNo, paper, fallbackPerQ);
     const attempted = isSubjectiveQuestionAttempted(ans, hasSubmissionFile);
+    const isGraded =
+      ans !== undefined &&
+      ((ans.subjectiveMarks !== undefined &&
+        ans.subjectiveMarks !== null &&
+        Number.isFinite(Number(ans.subjectiveMarks))) ||
+        (ans.subjectiveAssessment !== undefined &&
+          ans.subjectiveAssessment !== "no-attempt"));
+
     if (attempted) {
       answered += 1;
-      attemptedMaxMarks += qMax;
       if (ans?.subjectiveAssessment === "strong") strongCount += 1;
       else if (ans?.subjectiveAssessment === "partial") partialCount += 1;
       else if (ans?.subjectiveAssessment === "needs-work") needsWorkCount += 1;
     }
+    if (attempted || isGraded) {
+      gradedMaxMarks += qMax;
+    }
     score += getSubjectiveQuestionScoredMarks({
       maxMarks: qMax,
+      explicitMaxMarks: explicitMax,
       assessment: ans?.subjectiveAssessment,
       subjectiveMarks: ans?.subjectiveMarks,
       isAttempted: attempted,
     });
   }
 
-  score = Math.round(score * 100) / 100;
-  const maxScore = Math.round(resolvedTotalMarks * 100) / 100;
-  attemptedMaxMarks = Math.round(attemptedMaxMarks * 100) / 100;
+  // Avoid floating-point epsilon noise without rounding 0.25 / 0.75 marks
+  score = Number(score.toFixed(6));
+  const maxScore = Number(resolvedTotalMarks.toFixed(6));
+  gradedMaxMarks = Number(gradedMaxMarks.toFixed(6));
 
   return {
     score,
     maxScore,
-    attemptedMaxMarks,
+    attemptedMaxMarks: gradedMaxMarks,
     percentagePct:
-      maxScore > 0 ? Math.round((score / maxScore) * 1000) / 10 : 0,
+      maxScore > 0 ? Math.round((score / maxScore) * 10000) / 100 : 0,
     attemptYieldPct:
-      attemptedMaxMarks > 0
-        ? Math.round((score / attemptedMaxMarks) * 1000) / 10
+      gradedMaxMarks > 0
+        ? Math.round((score / gradedMaxMarks) * 10000) / 100
         : 0,
     answered,
     strongCount,

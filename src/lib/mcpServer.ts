@@ -63,6 +63,7 @@ import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, hasMcpScope } from "./mcpAuth";
 import { PAPER_IMPORT_SPEC, validatePaperImportInput } from "./mcpPaperSpec";
 import {
   computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionScoredMarks,
   getSubjectiveScopeLabel,
@@ -734,9 +735,24 @@ function createImportedPaper(
   };
 }
 
-function summarizeProgress(papers: QuestionPaper[], attempts: Attempt[]) {
-  const sortedAttempts = sortAttemptsLatestFirst(attempts);
+function normalizeReadAttempt(
+  attempt: Attempt,
+  paper?: QuestionPaper | null,
+): Attempt {
+  const isSubjective =
+    attempt.examType === "subjective" || paper?.examType === "subjective";
+  if (!isSubjective || Object.keys(attempt.answers || {}).length === 0) {
+    return attempt;
+  }
+  return recalculateAttemptGrades(attempt, paper);
+}
+
+function summarizeProgress(papers: QuestionPaper[], rawAttempts: Attempt[]) {
   const paperMap = new Map(papers.map((paper) => [paper.id, paper]));
+  const attempts = rawAttempts.map((a) =>
+    normalizeReadAttempt(a, paperMap.get(a.paperId)),
+  );
+  const sortedAttempts = sortAttemptsLatestFirst(attempts);
   const totalScore = attempts.reduce(
     (sum, attempt) => sum + Number(attempt.score || 0),
     0,
@@ -850,7 +866,11 @@ function attemptSummary(attempt: Attempt, paper?: QuestionPaper | null) {
   };
 }
 
-function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
+function buildAttemptDetails(
+  rawAttempt: Attempt,
+  paper?: QuestionPaper | null,
+) {
+  const attempt = normalizeReadAttempt(rawAttempt, paper);
   const isSubjective =
     attempt.examType === "subjective" || paper?.examType === "subjective";
   const hasSubmissionFile = Boolean(
@@ -1075,6 +1095,7 @@ function getAssessmentMarks(
   if (paper?.examType === "subjective") {
     return getSubjectiveQuestionScoredMarks({
       maxMarks: full,
+      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(qNo, paper),
       assessment,
       subjectiveMarks,
       isAttempted: isSubjectiveQuestionAttempted(ans, hasSubmissionFile),
@@ -1522,7 +1543,9 @@ export function createPortalMcpServer(
                 }, new Map<string, Attempt>())
                 .values(),
             ]);
-      const selected = candidateAttempts.slice(0, limit ?? 20);
+      const selected = candidateAttempts
+        .slice(0, limit ?? 20)
+        .map((a) => normalizeReadAttempt(a, paperById.get(a.paperId)));
       const totalScore = selected.reduce(
         (sum, attempt) => sum + Number(attempt.score || 0),
         0,
@@ -2156,18 +2179,26 @@ export function createPortalMcpServer(
 
         const isCloze =
           !isSubjective && isClozeQuestion(qNo, paper, currentAnswer);
+        const explicitMax = isSubjective
+          ? getExplicitSubjectiveQuestionMaxMarks(qNo, paper)
+          : undefined;
         const fullMarks = isCloze
           ? correctMarksPerQ
           : getSubjectiveQuestionMaxMarks(
               qNo,
               paper,
               subjectiveMarksPerQ,
-              currentAnswer.maxMarks,
+              explicitMax,
             );
-        const cappedMarks =
-          Math.round(
-            Math.min(fullMarks, Math.max(0, Number(grade.marks) || 0)) * 100,
-          ) / 100;
+        const rawMarks = Math.max(0, Number(grade.marks) || 0);
+        const cappedMarks = Number(
+          (isSubjective
+            ? explicitMax !== undefined
+              ? Math.min(explicitMax, rawMarks)
+              : rawMarks
+            : Math.min(fullMarks, rawMarks)
+          ).toFixed(6),
+        );
 
         const assessment: SubjectiveAssessment =
           grade.assessment ||
@@ -2203,7 +2234,9 @@ export function createPortalMcpServer(
               : (currentAnswer.selected ?? null),
           subjectiveAssessment: assessment,
           subjectiveMarks: cappedMarks,
-          ...(isSubjective ? { maxMarks: fullMarks } : {}),
+          ...(isSubjective && explicitMax !== undefined
+            ? { maxMarks: explicitMax }
+            : {}),
           isCorrect,
           ...(grade.note !== undefined
             ? {

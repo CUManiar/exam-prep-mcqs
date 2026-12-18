@@ -23,6 +23,7 @@ import {
 } from "../src/lib/markdownPaperParser.ts";
 import {
   computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
   getMarksScaleRubricNote,
   getSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionScoredMarks,
@@ -781,27 +782,7 @@ test("UPSC GS cutoff benchmarks and band evaluation reflect 2025-calibrated tier
 });
 
 test("Subjective evaluation preserves needs-work marks, per-question caps, attempt status, and yield", () => {
-  // Variable per-question marks summing to 60 (even if paper.correctMarks was mistakenly 1)
-  const marksList = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 10, 14];
-  const paper = {
-    id: "subj_durkheim",
-    examType: "subjective",
-    category: "mains",
-    subject: "Sociology",
-    label: "Sociology Topic Paper - Durkheim Suicide",
-    totalQuestions: 16,
-    totalMarks: 60,
-    correctMarks: 1,
-    incorrectMarks: 0,
-    parsedQuestions: marksList.map((m, idx) => ({
-      questionNo: idx + 1,
-      text: `Q${idx + 1}`,
-      options: {},
-      maxMarks: m,
-    })),
-  };
-
-  // Exact Durkheim marks summing to 20.25 across strong, partial, and needs-work (with Q11, Q13, Q15, Q16 selected: null)
+  // Exact Durkheim marks [1, 1, 0, 0.5, 0.5, 0.5, 0, 1, 0.75, 1.5, 0.5, 2.5, 1, 0.5, 3.5, 5.5] -> 20.25 / 60 (33.75%)
   const answers = {
     1: {
       questionNo: 1,
@@ -818,8 +799,8 @@ test("Subjective evaluation preserves needs-work marks, per-question caps, attem
     3: {
       questionNo: 3,
       selected: "attempted",
-      subjectiveAssessment: "partial",
-      subjectiveMarks: 0.5,
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 0,
     },
     4: {
       questionNo: 4,
@@ -842,14 +823,14 @@ test("Subjective evaluation preserves needs-work marks, per-question caps, attem
     7: {
       questionNo: 7,
       selected: "attempted",
-      subjectiveAssessment: "partial",
-      subjectiveMarks: 0.5,
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 0,
     },
     8: {
       questionNo: 8,
       selected: "attempted",
       subjectiveAssessment: "partial",
-      subjectiveMarks: 0,
+      subjectiveMarks: 1,
     },
     9: {
       questionNo: 9,
@@ -901,20 +882,41 @@ test("Subjective evaluation preserves needs-work marks, per-question caps, attem
     },
   };
 
-  // Needs-work preserves entered marks and Q15 isn't capped at correctMarks=1
+  // Quarter-mark precision preserved (0.75 keeps 0.75)
   assert.equal(
     getSubjectiveQuestionScoredMarks({
-      maxMarks: 20,
+      maxMarks: 3.75,
+      assessment: "needs-work",
+      subjectiveMarks: 0.75,
+      isAttempted: true,
+    }),
+    0.75,
+  );
+  // Needs-work 5.5 counts 5.5 without capping at paper.correctMarks (1) or unweighted synthetic avg (60/16 = 3.75)
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 3.75,
       assessment: "needs-work",
       subjectiveMarks: 5.5,
       isAttempted: true,
     }),
     5.5,
   );
-  // Marks > question maxMarks cap at question's own maxMarks
+  // selectedAnswer null with marks 3.5 still counts 3.5 when graded
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 3.75,
+      assessment: "partial",
+      subjectiveMarks: 3.5,
+      isAttempted: true,
+    }),
+    3.5,
+  );
+  // Marks > explicit question maxMarks cap ONLY at that question's own maxMarks
   assert.equal(
     getSubjectiveQuestionScoredMarks({
       maxMarks: 5,
+      explicitMaxMarks: 5,
       assessment: "partial",
       subjectiveMarks: 7,
       isAttempted: true,
@@ -932,22 +934,73 @@ test("Subjective evaluation preserves needs-work marks, per-question caps, attem
     false,
   );
 
-  const metrics = computeSubjectiveAttemptMetrics(
+  // Case A: Unweighted subjective paper (no per-question maxMarks, correctMarks: 1) — reproduces Durkheim paper bug
+  const unweightedPaper = {
+    id: "custom_durkheim_unweighted",
+    examType: "subjective",
+    category: "mains",
+    subject: "Sociology",
+    label: "Sociology Topic Paper - Durkheim Suicide",
+    totalQuestions: 16,
+    totalMarks: 60,
+    correctMarks: 1,
+    incorrectMarks: 0,
+  };
+  assert.equal(
+    getExplicitSubjectiveQuestionMaxMarks(16, unweightedPaper),
+    undefined,
+  );
+
+  const unweightedMetrics = computeSubjectiveAttemptMetrics(
     {
       answers,
       totalQuestions: 16,
       totalMarks: 60,
       maxScore: 60,
     },
-    paper,
+    unweightedPaper,
   );
-  assert.equal(metrics.score, 20.25);
-  assert.equal(metrics.maxScore, 60);
-  assert.equal(metrics.answered, 16);
-  assert.equal(metrics.unattempted, 0);
-  assert.equal(metrics.strongCount, 2);
-  assert.equal(metrics.needsWorkCount, 5);
-  assert.equal(metrics.attemptYieldPct, 33.8);
+  assert.equal(unweightedMetrics.score, 20.25);
+  assert.equal(unweightedMetrics.maxScore, 60);
+  assert.equal(unweightedMetrics.percentagePct, 33.75);
+  assert.equal(unweightedMetrics.attemptYieldPct, 33.75);
+  assert.equal(unweightedMetrics.answered, 16);
+  assert.equal(unweightedMetrics.unattempted, 0);
+  assert.equal(unweightedMetrics.strongCount, 2);
+  assert.equal(unweightedMetrics.partialCount, 7);
+  assert.equal(unweightedMetrics.needsWorkCount, 7);
+
+  // Case B: Variable per-question maxMarks summing to 60 -> exact same 20.25 / 60 (33.75%)
+  const marksList = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 10, 14];
+  const weightedPaper = {
+    ...unweightedPaper,
+    id: "subj_durkheim_weighted",
+    parsedQuestions: marksList.map((m, idx) => ({
+      questionNo: idx + 1,
+      text: `Q${idx + 1}`,
+      options: {},
+      maxMarks: m,
+    })),
+  };
+  assert.equal(getExplicitSubjectiveQuestionMaxMarks(16, weightedPaper), 14);
+
+  const weightedMetrics = computeSubjectiveAttemptMetrics(
+    {
+      answers,
+      totalQuestions: 16,
+      totalMarks: 60,
+      maxScore: 60,
+    },
+    weightedPaper,
+  );
+  assert.equal(weightedMetrics.score, 20.25);
+  assert.equal(weightedMetrics.maxScore, 60);
+  assert.equal(weightedMetrics.percentagePct, 33.75);
+  assert.equal(weightedMetrics.attemptYieldPct, 33.75);
+  assert.equal(weightedMetrics.answered, 16);
+  assert.equal(weightedMetrics.unattempted, 0);
+  assert.equal(weightedMetrics.strongCount, 2);
+  assert.equal(weightedMetrics.needsWorkCount, 7);
 });
 
 test("Subjective stream classifier separates GS1..GS4, Essay, and Optional", () => {

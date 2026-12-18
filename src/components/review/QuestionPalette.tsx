@@ -662,6 +662,11 @@ export function QuestionPalette({
               isSubjective={isSubjective}
               partialMarks={expandedQuestion.subjectiveMarks}
               maxPartialMarks={fullMarks}
+              explicitMaxMarks={
+                isSubjective && parsedQ?.maxMarks && parsedQ.maxMarks > 0
+                  ? parsedQ.maxMarks
+                  : undefined
+              }
               penaltyMarks={isCloze ? incorrectMarksPerQ : 0}
               compact={true}
               onChange={(assessment) =>

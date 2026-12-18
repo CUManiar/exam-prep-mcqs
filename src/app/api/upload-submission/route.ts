@@ -61,9 +61,20 @@ export async function GET(req: NextRequest) {
     const cleanName = lower.replace(/[^a-z0-9_.]/g, "_");
     const storagePath = `submissions/${user.id}/sub_${Date.now()}_${cleanName}`;
 
-    const { data, error } = await supabase.storage
+    let { data, error } = await supabase.storage
       .from("papers")
       .createSignedUploadUrl(storagePath);
+
+    if (error && /bucket.*not\s*found/i.test(error.message || "")) {
+      await supabase.storage
+        .createBucket("papers", { public: true })
+        .catch(() => {});
+      const retry = await supabase.storage
+        .from("papers")
+        .createSignedUploadUrl(storagePath);
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data?.signedUrl) {
       return NextResponse.json({ ok: true, directUpload: false });

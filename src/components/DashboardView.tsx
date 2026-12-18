@@ -2,7 +2,10 @@
 
 import { formatDateTime } from "@/lib/defaults";
 import { isClozeAttempt } from "../lib/attemptAnalytics";
-import { isAttemptIncludedInSubjectiveDashboard } from "../lib/subjective";
+import {
+  computeSubjectiveAttemptMetrics,
+  isAttemptIncludedInSubjectiveDashboard,
+} from "../lib/subjective";
 import { useMemo, useState } from "react";
 import { ActiveSessionDraft, Attempt, QuestionPaper } from "../lib/types";
 import {
@@ -158,7 +161,26 @@ export function DashboardView({
   );
 
   const subjectiveCompleted = useMemo(
-    () => completed.filter((a) => isSubjectiveAttempt(a)),
+    () =>
+      completed
+        .filter((a) => isSubjectiveAttempt(a))
+        .map((a) => {
+          if (Object.keys(a.answers || {}).length === 0) return a;
+          const m = computeSubjectiveAttemptMetrics(a, paperMap.get(a.paperId));
+          return {
+            ...a,
+            totalMarks: m.maxScore,
+            answered: m.answered,
+            correct: m.strongCount,
+            partial: m.partialCount,
+            incorrect: m.needsWorkCount,
+            unattempted: m.unattempted,
+            score: m.score,
+            maxScore: m.maxScore,
+            percentagePct: m.percentagePct,
+            accuracyPct: m.attemptYieldPct,
+          };
+        }),
     [completed, paperMap],
   );
 

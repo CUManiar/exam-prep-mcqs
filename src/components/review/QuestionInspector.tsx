@@ -157,9 +157,16 @@ export function QuestionInspector({
   const isSlow = (question.timeSpentSeconds || 0) >= 90;
 
   const fullMarks = getFullMarks(qNo);
+  const explicitMaxMarks =
+    parsedQuestion?.maxMarks && parsedQuestion.maxMarks > 0
+      ? parsedQuestion.maxMarks
+      : undefined;
+  const maxMarksLabel =
+    explicitMaxMarks !== undefined ? ` / ${explicitMaxMarks} pts` : " pts";
   const subjectiveAwardedMarks = isSubjective
     ? getSubjectiveQuestionScoredMarks({
         maxMarks: fullMarks,
+        explicitMaxMarks,
         assessment: subjectiveAssessment,
         subjectiveMarks: question.subjectiveMarks,
         isAttempted: isAnswered,
@@ -302,27 +309,30 @@ export function QuestionInspector({
               {isCorrect && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  Strong ({subjectiveAwardedMarks} / {fullMarks} pts)
+                  Strong ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
                 </span>
               )}
               {isWrong && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
-                  Needs Work ({subjectiveAwardedMarks} / {fullMarks} pts)
+                  Needs Work ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
                 </span>
               )}
               {isPartial && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
-                  Partial ({subjectiveAwardedMarks} / {fullMarks} pts)
+                  Partial ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
                 </span>
               )}
               {isPendingSubjective && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 shadow-2xs">
-                  Awaiting Evaluation (0 / {fullMarks} pts)
+                  Awaiting Evaluation (0{maxMarksLabel})
                 </span>
               )}
               {isSkipped && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
-                  Unattempted (0 / {fullMarks} pts)
+                  Unattempted (0{maxMarksLabel})
                 </span>
               )}
             </>
@@ -606,7 +616,8 @@ export function QuestionInspector({
                 Subjective Response Status &amp; Marks
               </span>
               <span className="font-mono text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
-                {subjectiveAwardedMarks} / {fullMarks} pts
+                {subjectiveAwardedMarks}
+                {maxMarksLabel}
               </span>
             </div>
 
@@ -627,6 +638,7 @@ export function QuestionInspector({
               isSubjective={true}
               partialMarks={question.subjectiveMarks}
               maxPartialMarks={fullMarks}
+              explicitMaxMarks={explicitMaxMarks}
               onChange={(assessment) =>
                 onSetSubjectiveAssessment(qNo, assessment)
               }

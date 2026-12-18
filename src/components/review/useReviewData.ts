@@ -20,6 +20,7 @@ import {
 import { getCustomPapers, getEphemeralPracticePaper } from "../../lib/storage";
 import {
   computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionScoredMarks,
   isSubjectiveQuestionAttempted,
@@ -298,7 +299,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           qNo,
           matchedPaper,
           subjectiveMarksPerQ,
-          attempt.answers?.[qNo]?.maxMarks,
+          getExplicitSubjectiveQuestionMaxMarks(qNo, matchedPaper),
         )
       : correctMarksPerQ;
 
@@ -311,6 +312,10 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     if (isSubjectiveAttempt) {
       return getSubjectiveQuestionScoredMarks({
         maxMarks: full,
+        explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(
+          qNo,
+          matchedPaper,
+        ),
         assessment,
         subjectiveMarks,
         isAttempted: isQuestionAnswered(attempt.answers?.[qNo]),
@@ -416,32 +421,58 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     ],
   );
 
+  const subjectiveMetrics = useMemo(() => {
+    if (!isSubjectiveAttempt) return null;
+    if (Object.keys(attempt.answers || {}).length === 0) return null;
+    return computeSubjectiveAttemptMetrics(attempt, matchedPaper);
+  }, [isSubjectiveAttempt, attempt, matchedPaper]);
+
+  const normalizedAttempt: Attempt = useMemo(() => {
+    if (!subjectiveMetrics) return attempt;
+    return {
+      ...attempt,
+      score: subjectiveMetrics.score,
+      maxScore: subjectiveMetrics.maxScore,
+      totalMarks: subjectiveMetrics.maxScore,
+      answered: subjectiveMetrics.answered,
+      unattempted: subjectiveMetrics.unattempted,
+      correct: subjectiveMetrics.strongCount,
+      partial: subjectiveMetrics.partialCount,
+      incorrect: subjectiveMetrics.needsWorkCount,
+      percentagePct: subjectiveMetrics.percentagePct,
+      accuracyPct: subjectiveMetrics.attemptYieldPct,
+    };
+  }, [attempt, subjectiveMetrics]);
+
   // Derived metrics
   const { grossCorrectMarks, negativePenaltyMarks } = reviewMarks(
-    attempt.score,
-    attempt.incorrect,
+    normalizedAttempt.score,
+    normalizedAttempt.incorrect,
     incorrectMarksPerQ,
   );
   const subjectivePartialCount =
-    attempt.partial ??
-    Object.values(attempt.answers || {}).filter(
+    normalizedAttempt.partial ??
+    Object.values(normalizedAttempt.answers || {}).filter(
       (a) => a.subjectiveAssessment === "partial",
     ).length;
 
   const activeSolvingSeconds = Math.max(
     0,
-    attempt.durationSeconds - (attempt.idleTimeSeconds || 0),
+    normalizedAttempt.durationSeconds -
+      (normalizedAttempt.idleTimeSeconds || 0),
   );
   const avgTimePerQ =
-    attempt.avgTimePerQuestion ||
-    (attempt.answered > 0
-      ? Math.round(activeSolvingSeconds / attempt.answered)
+    normalizedAttempt.avgTimePerQuestion ||
+    (normalizedAttempt.answered > 0
+      ? Math.round(activeSolvingSeconds / normalizedAttempt.answered)
       : 0);
 
   const scorePct = useMemo(() => {
     if (!effectiveMaxScore || effectiveMaxScore <= 0) return "0.0";
-    return formatReviewNumber((attempt.score / effectiveMaxScore) * 100);
-  }, [attempt.score, effectiveMaxScore]);
+    return formatReviewNumber(
+      (normalizedAttempt.score / effectiveMaxScore) * 100,
+    );
+  }, [normalizedAttempt.score, effectiveMaxScore]);
 
   // Confidence / status filtered lists
   const alteredQuestions = useMemo(
@@ -583,8 +614,8 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
       const target = isPercentage
         ? Number(((effectiveMaxScore || 200) * (val / 100)).toFixed(1))
         : Number(val.toFixed(1));
-      const diff = Number((attempt.score - target).toFixed(1));
-      const isQualified = attempt.score >= target;
+      const diff = Number((normalizedAttempt.score - target).toFixed(1));
+      const isQualified = normalizedAttempt.score >= target;
       const targetLabel = isPercentage
         ? `${val}% (Qualifying)`
         : `${val} pts (Qualifying)`;
@@ -621,8 +652,8 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     // 2. Default UPSC CSAT qualifying threshold (33.3%) when no explicit cutoff is set
     if (isCsat) {
       const target = Number(((effectiveMaxScore || 200) * (1 / 3)).toFixed(1));
-      const diff = Number((attempt.score - target).toFixed(1));
-      const isQualified = attempt.score >= target;
+      const diff = Number((normalizedAttempt.score - target).toFixed(1));
+      const isQualified = normalizedAttempt.score >= target;
       return {
         hasCutoff: true,
         isCsat: true,
@@ -656,7 +687,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     isCsat,
     isSubjectiveAttempt,
     effectiveMaxScore,
-    attempt.score,
+    normalizedAttempt.score,
     attempt.cutoffValue,
     attempt.cutoffType,
     attempt.cutoffEnabled,
@@ -1003,6 +1034,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     canPreviewPaper,
     displayPaperTitle,
     effectiveMaxScore,
+    normalizedAttempt,
     // Scores
     scorePct,
     grossCorrectMarks,

@@ -39,6 +39,7 @@ import {
 } from "../lib/markdownPaperParser";
 import {
   computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionMaxMarks,
   getSubjectiveQuestionScoredMarks,
   getSubjectiveScopeLabel,
@@ -1504,12 +1505,15 @@ export function ExamSessionView({
           paper.explanations?.[i] ||
           qMeta?.explanation;
 
+        const explicitQMax = isSubjective
+          ? getExplicitSubjectiveQuestionMaxMarks(i, effectivePaper)
+          : undefined;
         const qMaxMarks = isSubjective
           ? getSubjectiveQuestionMaxMarks(
               i,
               effectivePaper,
               subjectiveMarksPerQuestion,
-              a.maxMarks,
+              explicitQMax,
             )
           : subjectiveMarksPerQuestion;
 
@@ -1539,6 +1543,7 @@ export function ExamSessionView({
           if (a.subjectiveMarks !== undefined) {
             subjectiveMarks = getSubjectiveQuestionScoredMarks({
               maxMarks: qMaxMarks,
+              explicitMaxMarks: explicitQMax,
               assessment: a.subjectiveAssessment,
               subjectiveMarks: a.subjectiveMarks,
               isAttempted: qAttempted,
@@ -1546,6 +1551,7 @@ export function ExamSessionView({
           } else if (qAttempted && a.subjectiveAssessment) {
             subjectiveMarks = getSubjectiveQuestionScoredMarks({
               maxMarks: qMaxMarks,
+              explicitMaxMarks: explicitQMax,
               assessment: a.subjectiveAssessment,
               isAttempted: true,
             });
@@ -1607,7 +1613,9 @@ export function ExamSessionView({
           isCorrect,
           subjectiveAssessment,
           subjectiveMarks,
-          ...(isSubjective && qMaxMarks > 0 ? { maxMarks: qMaxMarks } : {}),
+          ...(isSubjective && explicitQMax !== undefined
+            ? { maxMarks: explicitQMax }
+            : {}),
           timeSpentSeconds: spentSecs,
           citation: qMeta?.citation ?? a.citation,
           subject: a.subject || qMeta?.subject || undefined,

@@ -140,7 +140,7 @@ export function getAttemptPercentage(
   attempt: Pick<Attempt, "score" | "maxScore">,
 ): number {
   if (!attempt.maxScore || attempt.maxScore <= 0) return 0;
-  return Math.round((attempt.score / attempt.maxScore) * 1000) / 10;
+  return Math.round((attempt.score / attempt.maxScore) * 10000) / 100;
 }
 
 /** Determine whether a paper or attempt is a CSAT (UPSC Prelims Paper-II) assessment */

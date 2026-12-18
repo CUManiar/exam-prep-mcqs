@@ -31,6 +31,7 @@ import {
   ChevronUp,
   Bookmark,
 } from "lucide-react";
+import { isSubjectiveQuestionAttempted } from "../lib/subjective";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { InlineQuestionAiChat } from "./InlineQuestionAiChat";
 
@@ -440,24 +441,28 @@ export function MarkdownPaperReviewViewer({
               ans?.correctAnswer?.toUpperCase() ||
               null;
 
-            const isAnswered = Boolean(ans?.selected?.trim());
+            const isSubjPaper = paper.examType === "subjective";
+            const isAnswered = isSubjPaper
+              ? isSubjectiveQuestionAttempted(ans, false)
+              : Boolean(ans?.selected?.trim());
             const isPartial =
               isAnswered &&
               (ans?.subjectiveAssessment === "partial" ||
                 (!isCloze &&
+                  !isSubjPaper &&
                   ans?.isCorrect === null &&
                   ans?.subjectiveMarks !== undefined &&
                   ans.subjectiveMarks > 0));
             const isCorrect =
               isAnswered &&
-              (isCloze
+              (isCloze || isSubjPaper
                 ? ans?.subjectiveAssessment === "strong"
                 : !isPartial &&
                   (ans?.isCorrect === true ||
                     ans?.subjectiveAssessment === "strong"));
             const isWrong =
               isAnswered &&
-              (isCloze
+              (isCloze || isSubjPaper
                 ? ans?.subjectiveAssessment === "needs-work"
                 : !isPartial &&
                   !isCorrect &&
@@ -465,6 +470,7 @@ export function MarkdownPaperReviewViewer({
                     ans?.subjectiveAssessment === "needs-work"));
             const isRegraded =
               !isCloze &&
+              !isSubjPaper &&
               Boolean(
                 ans &&
                 (ans.subjectiveAssessment !== undefined ||
@@ -545,7 +551,7 @@ export function MarkdownPaperReviewViewer({
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shadow-2xs">
                         <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                         <span>
-                          Correct · +
+                          {isSubjPaper ? "Strong" : "Correct"} · +
                           {Number(
                             (ans?.subjectiveMarks ?? correctMarksValue).toFixed(
                               2,
@@ -555,20 +561,24 @@ export function MarkdownPaperReviewViewer({
                       </span>
                     ) : isWrong ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full shadow-2xs">
-                        <XCircle className="h-3 w-3 text-rose-600" />
+                        {!isSubjPaper && (
+                          <XCircle className="h-3 w-3 text-rose-600" />
+                        )}
                         <span>
-                          Incorrect ·{" "}
+                          {isSubjPaper ? "Needs Work" : "Incorrect"} ·{" "}
                           {ans?.subjectiveMarks !== undefined
                             ? ans.subjectiveMarks > 0
                               ? `+${Number(ans.subjectiveMarks.toFixed(2))}`
                               : Number(ans.subjectiveMarks.toFixed(2))
-                            : signedMarks(-incorrectMarksValue)}
-                          {userSelected && !isCloze
+                            : isSubjPaper
+                              ? "0"
+                              : signedMarks(-incorrectMarksValue)}
+                          {userSelected && !isCloze && !isSubjPaper
                             ? ` · Picked ${userSelected}`
                             : ""}
                         </span>
                       </span>
-                    ) : isCloze && isAnswered ? (
+                    ) : (isCloze || isSubjPaper) && isAnswered ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full shadow-2xs">
                         <HelpCircle className="h-3 w-3 text-indigo-600" />
                         <span>Pending Evaluation</span>

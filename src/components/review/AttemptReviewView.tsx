@@ -34,6 +34,7 @@ import {
 import { SUBJECTIVE_ASSESSMENT_META } from "../../lib/defaults";
 import {
   computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
   isAttemptIncludedInSubjectiveDashboard,
 } from "../../lib/subjective";
 import { uploadSubmissionFiles } from "../../lib/submissionUpload";
@@ -103,6 +104,7 @@ export function AttemptReviewView({
     canPreviewPaper,
     displayPaperTitle,
     effectiveMaxScore,
+    normalizedAttempt,
     scorePct,
     grossCorrectMarks,
     negativePenaltyMarks,
@@ -899,22 +901,31 @@ export function AttemptReviewView({
     const qMax = getFullMarks(qNo);
 
     if (isSubjectiveAttempt) {
-      const resolvedMarks =
+      const explicitMax = getExplicitSubjectiveQuestionMaxMarks(
+        qNo,
+        matchedPaper,
+      );
+      const effectiveQMax = explicitMax ?? qMax;
+      const rawMarks =
         assessment === "no-attempt"
           ? 0
           : subjectiveMarks !== undefined
-            ? Math.min(qMax, Math.max(0, Number(subjectiveMarks) || 0))
+            ? explicitMax !== undefined
+              ? Math.min(explicitMax, Math.max(0, Number(subjectiveMarks) || 0))
+              : Math.max(0, Number(subjectiveMarks) || 0)
             : assessment === "strong"
-              ? qMax
+              ? effectiveQMax
               : assessment === "partial"
                 ? currentAnswer.subjectiveMarks !== undefined &&
                   currentAnswer.subjectiveMarks > 0 &&
-                  currentAnswer.subjectiveMarks < qMax
+                  (explicitMax === undefined ||
+                    currentAnswer.subjectiveMarks < explicitMax)
                   ? currentAnswer.subjectiveMarks
-                  : Math.round(qMax * 0.5 * 100) / 100
+                  : Math.round(effectiveQMax * 0.5 * 100) / 100
                 : currentAnswer.subjectiveAssessment === "needs-work"
                   ? (currentAnswer.subjectiveMarks ?? 0)
                   : 0;
+      const resolvedMarks = Number(rawMarks.toFixed(6));
 
       updatedAnswers[qNo] = {
         ...currentAnswer,
@@ -924,7 +935,7 @@ export function AttemptReviewView({
             : currentAnswer.selected || "attempted",
         subjectiveAssessment: assessment,
         subjectiveMarks: resolvedMarks,
-        maxMarks: qMax,
+        maxMarks: explicitMax,
         isCorrect: null,
       };
 
@@ -1092,7 +1103,7 @@ export function AttemptReviewView({
             )}
           </button>
         }
-        attempt={attempt}
+        attempt={normalizedAttempt}
         displayPaperTitle={displayPaperTitle}
         matchedPaper={matchedPaper}
         paperDeleted={!matchedPaper}
@@ -1200,13 +1211,15 @@ export function AttemptReviewView({
       >
         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
           <strong>
-            {formatReviewNumber(attempt.score)} / {effectiveMaxScore}
+            {formatReviewNumber(normalizedAttempt.score)} / {effectiveMaxScore}
           </strong>
           <span>{scorePct}%</span>
           <span className="text-slate-600">
-            {attempt.examType === "subjective" || attempt.category === "mains"
-              ? attempt.answered + " attempted"
-              : formatReviewNumber(attempt.accuracyPct) + "% accuracy"}
+            {normalizedAttempt.examType === "subjective" ||
+            normalizedAttempt.category === "mains"
+              ? normalizedAttempt.answered + " attempted"
+              : formatReviewNumber(normalizedAttempt.accuracyPct) +
+                "% accuracy"}
           </span>
           {cutoffVerdict.hasCutoff && (
             <span
@@ -1250,10 +1263,10 @@ export function AttemptReviewView({
                 onResetFilters={handleResetFilters}
                 counts={{
                   all: questionList.length,
-                  correct: attempt.correct,
-                  partial: attempt.partial ?? 0,
-                  incorrect: attempt.incorrect,
-                  skipped: attempt.unattempted,
+                  correct: normalizedAttempt.correct,
+                  partial: normalizedAttempt.partial ?? 0,
+                  incorrect: normalizedAttempt.incorrect,
+                  skipped: normalizedAttempt.unattempted,
                   flagged: flaggedQuestions.length,
                   altered: alteredQuestions.length,
                   slow: slowQuestions.length,
@@ -1405,7 +1418,7 @@ export function AttemptReviewView({
           >
             <div className="shrink-0">
               <ReviewScoreHero
-                attempt={attempt}
+                attempt={normalizedAttempt}
                 effectiveMaxScore={effectiveMaxScore}
                 scorePct={scorePct}
                 evaluationCount={evaluationCount}
@@ -1495,7 +1508,7 @@ export function AttemptReviewView({
       <BatchEvaluationModal
         isOpen={batchEvalModalOpen}
         onClose={() => setBatchEvalModalOpen(false)}
-        attempt={attempt}
+        attempt={normalizedAttempt}
         questions={questionList}
         parsedQuestions={markdownQuestions}
         paperExplanations={matchedPaper?.explanations}
