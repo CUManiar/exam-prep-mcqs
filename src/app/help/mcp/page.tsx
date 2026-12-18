@@ -89,7 +89,7 @@ const faqItems = [
     question:
       "How do variable marks, mini subjective tests, and the Overall Subjective Dashboard toggle work?",
     answer:
-      "Paper setters can assign arbitrary per-question marks (1, 2, 5, 10, 15, 20, etc.) via Markdown tags like [Marks: 2 | Words: 20] or via import_paper questions[].maxMarks, and tag mini/topic clarification tests with subjectiveScope: 'unit'. AI evaluation and grade_attempt_questions calibrate grading depth strictly to each question's maxMarks (awarding full marks for concise accurate 1–2 mark answers). Use includeInSubjectiveDashboard (in Submit modal, Review scorecard, Papers Edit, or MCP's set_subjective_dashboard_inclusion) to decide whether a subjective attempt's marks count toward the Overall Subjective Evaluation Dashboard.",
+      "Paper setters can assign arbitrary per-question marks (1, 2, 5, 10, 15, 20, etc.) via Markdown tags like [Marks: 2 | Words: 20] or via import_paper questions[].maxMarks / marks, and tag mini/topic clarification tests with subjectiveScope: 'unit'. AI evaluation and grade_attempt_questions calibrate grading depth strictly to each question's maxMarks (qualitative tags are feedback only, so entered marks always count). Use upload_attempt_submission to attach an answer PDF/image booklet, and use includeInSubjectiveDashboard (or set_subjective_dashboard_inclusion) to control whether marks count toward the Overall Subjective Evaluation Dashboard.",
   },
   {
     question: "How can I see tests I haven't attempted yet?",

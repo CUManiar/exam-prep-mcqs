@@ -67,7 +67,7 @@ export async function updateOnlyCustomPapersInSupabase(
 }
 
 const CUSTOM_PAPER_METADATA_COLUMNS =
-  "id,user_id,title,year,subject,stage,exam_type,paper_stream,optional_name,label,total_questions,total_marks,correct_marks,incorrect_marks,time_minutes,qp_url,ak_url,exs_url,answer_key,answer_key_text,cutoff_enabled,cutoff_type,cutoff_value,instructions,created_at";
+  "id,user_id,title,year,subject,stage,exam_type,paper_stream,optional_name,label,total_questions,total_marks,correct_marks,incorrect_marks,time_minutes,qp_url,ak_url,exs_url,answer_key,answer_key_text,parsed_questions,cutoff_enabled,cutoff_type,cutoff_value,instructions,created_at";
 
 function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
   let paperLabel = row.label || row.title || "";
@@ -131,14 +131,19 @@ function mapCustomPaperRow(row: Record<string, any>): QuestionPaper {
       row.correct_marks !== null &&
       !isNaN(Number(row.correct_marks))
         ? Number(row.correct_marks)
-        : 2.0,
+        : examTypeVal === "subjective"
+          ? 0
+          : 2.0,
     incorrectMarks:
       row.incorrect_marks !== undefined &&
       row.incorrect_marks !== null &&
       !isNaN(Number(row.incorrect_marks))
         ? Number(row.incorrect_marks)
-        : 0.667,
-    timeMinutes: Number(row.time_minutes) || 120,
+        : examTypeVal === "subjective"
+          ? 0
+          : 0.667,
+    timeMinutes:
+      Number(row.time_minutes) || (examTypeVal === "subjective" ? 180 : 120),
     qpUrl: row.qp_url,
     akUrl: row.ak_url || undefined,
     exsUrl: row.exs_url || undefined,

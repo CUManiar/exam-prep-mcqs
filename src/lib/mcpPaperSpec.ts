@@ -54,7 +54,8 @@ export const PAPER_IMPORT_SPEC = {
     options:
       "{ A, B, C, D } — only for Objective MCQ; omit or {} for Cloze/Subjective",
     maxMarks:
-      "positive number for Subjective per-question marks (any paper-setter value: 1, 2, 5, 10, 15, 20, 2.5...)",
+      "positive number for Subjective per-question marks (alias: 'marks'; any paper-setter value: 1, 2, 5, 10, 15, 20, 2.5...); paper totalMarks sums them automatically",
+    marks: "alias for maxMarks on Subjective questions",
     wordLimit: "positive integer word target (e.g. 15, 20, 50, 150, 250)",
     answer: "string (MCQ option letter or Cloze/Subjective reference phrase)",
     explanation:

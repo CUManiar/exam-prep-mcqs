@@ -49,6 +49,7 @@ interface QuestionFilterBarProps {
   onChangeSort: (sort: SortOptionType) => void;
   filteredCount: number;
   onChangeLogic?: (logic: "AND" | "OR") => void;
+  isSubjective?: boolean;
 }
 
 export function QuestionFilterBar({
@@ -66,6 +67,7 @@ export function QuestionFilterBar({
   onChangeSort,
   filteredCount,
   onChangeLogic,
+  isSubjective = false,
 }: QuestionFilterBarProps) {
   const currentLogic = filters.logic || "AND";
   const hasActive = isFilterActive(filters);
@@ -92,7 +94,7 @@ export function QuestionFilterBar({
       if (out === "incorrect") {
         chips.push({
           id: "incorrect",
-          label: "Mistakes",
+          label: isSubjective ? "Needs Work" : "Mistakes",
           count: counts.incorrect,
           icon: <XCircle className="h-3 w-3 text-rose-600" />,
           badgeStyle: "bg-rose-50 text-rose-800 border-rose-200",
@@ -101,7 +103,7 @@ export function QuestionFilterBar({
       } else if (out === "correct") {
         chips.push({
           id: "correct",
-          label: "Correct",
+          label: isSubjective ? "Strong" : "Correct",
           count: counts.correct,
           icon: <CheckCircle2 className="h-3 w-3 text-emerald-600" />,
           badgeStyle: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -269,7 +271,7 @@ export function QuestionFilterBar({
   }[] = [
     {
       id: "incorrect",
-      label: "Mistakes",
+      label: isSubjective ? "Needs Work" : "Mistakes",
       count: counts.incorrect,
       icon: <XCircle className="h-3.5 w-3.5 text-rose-600" />,
       isActive: isOutcomeActive("incorrect"),
@@ -281,7 +283,7 @@ export function QuestionFilterBar({
     },
     {
       id: "correct",
-      label: "Correct",
+      label: isSubjective ? "Strong" : "Correct",
       count: counts.correct,
       icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />,
       isActive: isOutcomeActive("correct"),

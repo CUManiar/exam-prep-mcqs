@@ -22,12 +22,16 @@ import {
   parseQuestionnaireMarkdown,
 } from "../src/lib/markdownPaperParser.ts";
 import {
+  computeSubjectiveAttemptMetrics,
   getMarksScaleRubricNote,
   getSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionScoredMarks,
   inferSubjectiveTestScope,
   isAttemptIncludedInSubjectiveDashboard,
+  isSubjectiveQuestionAttempted,
   resolveSubjectivePaperTotalMarks,
 } from "../src/lib/subjective.ts";
+import { inferPaperStream } from "../src/lib/paperStream.ts";
 import {
   UPSC_CATEGORY_BENCHMARKS,
   evaluateGsCutoffBand,
@@ -774,4 +778,226 @@ test("UPSC GS cutoff benchmarks and band evaluation reflect 2025-calibrated tier
   assert.equal(evaluateGsCutoffBand(93, "OBC").status, "likely-clear");
   assert.equal(evaluateGsCutoffBand(85, "SC").status, "borderline");
   assert.equal(evaluateGsCutoffBand(96, "SC").status, "safe");
+});
+
+test("Subjective evaluation preserves needs-work marks, per-question caps, attempt status, and yield", () => {
+  // Variable per-question marks summing to 60 (even if paper.correctMarks was mistakenly 1)
+  const marksList = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 10, 14];
+  const paper = {
+    id: "subj_durkheim",
+    examType: "subjective",
+    category: "mains",
+    subject: "Sociology",
+    label: "Sociology Topic Paper - Durkheim Suicide",
+    totalQuestions: 16,
+    totalMarks: 60,
+    correctMarks: 1,
+    incorrectMarks: 0,
+    parsedQuestions: marksList.map((m, idx) => ({
+      questionNo: idx + 1,
+      text: `Q${idx + 1}`,
+      options: {},
+      maxMarks: m,
+    })),
+  };
+
+  // Exact Durkheim marks summing to 20.25 across strong, partial, and needs-work (with Q11, Q13, Q15, Q16 selected: null)
+  const answers = {
+    1: {
+      questionNo: 1,
+      selected: "attempted",
+      subjectiveAssessment: "strong",
+      subjectiveMarks: 1,
+    },
+    2: {
+      questionNo: 2,
+      selected: "attempted",
+      subjectiveAssessment: "strong",
+      subjectiveMarks: 1,
+    },
+    3: {
+      questionNo: 3,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0.5,
+    },
+    4: {
+      questionNo: 4,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0.5,
+    },
+    5: {
+      questionNo: 5,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0.5,
+    },
+    6: {
+      questionNo: 6,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0.5,
+    },
+    7: {
+      questionNo: 7,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0.5,
+    },
+    8: {
+      questionNo: 8,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 0,
+    },
+    9: {
+      questionNo: 9,
+      selected: "attempted",
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 0.75,
+    },
+    10: {
+      questionNo: 10,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 1.5,
+    },
+    11: {
+      questionNo: 11,
+      selected: null,
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 0.5,
+    },
+    12: {
+      questionNo: 12,
+      selected: "attempted",
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 2.5,
+    },
+    13: {
+      questionNo: 13,
+      selected: null,
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 1,
+    },
+    14: {
+      questionNo: 14,
+      selected: "attempted",
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 0.5,
+    },
+    15: {
+      questionNo: 15,
+      selected: null,
+      subjectiveAssessment: "partial",
+      subjectiveMarks: 3.5,
+    },
+    16: {
+      questionNo: 16,
+      selected: null,
+      subjectiveAssessment: "needs-work",
+      subjectiveMarks: 5.5,
+    },
+  };
+
+  // Needs-work preserves entered marks and Q15 isn't capped at correctMarks=1
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 20,
+      assessment: "needs-work",
+      subjectiveMarks: 5.5,
+      isAttempted: true,
+    }),
+    5.5,
+  );
+  // Marks > question maxMarks cap at question's own maxMarks
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 5,
+      assessment: "partial",
+      subjectiveMarks: 7,
+      isAttempted: true,
+    }),
+    5,
+  );
+  // Attempt status: Q11 has selected:null but marks=0.5 -> counts as attempted
+  assert.equal(isSubjectiveQuestionAttempted(answers[11], false), true);
+  // Explicit no-attempt or empty ungraded response does not count as attempted
+  assert.equal(
+    isSubjectiveQuestionAttempted(
+      { questionNo: 17, selected: null, subjectiveAssessment: "no-attempt" },
+      false,
+    ),
+    false,
+  );
+
+  const metrics = computeSubjectiveAttemptMetrics(
+    {
+      answers,
+      totalQuestions: 16,
+      totalMarks: 60,
+      maxScore: 60,
+    },
+    paper,
+  );
+  assert.equal(metrics.score, 20.25);
+  assert.equal(metrics.maxScore, 60);
+  assert.equal(metrics.answered, 16);
+  assert.equal(metrics.unattempted, 0);
+  assert.equal(metrics.strongCount, 2);
+  assert.equal(metrics.needsWorkCount, 5);
+  assert.equal(metrics.attemptYieldPct, 33.8);
+});
+
+test("Subjective stream classifier separates GS1..GS4, Essay, and Optional", () => {
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      title: "Mains GS I Test",
+    }).paperStream,
+    "GS1",
+  );
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      title: "GS II Polity & Governance",
+    }).paperStream,
+    "GS2",
+  );
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      title: "GS3 Economy Full Mock",
+    }).paperStream,
+    "GS3",
+  );
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      title: "Ethics GS4 Case Studies",
+    }).paperStream,
+    "GS4",
+  );
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      title: "Philosophical Essay Mock 1",
+    }).paperStream,
+    "Essay",
+  );
+  assert.equal(
+    inferPaperStream({
+      examType: "subjective",
+      category: "mains",
+      subject: "Sociology",
+      title: "Durkheim Suicide",
+    }).paperStream,
+    "Optional",
+  );
 });

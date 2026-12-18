@@ -1,4 +1,10 @@
-import type { Attempt, ParsedQuestion, QuestionPaper } from "./types";
+import type {
+  Attempt,
+  ParsedQuestion,
+  QuestionAnswer,
+  QuestionPaper,
+  SubjectiveAssessment,
+} from "./types";
 
 export type SubjectiveTestScope = "full" | "sectional" | "unit";
 
@@ -22,6 +28,7 @@ export function getSubjectiveQuestionMaxMarks(
   questionNo: number,
   paper?: QuestionPaper | null,
   fallbackPerQ?: number,
+  answerMaxMarks?: number,
 ): number {
   const questions = paper?.parsedQuestions || [];
   const target = questions.find((q) => q.questionNo === questionNo);
@@ -31,6 +38,14 @@ export function getSubjectiveQuestionMaxMarks(
     Number(target.maxMarks) > 0
   ) {
     return Math.round(Number(target.maxMarks) * 100) / 100;
+  }
+
+  if (
+    answerMaxMarks !== undefined &&
+    Number.isFinite(Number(answerMaxMarks)) &&
+    Number(answerMaxMarks) > 0
+  ) {
+    return Math.round(Number(answerMaxMarks) * 100) / 100;
   }
 
   const totalQuestions = Math.max(
@@ -222,4 +237,187 @@ export function getMarksScaleRubricNote(
     return `Extended ${m} mark question${wlNote}: Expect multi-dimensional analysis covering all sub-parts, counter-perspectives where asked, concrete examples/evidence, and balanced synthesis.`;
   }
   return `Standard subjective evaluation${wlNote}: Match expectations strictly to the question's assigned maxMarks.`;
+}
+
+/**
+ * Determine whether a subjective question counts as attempted.
+ * Counts as attempted when explicit marks (> 0 or explicit grading with non-"no-attempt"
+ * tag), written answer/selected status, uploaded file, or scratchpad note exists.
+ */
+export function isSubjectiveQuestionAttempted(
+  answer?: QuestionAnswer | null,
+  hasSubmissionFile = false,
+): boolean {
+  if (!answer) return false;
+  if (answer.subjectiveAssessment === "no-attempt") return false;
+  if (
+    answer.subjectiveMarks !== undefined &&
+    Number.isFinite(Number(answer.subjectiveMarks)) &&
+    Number(answer.subjectiveMarks) > 0
+  ) {
+    return true;
+  }
+  const hasSelection = Boolean(
+    answer.selected &&
+    answer.selected !== "no-attempt" &&
+    answer.selected.trim().length > 0,
+  );
+  if (
+    hasSelection ||
+    Boolean(answer.submissionFileUrl) ||
+    Boolean(answer.note?.trim())
+  ) {
+    return true;
+  }
+  if (answer.subjectiveAssessment !== undefined) {
+    if (answer.subjectiveAssessment !== "needs-work") {
+      return true;
+    }
+    if (
+      answer.evaluationComment &&
+      /\bnot\s+attempted\b/i.test(answer.evaluationComment)
+    ) {
+      return false;
+    }
+    return hasSubmissionFile || answer.subjectiveMarks !== undefined;
+  }
+  return false;
+}
+
+/**
+ * Resolve scored marks for a subjective question.
+ * Qualitative tags ("strong", "partial", "needs-work") are feedback only;
+ * any entered subjectiveMarks is preserved (clamped to [0, maxMarks]).
+ */
+export function getSubjectiveQuestionScoredMarks(params: {
+  maxMarks: number;
+  assessment?: SubjectiveAssessment;
+  subjectiveMarks?: number;
+  isAttempted: boolean;
+}): number {
+  const cap =
+    Number.isFinite(params.maxMarks) && params.maxMarks > 0
+      ? params.maxMarks
+      : 0;
+  const hasExplicitMarks =
+    params.subjectiveMarks !== undefined &&
+    params.subjectiveMarks !== null &&
+    Number.isFinite(Number(params.subjectiveMarks));
+
+  if (params.assessment === "no-attempt" && !hasExplicitMarks) return 0;
+
+  if (hasExplicitMarks) {
+    const raw = Math.max(0, Number(params.subjectiveMarks));
+    const capped = cap > 0 ? Math.min(cap, raw) : raw;
+    return Math.round(capped * 100) / 100;
+  }
+
+  if (!params.isAttempted) return 0;
+  if (params.assessment === "strong") return cap;
+  if (params.assessment === "partial") return Math.round(cap * 0.5 * 100) / 100;
+  return 0;
+}
+
+/**
+ * Compute aggregate score, attempted marks yield (%), and band counts
+ * for a subjective attempt using per-question maxMarks.
+ */
+export function computeSubjectiveAttemptMetrics(
+  attempt: Pick<
+    Attempt,
+    | "answers"
+    | "totalQuestions"
+    | "totalMarks"
+    | "maxScore"
+    | "userSubmissionPdfUrl"
+    | "userSubmissionPageUrls"
+  >,
+  paper?: QuestionPaper | null,
+): {
+  score: number;
+  maxScore: number;
+  attemptedMaxMarks: number;
+  percentagePct: number;
+  attemptYieldPct: number;
+  answered: number;
+  strongCount: number;
+  partialCount: number;
+  needsWorkCount: number;
+  unattempted: number;
+} {
+  const hasSubmissionFile = Boolean(
+    attempt.userSubmissionPdfUrl ||
+    (attempt.userSubmissionPageUrls &&
+      attempt.userSubmissionPageUrls.length > 0),
+  );
+  const totalQ = Math.max(
+    attempt.totalQuestions || 0,
+    paper?.totalQuestions || 0,
+    paper?.parsedQuestions?.length || 0,
+  );
+  const resolvedTotalMarks = resolveSubjectivePaperTotalMarks(
+    paper?.parsedQuestions,
+    paper?.totalMarks || attempt.totalMarks || attempt.maxScore,
+    totalQ,
+  );
+  const fallbackPerQ = totalQ > 0 ? resolvedTotalMarks / totalQ : 10;
+
+  let score = 0;
+  let attemptedMaxMarks = 0;
+  let answered = 0;
+  let strongCount = 0;
+  let partialCount = 0;
+  let needsWorkCount = 0;
+
+  const qNos = new Set<number>();
+  for (let i = 1; i <= totalQ; i++) qNos.add(i);
+  for (const key of Object.keys(attempt.answers || {})) {
+    const n = Number(key);
+    if (Number.isInteger(n) && n > 0) qNos.add(n);
+  }
+
+  for (const qNo of qNos) {
+    const ans = attempt.answers?.[qNo];
+    const qMax = getSubjectiveQuestionMaxMarks(
+      qNo,
+      paper,
+      fallbackPerQ,
+      ans?.maxMarks,
+    );
+    const attempted = isSubjectiveQuestionAttempted(ans, hasSubmissionFile);
+    if (attempted) {
+      answered += 1;
+      attemptedMaxMarks += qMax;
+      if (ans?.subjectiveAssessment === "strong") strongCount += 1;
+      else if (ans?.subjectiveAssessment === "partial") partialCount += 1;
+      else if (ans?.subjectiveAssessment === "needs-work") needsWorkCount += 1;
+    }
+    score += getSubjectiveQuestionScoredMarks({
+      maxMarks: qMax,
+      assessment: ans?.subjectiveAssessment,
+      subjectiveMarks: ans?.subjectiveMarks,
+      isAttempted: attempted,
+    });
+  }
+
+  score = Math.round(score * 100) / 100;
+  const maxScore = Math.round(resolvedTotalMarks * 100) / 100;
+  attemptedMaxMarks = Math.round(attemptedMaxMarks * 100) / 100;
+
+  return {
+    score,
+    maxScore,
+    attemptedMaxMarks,
+    percentagePct:
+      maxScore > 0 ? Math.round((score / maxScore) * 1000) / 10 : 0,
+    attemptYieldPct:
+      attemptedMaxMarks > 0
+        ? Math.round((score / attemptedMaxMarks) * 1000) / 10
+        : 0,
+    answered,
+    strongCount,
+    partialCount,
+    needsWorkCount,
+    unattempted: Math.max(0, totalQ - answered),
+  };
 }

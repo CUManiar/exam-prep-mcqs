@@ -538,21 +538,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     Object.keys(ucp.explanations || {}).length > 0
                       ? ucp.explanations
                       : match?.explanations || {};
+                  const isSubjPaper = ucp.examType === "subjective";
                   const rawCorrect = ucp.correctMarks ?? match?.correctMarks;
-                  const resolvedCorrectMarks =
-                    rawCorrect !== undefined &&
-                    rawCorrect !== null &&
-                    !isNaN(Number(rawCorrect)) &&
-                    Number(rawCorrect) > 0
+                  const resolvedCorrectMarks = isSubjPaper
+                    ? 0
+                    : rawCorrect !== undefined &&
+                        rawCorrect !== null &&
+                        !isNaN(Number(rawCorrect)) &&
+                        Number(rawCorrect) > 0
                       ? Number(rawCorrect)
                       : 2.0;
 
                   const rawIncorrect =
                     ucp.incorrectMarks ?? match?.incorrectMarks;
-                  const resolvedIncorrectMarks =
-                    rawIncorrect !== undefined &&
-                    rawIncorrect !== null &&
-                    !isNaN(Number(rawIncorrect))
+                  const resolvedIncorrectMarks = isSubjPaper
+                    ? 0
+                    : rawIncorrect !== undefined &&
+                        rawIncorrect !== null &&
+                        !isNaN(Number(rawIncorrect))
                       ? Number(rawIncorrect)
                       : 0.667;
 

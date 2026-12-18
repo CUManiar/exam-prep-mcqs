@@ -88,6 +88,7 @@ export interface QuestionAnswer {
   reviewedAt?: string;
   subjectiveAssessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
+  maxMarks?: number;
   note?: string;
   evaluationComment?: string;
   evaluationSource?: "mcp" | "ai" | "manual";
@@ -146,6 +147,7 @@ export interface Attempt {
   answers: Record<number, QuestionAnswer>;
   generalNotes?: string;
   userSubmissionPdfUrl?: string; // For subjective Mains handwritten answers
+  userSubmissionPageUrls?: string[]; // Multiple page images when handwritten copy uploaded as photos
   idleTimeSeconds?: number; // Reading instructions, cover page & non-question buffer time
   includeInSubjectiveDashboard?: boolean;
 }

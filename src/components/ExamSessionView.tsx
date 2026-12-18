@@ -24,7 +24,6 @@ import {
   getStandardTimeMinutes,
   getPaperDisplayTitle,
   getAttemptPercentage,
-  getSubjectiveAssessmentFraction,
   SUBJECTIVE_ASSESSMENT_META,
   isCsatPaper,
 } from "../lib/defaults";
@@ -39,12 +38,16 @@ import {
   parseMarkdownHeader,
 } from "../lib/markdownPaperParser";
 import {
+  computeSubjectiveAttemptMetrics,
   getSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionScoredMarks,
   getSubjectiveScopeLabel,
   inferSubjectiveTestScope,
   isAttemptIncludedInSubjectiveDashboard,
+  isSubjectiveQuestionAttempted,
   SUBJECTIVE_SUBMISSION_RULES,
 } from "../lib/subjective";
+import { uploadSubmissionFiles } from "../lib/submissionUpload";
 import { saveUserDraftToSupabase } from "../lib/supabase";
 import { useApp } from "../context/AppContext";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
@@ -289,6 +292,7 @@ export function ExamSessionView({
     useState<boolean>(false);
   const [bookletEvalError, setBookletEvalError] = useState<string | null>(null);
   const evalAbortControllerRef = useRef<AbortController | null>(null);
+  const timeUpUploadTriggeredRef = useRef<boolean>(false);
 
   const handleAbortBookletEvaluation = useCallback(() => {
     if (evalAbortControllerRef.current) {
@@ -336,6 +340,7 @@ export function ExamSessionView({
   const [fullBookletUrl, setFullBookletUrl] = useState<string | undefined>(
     undefined,
   );
+  const [fullBookletPageUrls, setFullBookletPageUrls] = useState<string[]>([]);
 
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -788,8 +793,12 @@ export function ExamSessionView({
       !isScanUploadPhase &&
       !isPaused
     ) {
-      if (isSubjectiveScanPaper) {
-        setIsScanUploadPhase(true);
+      if (isSubjective || isSubjectiveScanPaper) {
+        if (!timeUpUploadTriggeredRef.current) {
+          timeUpUploadTriggeredRef.current = true;
+          setIsPaused(true);
+          setIsScanUploadPhase(true);
+        }
       } else {
         handleFinishExam();
       }
@@ -800,6 +809,7 @@ export function ExamSessionView({
     totalTimeSeconds,
     isScanUploadPhase,
     isPaused,
+    isSubjective,
     isSubjectiveScanPaper,
   ]);
 
@@ -1389,7 +1399,10 @@ export function ExamSessionView({
     }
     if (!isSubjective)
       return Boolean(q.selected && q.selected.trim().length > 0);
-    return q.selected === "attempted";
+    return isSubjectiveQuestionAttempted(
+      q,
+      Boolean(fullBookletUrl || submissionFiles.length > 0),
+    );
   };
 
   const allAnswerValues = Object.values(answers);
@@ -1433,6 +1446,7 @@ export function ExamSessionView({
     aiResult?: {
       answersOverride?: Record<number, QuestionAnswer>;
       overallFeedback?: string;
+      pageUrls?: string[];
     },
   ) => {
     if (isSubmittingExam) return;
@@ -1442,6 +1456,17 @@ export function ExamSessionView({
       closing.current = true;
       if (!isolated) clearExamDraft();
       const sourceAnswers = aiResult?.answersOverride || answers;
+      const resolvedPageUrls =
+        aiResult?.pageUrls && aiResult.pageUrls.length > 0
+          ? aiResult.pageUrls
+          : fullBookletPageUrls.length > 0
+            ? fullBookletPageUrls
+            : undefined;
+      const resolvedSubmissionUrl = submissionPdfBlobUrl || fullBookletUrl;
+      const hasAnySubmission = Boolean(
+        resolvedSubmissionUrl ||
+        (resolvedPageUrls && resolvedPageUrls.length > 0),
+      );
 
       let correctCount = 0;
       let incorrectCount = 0;
@@ -1449,8 +1474,6 @@ export function ExamSessionView({
       let alteredHarmCount = 0;
       let alteredBenefitCount = 0;
       let partialCount = 0;
-      let subjectiveScore = 0;
-      let subjectiveAssessmentPoints = 0;
       const subjectiveMarksPerQuestion =
         isSubjective && paper.totalQuestions > 0
           ? paper.totalMarks / paper.totalQuestions
@@ -1470,7 +1493,7 @@ export function ExamSessionView({
         const spentSecs = mode === "mock" ? qTimeSpent[i] || 0 : 0;
 
         let isCorrect: boolean | null = null;
-        let subjectiveAssessment = a.subjectiveAssessment;
+        const subjectiveAssessment = a.subjectiveAssessment;
         let subjectiveMarks = a.subjectiveMarks;
         const isCloze = isClozeQuestion(i);
         const qMeta = effectivePaper.parsedQuestions?.find(
@@ -1486,31 +1509,20 @@ export function ExamSessionView({
               i,
               effectivePaper,
               subjectiveMarksPerQuestion,
+              a.maxMarks,
             )
           : subjectiveMarksPerQuestion;
 
         if (isCloze) {
-          // Cloze questions are subjective free-text responses.
-          // They are not auto-evaluated with heuristics; they remain Pending Evaluation (isCorrect: null)
-          // unless already graded or assessed by evaluator, teacher, or AI.
+          // Cloze questions are free-text responses; keep Pending unless graded.
           if (a.selected && a.selected.trim()) {
             if (a.subjectiveAssessment === "strong") {
               correctCount++;
               isCorrect = true;
-              if (isSubjective) {
-                subjectiveMarks = a.subjectiveMarks ?? qMaxMarks;
-                subjectiveScore += subjectiveMarks;
-                subjectiveAssessmentPoints += 1;
-              }
               timeCorrectSum += spentSecs;
             } else if (a.subjectiveAssessment === "partial") {
               partialCount++;
               isCorrect = null;
-              if (isSubjective) {
-                subjectiveMarks = a.subjectiveMarks ?? qMaxMarks * 0.5;
-                subjectiveScore += subjectiveMarks;
-                subjectiveAssessmentPoints += 0.5;
-              }
             } else if (a.subjectiveAssessment === "needs-work") {
               incorrectCount++;
               isCorrect = false;
@@ -1521,37 +1533,22 @@ export function ExamSessionView({
             }
           }
         } else if (isSubjective) {
+          // Subjective answers use assessment tags + numeric marks only (never isCorrect right/wrong flags)
+          isCorrect = null;
+          const qAttempted = isSubjectiveQuestionAttempted(a, hasAnySubmission);
           if (a.subjectiveMarks !== undefined) {
-            subjectiveScore += a.subjectiveMarks;
-            const maxQ = qMaxMarks > 0 ? qMaxMarks : 10;
-            subjectiveAssessmentPoints += Math.min(
-              1,
-              Math.max(0, a.subjectiveMarks / maxQ),
-            );
-            if (a.subjectiveAssessment === "strong") {
-              correctCount++;
-              isCorrect = true;
-            } else if (a.subjectiveAssessment === "partial") {
-              partialCount++;
-            } else if (a.subjectiveAssessment === "needs-work") {
-              incorrectCount++;
-              isCorrect = false;
-            }
-          } else if (a.selected === "attempted") {
-            const fraction = getSubjectiveAssessmentFraction(
-              a.subjectiveAssessment,
-            );
-            subjectiveScore += qMaxMarks * fraction;
-            subjectiveAssessmentPoints += fraction;
-            if (a.subjectiveAssessment === "strong") {
-              correctCount++;
-              isCorrect = true;
-            } else if (a.subjectiveAssessment === "partial") {
-              partialCount++;
-            } else if (a.subjectiveAssessment === "needs-work") {
-              incorrectCount++;
-              isCorrect = false;
-            }
+            subjectiveMarks = getSubjectiveQuestionScoredMarks({
+              maxMarks: qMaxMarks,
+              assessment: a.subjectiveAssessment,
+              subjectiveMarks: a.subjectiveMarks,
+              isAttempted: qAttempted,
+            });
+          } else if (qAttempted && a.subjectiveAssessment) {
+            subjectiveMarks = getSubjectiveQuestionScoredMarks({
+              maxMarks: qMaxMarks,
+              assessment: a.subjectiveAssessment,
+              isAttempted: true,
+            });
           }
         } else if (a.selected) {
           if (correctAns && a.selected.toUpperCase().trim() === correctAns) {
@@ -1565,9 +1562,10 @@ export function ExamSessionView({
           }
         }
 
-        // Check alteration nuance in Mock mode (exclude cloze free-text questions)
+        // Check alteration nuance in Mock mode (exclude cloze & subjective questions)
         if (
           mode === "mock" &&
+          !isSubjective &&
           !isCloze &&
           a.changesCount &&
           a.changesCount > 0
@@ -1588,7 +1586,9 @@ export function ExamSessionView({
 
         const effectiveCorrectAnswer = isCloze
           ? rawCorrect || qMeta?.answer || undefined
-          : correctAns;
+          : isSubjective
+            ? undefined
+            : correctAns;
 
         const isEphemeralPaper =
           paper.id.startsWith("retest-") || paper.qpUrl?.startsWith("local://");
@@ -1607,6 +1607,7 @@ export function ExamSessionView({
           isCorrect,
           subjectiveAssessment,
           subjectiveMarks,
+          ...(isSubjective && qMaxMarks > 0 ? { maxMarks: qMaxMarks } : {}),
           timeSpentSeconds: spentSecs,
           citation: qMeta?.citation ?? a.citation,
           subject: a.subject || qMeta?.subject || undefined,
@@ -1616,8 +1617,9 @@ export function ExamSessionView({
         };
       }
 
-      const effectiveCorrectMarks =
-        Number(paper.correctMarks) > 0
+      const effectiveCorrectMarks = isSubjective
+        ? 0
+        : Number(paper.correctMarks) > 0
           ? Number(paper.correctMarks)
           : paper.totalQuestions > 0 && Number(paper.totalMarks) > 0
             ? Math.round(
@@ -1627,27 +1629,54 @@ export function ExamSessionView({
               ? 2.5
               : 2.0;
 
-      const effectiveIncorrectMarks =
-        paper.incorrectMarks !== undefined && Number(paper.incorrectMarks) >= 0
+      const effectiveIncorrectMarks = isSubjective
+        ? 0
+        : paper.incorrectMarks !== undefined &&
+            Number(paper.incorrectMarks) >= 0
           ? Number(paper.incorrectMarks)
           : isCsatPaper(paper)
             ? 0.833
             : 0.667;
 
-      const calculatedScore = isSubjective
-        ? subjectiveScore
+      const subjMetrics = isSubjective
+        ? computeSubjectiveAttemptMetrics(
+            {
+              answers: finalAnswers,
+              totalQuestions: paper.totalQuestions,
+              totalMarks: effectivePaper.totalMarks,
+              maxScore: effectivePaper.totalMarks,
+              userSubmissionPdfUrl: resolvedSubmissionUrl,
+              userSubmissionPageUrls: resolvedPageUrls,
+            },
+            effectivePaper,
+          )
+        : null;
+
+      const calculatedScore = subjMetrics
+        ? subjMetrics.score
         : correctCount * effectiveCorrectMarks +
           partialCount * (effectiveCorrectMarks * 0.5) -
           incorrectCount * effectiveIncorrectMarks;
-      const maxScore =
-        Number(paper.totalMarks) > 0
+      const maxScore = subjMetrics
+        ? subjMetrics.maxScore
+        : Number(paper.totalMarks) > 0
           ? Number(paper.totalMarks)
           : paper.totalQuestions * effectiveCorrectMarks;
-      const accuracyPct =
-        attemptedCount > 0
-          ? (isSubjective
-              ? subjectiveAssessmentPoints / attemptedCount
-              : correctCount / attemptedCount) * 100
+      const finalAnswered = subjMetrics ? subjMetrics.answered : attemptedCount;
+      const finalUnattempted = subjMetrics
+        ? subjMetrics.unattempted
+        : unattemptedCount;
+      const finalCorrect = subjMetrics ? subjMetrics.strongCount : correctCount;
+      const finalPartial = subjMetrics
+        ? subjMetrics.partialCount
+        : partialCount;
+      const finalIncorrect = subjMetrics
+        ? subjMetrics.needsWorkCount
+        : incorrectCount;
+      const accuracyPct = subjMetrics
+        ? subjMetrics.attemptYieldPct
+        : finalAnswered > 0
+          ? (finalCorrect / finalAnswered) * 100
           : 0;
 
       const activeQuestionSeconds = Math.max(
@@ -1655,13 +1684,13 @@ export function ExamSessionView({
         elapsedSeconds - idleTimeSeconds,
       );
       const avgTimePerQuestion =
-        attemptedCount > 0
-          ? Math.round(activeQuestionSeconds / attemptedCount)
+        finalAnswered > 0
+          ? Math.round(activeQuestionSeconds / finalAnswered)
           : 0;
       const avgTimeCorrect =
-        correctCount > 0 ? Math.round(timeCorrectSum / correctCount) : 0;
+        finalCorrect > 0 ? Math.round(timeCorrectSum / finalCorrect) : 0;
       const avgTimeIncorrect =
-        incorrectCount > 0 ? Math.round(timeIncorrectSum / incorrectCount) : 0;
+        finalIncorrect > 0 ? Math.round(timeIncorrectSum / finalIncorrect) : 0;
 
       const attempt: Attempt = {
         id: `attempt_${Date.now()}`,
@@ -1680,11 +1709,11 @@ export function ExamSessionView({
         durationSeconds: elapsedSeconds,
         idleTimeSeconds,
         overtimeSeconds: isOvertime ? overtimeSeconds : 0,
-        answered: attemptedCount,
-        correct: correctCount,
-        partial: partialCount,
-        incorrect: incorrectCount,
-        unattempted: unattemptedCount,
+        answered: finalAnswered,
+        correct: finalCorrect,
+        partial: finalPartial,
+        incorrect: finalIncorrect,
+        unattempted: finalUnattempted,
         score: Math.round(calculatedScore * 100) / 100,
         maxScore: Math.round(maxScore * 100) / 100,
         percentagePct: getAttemptPercentage({
@@ -1703,7 +1732,10 @@ export function ExamSessionView({
         alteredBenefitCount,
         answers: finalAnswers,
         generalNotes: aiResult?.overallFeedback || undefined,
-        userSubmissionPdfUrl: submissionPdfBlobUrl || fullBookletUrl,
+        userSubmissionPdfUrl: resolvedSubmissionUrl,
+        ...(resolvedPageUrls && resolvedPageUrls.length > 0
+          ? { userSubmissionPageUrls: resolvedPageUrls }
+          : {}),
         ...(isSubjective ? { includeInSubjectiveDashboard } : {}),
       };
 
@@ -4151,25 +4183,30 @@ export function ExamSessionView({
                     disabled={isSubmittingExam || isEvaluatingBooklet}
                     onClick={async () => {
                       if (isSubmittingExam || isEvaluatingBooklet) return;
+                      setBookletEvalError(null);
                       let uploadedUrl: string | undefined = fullBookletUrl;
-                      if (!uploadedUrl && submissionFiles[0]) {
+                      let uploadedPages = fullBookletPageUrls;
+                      if (!uploadedUrl && submissionFiles.length > 0) {
                         try {
-                          const fd = new FormData();
-                          fd.append("file", submissionFiles[0]);
-                          const upRes = await fetch("/api/upload-submission", {
-                            method: "POST",
-                            body: fd,
-                          });
-                          const upData = await upRes.json().catch(() => null);
-                          if (upRes.ok && upData?.ok && upData?.url) {
-                            uploadedUrl = upData.url;
+                          const uploaded =
+                            await uploadSubmissionFiles(submissionFiles);
+                          uploadedUrl = uploaded.primaryUrl;
+                          uploadedPages = uploaded.pageUrls;
+                          if (uploadedUrl) setFullBookletUrl(uploadedUrl);
+                          if (uploadedPages.length > 0) {
+                            setFullBookletPageUrls(uploadedPages);
                           }
-                        } catch {}
-                        if (!uploadedUrl) {
-                          uploadedUrl = URL.createObjectURL(submissionFiles[0]);
+                        } catch (upErr: any) {
+                          setBookletEvalError(
+                            upErr?.message ||
+                              "Answer booklet upload failed. Please retry or clear the file to finish without attachment.",
+                          );
+                          return;
                         }
                       }
-                      await handleFinishExam(uploadedUrl);
+                      await handleFinishExam(uploadedUrl, {
+                        pageUrls: uploadedPages,
+                      });
                     }}
                     className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                   >
@@ -4232,42 +4269,42 @@ export function ExamSessionView({
                               reader.readAsDataURL(file);
                             });
 
-                          const uploadAnswerCopy = async (): Promise<
-                            string | undefined
-                          > => {
-                            if (fullBookletUrl) return fullBookletUrl;
-                            const firstFile = submissionFiles[0];
-                            if (!firstFile) return undefined;
-                            try {
-                              const fd = new FormData();
-                              fd.append("file", firstFile);
-                              const upRes = await fetch(
-                                "/api/upload-submission",
-                                {
-                                  method: "POST",
-                                  body: fd,
-                                  signal: controller.signal,
-                                },
-                              );
-                              const upData = await upRes
-                                .json()
-                                .catch(() => null);
-                              if (upRes.ok && upData?.ok && upData?.url) {
-                                setFullBookletUrl(upData.url);
-                                return upData.url as string;
-                              }
-                            } catch (upErr: any) {
-                              if (upErr?.name === "AbortError") throw upErr;
+                          const uploadAnswerCopy = async (): Promise<{
+                            primaryUrl?: string;
+                            pageUrls: string[];
+                          }> => {
+                            if (fullBookletUrl) {
+                              return {
+                                primaryUrl: fullBookletUrl,
+                                pageUrls:
+                                  fullBookletPageUrls.length > 0
+                                    ? fullBookletPageUrls
+                                    : [fullBookletUrl],
+                              };
                             }
-                            return URL.createObjectURL(firstFile);
+                            if (submissionFiles.length === 0) {
+                              return { pageUrls: [] };
+                            }
+                            const uploaded = await uploadSubmissionFiles(
+                              submissionFiles,
+                              controller.signal,
+                            );
+                            if (uploaded.primaryUrl) {
+                              setFullBookletUrl(uploaded.primaryUrl);
+                            }
+                            if (uploaded.pageUrls.length > 0) {
+                              setFullBookletPageUrls(uploaded.pageUrls);
+                            }
+                            return uploaded;
                           };
 
-                          const [attachments, persistedUrl] = await Promise.all(
+                          const [attachments, uploadedCopy] = await Promise.all(
                             [
                               Promise.all(submissionFiles.map(toAttachment)),
                               uploadAnswerCopy(),
                             ],
                           );
+                          const persistedUrl = uploadedCopy.primaryUrl;
 
                           const res = await fetch("/api/mains/evaluate-paper", {
                             method: "POST",
@@ -4368,6 +4405,7 @@ export function ExamSessionView({
                           await handleFinishExam(persistedUrl, {
                             answersOverride: updatedAnswers,
                             overallFeedback: data.overallFeedback,
+                            pageUrls: uploadedCopy.pageUrls,
                           });
                         } catch (err: any) {
                           if (err?.name === "AbortError") {

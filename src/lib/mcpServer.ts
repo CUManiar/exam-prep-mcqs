@@ -17,6 +17,8 @@ import {
 import {
   cleanPreviousYears,
   extractPyqYearsFromText,
+  extractQuestionMaxMarks,
+  extractWordLimit,
   isSpecificSingleSubject,
   parseMarkdownHeader,
   parseQuestionnaireMarkdown,
@@ -60,13 +62,17 @@ import {
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, hasMcpScope } from "./mcpAuth";
 import { PAPER_IMPORT_SPEC, validatePaperImportInput } from "./mcpPaperSpec";
 import {
+  computeSubjectiveAttemptMetrics,
   getSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionScoredMarks,
   getSubjectiveScopeLabel,
   inferSubjectiveTestScope,
   isAttemptIncludedInSubjectiveDashboard,
+  isSubjectiveQuestionAttempted,
   resolveSubjectivePaperTotalMarks,
   SUBJECTIVE_SUBMISSION_RULES,
 } from "./subjective";
+import { uploadFile } from "./cloudStorage";
 import {
   getSyllabusCompletion,
   getEffectiveSyllabusDueDate,
@@ -194,6 +200,11 @@ export const paperImportSchema = z
               .describe(
                 "Subjective paper-setter marks (any value: 1, 2, 5, 10, 15, 20, 2.5).",
               ),
+            marks: z
+              .number()
+              .positive()
+              .optional()
+              .describe("Alias for maxMarks on this question."),
             wordLimit: z
               .number()
               .int()
@@ -405,31 +416,43 @@ function normalizeQuestions(input: Record<string, any>): ParsedQuestion[] {
   const raw = input.parsedQuestions || input.questions;
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((question, index) => ({
-      questionNo: Number(question.questionNo || question.number || index + 1),
-      text: String(question.text || question.question || "").trim(),
-      options: question.options || {},
-      matchingItems: question.matchingItems,
-      matchingHeaders: question.matchingHeaders,
-      answer: question.answer,
-      explanation: question.explanation,
-      subject: question.subject ? String(question.subject).trim() : undefined,
-      chapter: question.chapter ? String(question.chapter).trim() : undefined,
-      topic: question.topic ? String(question.topic).trim() : undefined,
-      wordLimit:
-        question.wordLimit !== undefined && question.wordLimit !== null
-          ? Number(question.wordLimit)
+    .map((question, index) => {
+      const text = String(question.text || question.question || "").trim();
+      const rawMaxMarks =
+        question.maxMarks ?? question.marks ?? question.max_marks;
+      const numericMaxMarks =
+        rawMaxMarks !== undefined &&
+        rawMaxMarks !== null &&
+        Number.isFinite(Number(rawMaxMarks)) &&
+        Number(rawMaxMarks) > 0
+          ? Math.round(Number(rawMaxMarks) * 100) / 100
+          : extractQuestionMaxMarks(text);
+      const rawWordLimit = question.wordLimit ?? question.word_limit;
+      const numericWordLimit =
+        rawWordLimit !== undefined &&
+        rawWordLimit !== null &&
+        Number.isFinite(Number(rawWordLimit)) &&
+        Number(rawWordLimit) > 0
+          ? Math.round(Number(rawWordLimit))
+          : extractWordLimit(text);
+      return {
+        questionNo: Number(question.questionNo || question.number || index + 1),
+        text,
+        options: question.options || {},
+        matchingItems: question.matchingItems,
+        matchingHeaders: question.matchingHeaders,
+        answer: question.answer,
+        explanation: question.explanation,
+        subject: question.subject ? String(question.subject).trim() : undefined,
+        chapter: question.chapter ? String(question.chapter).trim() : undefined,
+        topic: question.topic ? String(question.topic).trim() : undefined,
+        wordLimit: numericWordLimit,
+        maxMarks: numericMaxMarks,
+        previousYears: question.previousYears
+          ? String(question.previousYears).trim()
           : undefined,
-      maxMarks:
-        question.maxMarks !== undefined &&
-        question.maxMarks !== null &&
-        Number(question.maxMarks) > 0
-          ? Number(question.maxMarks)
-          : undefined,
-      previousYears: question.previousYears
-        ? String(question.previousYears).trim()
-        : undefined,
-    }))
+      };
+    })
     .filter((question) => question.text);
 }
 
@@ -564,34 +587,31 @@ function createImportedPaper(
       (examType === "objective" ? 100 : 20),
   );
 
-  // Correct marks per question:
-  // 1. Explicit input.correctMarks
-  // 2. Parsed markdown header positiveMarks
-  // 3. Derived from header totalMarks / totalQuestions (if available)
-  // 4. Default: 2 for objective, 0 for subjective
-  const correctMarks = Number(
-    input.correctMarks ??
-      header.positiveMarks ??
-      (header.totalMarks && totalQuestions > 0
-        ? Number((header.totalMarks / totalQuestions).toFixed(2))
-        : examType === "objective"
-          ? 2
-          : 0),
-  );
+  // Correct marks per question (always 0 for subjective; objective uses paper/header marks):
+  const correctMarks =
+    examType === "subjective"
+      ? 0
+      : Number(
+          input.correctMarks ??
+            header.positiveMarks ??
+            (header.totalMarks && totalQuestions > 0
+              ? Number((header.totalMarks / totalQuestions).toFixed(2))
+              : 2),
+        );
 
-  // Incorrect marks:
-  // 1. Explicit input.incorrectMarks
-  // 2. Parsed markdown header negativeMarking
-  // 3. Default: 0
+  // Incorrect marks (always 0 for subjective; objective uses paper/header penalty):
   const headerNegative = header.negativeMarking
     ? parseFloat(header.negativeMarking.match(/[\d.]+/)?.[0] || "0")
     : undefined;
-  const incorrectMarks = Number(
-    input.incorrectMarks ??
-      (headerNegative !== undefined && !isNaN(headerNegative)
-        ? headerNegative
-        : 0),
-  );
+  const incorrectMarks =
+    examType === "subjective"
+      ? 0
+      : Number(
+          input.incorrectMarks ??
+            (headerNegative !== undefined && !isNaN(headerNegative)
+              ? headerNegative
+              : 0),
+        );
 
   // Total marks:
   // 1. Explicit input.totalMarks
@@ -831,6 +851,13 @@ function attemptSummary(attempt: Attempt, paper?: QuestionPaper | null) {
 }
 
 function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
+  const isSubjective =
+    attempt.examType === "subjective" || paper?.examType === "subjective";
+  const hasSubmissionFile = Boolean(
+    attempt.userSubmissionPdfUrl ||
+    (attempt.userSubmissionPageUrls &&
+      attempt.userSubmissionPageUrls.length > 0),
+  );
   const paperQuestions = paper?.parsedQuestions || [];
   const questionByNo = new Map(paperQuestions.map((q) => [q.questionNo, q]));
   const answerEntries = Object.entries(attempt.answers || {}).map(
@@ -850,14 +877,15 @@ function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
   const questions = sortedQNos.map((qNo) => {
     const pq = questionByNo.get(qNo);
     const ans = attempt.answers?.[qNo];
-    const isCloze =
-      (pq && Object.keys(pq.options || {}).length === 0) ||
-      Boolean(
-        ans?.selected &&
-        ans.selected.length > 1 &&
-        !["A", "B", "C", "D"].includes(ans.selected.trim().toUpperCase()) &&
-        ans.selected !== "attempted",
-      );
+    const isCloze = isSubjective
+      ? false
+      : (pq && Object.keys(pq.options || {}).length === 0) ||
+        Boolean(
+          ans?.selected &&
+          ans.selected.length > 1 &&
+          !["A", "B", "C", "D"].includes(ans.selected.trim().toUpperCase()) &&
+          ans.selected !== "attempted",
+        );
 
     const explanation =
       ans?.explanation ||
@@ -882,14 +910,21 @@ function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
       }
     }
 
+    const attempted = isSubjective
+      ? isSubjectiveQuestionAttempted(ans, hasSubmissionFile)
+      : isCloze
+        ? Boolean(ans?.selected?.trim() && ans.selected !== "no-attempt")
+        : ans?.selected !== null && ans?.selected !== undefined;
+
     return {
       questionNo: qNo,
       text: pq?.text || `Question ${qNo}`,
       options: pq?.options || {},
       isCloze,
+      attempted,
       selectedAnswer: ans?.selected ?? null,
-      correctAnswer,
-      isCorrect: ans?.isCorrect ?? null,
+      correctAnswer: isSubjective ? null : correctAnswer,
+      isCorrect: isSubjective ? null : (ans?.isCorrect ?? null),
       confidence: ans?.confidence ?? null,
       timeSpentSeconds: ans?.timeSpentSeconds ?? 0,
       note: ans?.note ?? null,
@@ -903,34 +938,49 @@ function buildAttemptDetails(attempt: Attempt, paper?: QuestionPaper | null) {
       chapter: ans?.chapter || pq?.chapter || null,
       topic: ans?.topic || pq?.topic || null,
       wordLimit: pq?.wordLimit ?? null,
-      maxMarks:
-        attempt.examType === "subjective" || paper?.examType === "subjective"
-          ? getSubjectiveQuestionMaxMarks(
-              qNo,
-              paper,
-              attempt.totalQuestions > 0
-                ? (paper?.totalMarks || attempt.totalMarks || 0) /
-                    attempt.totalQuestions
-                : undefined,
-            )
-          : (paper?.correctMarks ?? attempt.correctMarks ?? null),
+      maxMarks: isSubjective
+        ? getSubjectiveQuestionMaxMarks(
+            qNo,
+            paper,
+            attempt.totalQuestions > 0
+              ? (paper?.totalMarks || attempt.totalMarks || 0) /
+                  attempt.totalQuestions
+              : undefined,
+            ans?.maxMarks,
+          )
+        : (paper?.correctMarks ?? attempt.correctMarks ?? null),
     };
   });
+
+  const subjMetrics = isSubjective
+    ? computeSubjectiveAttemptMetrics(attempt, paper)
+    : null;
 
   return {
     ...attemptSummary(attempt, paper),
     startedAt: attempt.startedAt,
     finishedAt: attempt.finishedAt || attempt.startedAt,
     totalQuestions: attempt.totalQuestions,
-    answered: attempt.answered,
-    correct: attempt.correct,
-    incorrect: attempt.incorrect,
-    partial: attempt.partial ?? 0,
-    unattempted: attempt.unattempted,
+    answered: subjMetrics ? subjMetrics.answered : attempt.answered,
+    ...(isSubjective && subjMetrics
+      ? {
+          strongCount: subjMetrics.strongCount,
+          partialCount: subjMetrics.partialCount,
+          needsWorkCount: subjMetrics.needsWorkCount,
+          attemptedMaxMarks: subjMetrics.attemptedMaxMarks,
+          attemptYieldPct: subjMetrics.attemptYieldPct,
+        }
+      : {
+          correct: attempt.correct,
+          incorrect: attempt.incorrect,
+          partial: attempt.partial ?? 0,
+        }),
+    unattempted: subjMetrics ? subjMetrics.unattempted : attempt.unattempted,
     durationSeconds: attempt.durationSeconds,
     generalNotes: attempt.generalNotes ?? null,
     userSubmissionPdfUrl: attempt.userSubmissionPdfUrl ?? null,
-    ...(attempt.examType === "subjective" || paper?.examType === "subjective"
+    userSubmissionPageUrls: attempt.userSubmissionPageUrls ?? null,
+    ...(isSubjective
       ? { submissionRules: [...SUBJECTIVE_SUBMISSION_RULES] }
       : {}),
     questions,
@@ -969,21 +1019,16 @@ function isQuestionAnswered(
   ans?: QuestionAnswer,
   isAssessment?: boolean,
   isSubjective?: boolean,
+  hasSubmissionFile = false,
 ): boolean {
   if (!ans) return false;
+  if (isSubjective) {
+    return isSubjectiveQuestionAttempted(ans, hasSubmissionFile);
+  }
   if (isAssessment) {
-    if (isSubjective) {
-      return (
-        ans.selected === "attempted" ||
-        (ans.subjectiveAssessment !== undefined &&
-          ans.subjectiveAssessment !== "no-attempt")
-      );
-    }
     return Boolean(ans.selected?.trim() && ans.selected !== "no-attempt");
   }
-  return isSubjective
-    ? ans.selected === "attempted"
-    : ans.selected !== null && ans.selected !== undefined;
+  return ans.selected !== null && ans.selected !== undefined;
 }
 
 function getFullMarks(
@@ -993,13 +1038,20 @@ function getFullMarks(
   correctMarksPerQ = 2.0,
   subjectiveMarksPerQ = 0,
 ): number {
+  const isSubj = paper?.examType === "subjective";
+  if (isSubj) {
+    return getSubjectiveQuestionMaxMarks(
+      qNo,
+      paper,
+      subjectiveMarksPerQ,
+      ans?.maxMarks,
+    );
+  }
   const effectiveCorrect =
     paper?.correctMarks !== undefined && Number(paper.correctMarks) > 0
       ? Number(paper.correctMarks)
       : correctMarksPerQ;
-  return isClozeQuestion(qNo, paper, ans) || paper?.examType !== "subjective"
-    ? effectiveCorrect
-    : getSubjectiveQuestionMaxMarks(qNo, paper, subjectiveMarksPerQ);
+  return effectiveCorrect;
 }
 
 function getAssessmentMarks(
@@ -1011,8 +1063,8 @@ function getAssessmentMarks(
   correctMarksPerQ = 2.0,
   incorrectMarksPerQ = 0,
   subjectiveMarksPerQ = 0,
+  hasSubmissionFile = false,
 ): number {
-  if (!assessment) return 0;
   const full = getFullMarks(
     qNo,
     paper,
@@ -1020,6 +1072,15 @@ function getAssessmentMarks(
     correctMarksPerQ,
     subjectiveMarksPerQ,
   );
+  if (paper?.examType === "subjective") {
+    return getSubjectiveQuestionScoredMarks({
+      maxMarks: full,
+      assessment,
+      subjectiveMarks,
+      isAttempted: isSubjectiveQuestionAttempted(ans, hasSubmissionFile),
+    });
+  }
+  if (!assessment) return 0;
   const penalty = isClozeQuestion(qNo, paper, ans) ? incorrectMarksPerQ : 0;
   if (assessment === "strong") return full;
   if (assessment === "partial") {
@@ -1035,7 +1096,36 @@ function recalculateAttemptGrades(
   attempt: Attempt,
   paper?: QuestionPaper | null,
 ): Attempt {
-  const isSubjective = attempt.examType === "subjective";
+  const isSubjective =
+    attempt.examType === "subjective" || paper?.examType === "subjective";
+  if (isSubjective) {
+    const sanitizedAnswers: Record<number, QuestionAnswer> = {};
+    for (const [key, ans] of Object.entries(attempt.answers || {})) {
+      if (!ans) continue;
+      sanitizedAnswers[Number(key)] = {
+        ...ans,
+        isCorrect: null,
+      };
+    }
+    const normalizedAttempt = { ...attempt, answers: sanitizedAnswers };
+    const metrics = computeSubjectiveAttemptMetrics(normalizedAttempt, paper);
+    return {
+      ...normalizedAttempt,
+      correctMarks: 0,
+      incorrectMarks: 0,
+      totalMarks: metrics.maxScore,
+      answered: metrics.answered,
+      correct: metrics.strongCount,
+      partial: metrics.partialCount,
+      incorrect: metrics.needsWorkCount,
+      unattempted: metrics.unattempted,
+      score: metrics.score,
+      maxScore: metrics.maxScore,
+      percentagePct: metrics.percentagePct,
+      accuracyPct: metrics.attemptYieldPct,
+    };
+  }
+
   const correctMarksPerQ =
     paper?.correctMarks !== undefined && Number(paper.correctMarks) > 0
       ? Number(paper.correctMarks)
@@ -1211,7 +1301,7 @@ export function createPortalMcpServer(
     { name: "UPSC Prep Hub", version: "1.0.0" },
     {
       instructions:
-        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. BEFORE calling preview_import_paper or commit_import_paper, ALWAYS call get_paper_import_spec first (unless already fetched in this session) to verify exact allowed fields, enums (examType: 'objective'|'subjective', category: 'prelims'|'mains', subjectiveScope: 'full'|'sectional'|'unit', cutoffType: 'percentage'|'marks'), per-question maxMarks/wordLimit syntax, and validation rules so zero import errors occur. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes and existing feedback (evaluationComment), and for subjective attempts use set_subjective_dashboard_inclusion to include or exclude attempts from the Overall Subjective Dashboard. Use attach_question_evaluations and grade_attempt_questions (which respects per-question maxMarks automatically) to apply feedback/marks. Ask for confirmation before calling write tools.",
+        "You are connected to a student's UPSC Prep Hub account. Read the student's data before making assumptions. BEFORE calling preview_import_paper or commit_import_paper, ALWAYS call get_paper_import_spec first (unless already fetched in this session) to verify exact allowed fields, enums (examType: 'objective'|'subjective', category: 'prelims'|'mains', subjectiveScope: 'full'|'sectional'|'unit', cutoffType: 'percentage'|'marks'), per-question maxMarks/marks/wordLimit syntax, and validation rules so zero import errors occur. Use get_attempt_history for attempt questions: it is newest-first and defaults to one latest attempt per distinct paper. When evaluating or re-grading attempts, use get_attempt_detail to inspect candidate responses alongside their rough scratchpad notes and existing feedback (evaluationComment), upload_attempt_submission to attach an answer PDF/image booklet, and set_subjective_dashboard_inclusion for Overall Subjective Dashboard toggles. Use attach_question_evaluations and grade_attempt_questions (which respects per-question maxMarks and preserves numeric marks even when tagged needs-work) to apply feedback/marks. Ask for confirmation before calling write tools.",
       maxToolInputElements: 5000,
     },
   );
@@ -2033,9 +2123,12 @@ export function createPortalMcpServer(
           if (m) paper.incorrectMarks = parseFloat(m[0]);
         }
       }
-      const isSubjective = targetAttempt.examType === "subjective";
-      const correctMarksPerQ =
-        paper?.correctMarks !== undefined && Number(paper.correctMarks) > 0
+      const isSubjective =
+        targetAttempt.examType === "subjective" ||
+        paper?.examType === "subjective";
+      const correctMarksPerQ = isSubjective
+        ? 0
+        : paper?.correctMarks !== undefined && Number(paper.correctMarks) > 0
           ? Number(paper.correctMarks)
           : targetAttempt.correctMarks || 2.0;
       const effectiveTotalMarks =
@@ -2046,6 +2139,11 @@ export function createPortalMcpServer(
         targetAttempt.totalQuestions > 0
           ? effectiveTotalMarks / targetAttempt.totalQuestions
           : 0;
+      const hasSubmissionFile = Boolean(
+        targetAttempt.userSubmissionPdfUrl ||
+        (targetAttempt.userSubmissionPageUrls &&
+          targetAttempt.userSubmissionPageUrls.length > 0),
+      );
 
       const updatedAnswers = { ...targetAttempt.answers };
 
@@ -2053,26 +2151,39 @@ export function createPortalMcpServer(
         const qNo = grade.questionNo;
         const currentAnswer = updatedAnswers[qNo] || {
           questionNo: qNo,
-          selected: isSubjective ? "attempted" : "attempted",
+          selected: null,
         };
 
-        const isCloze = isClozeQuestion(qNo, paper, currentAnswer);
+        const isCloze =
+          !isSubjective && isClozeQuestion(qNo, paper, currentAnswer);
         const fullMarks = isCloze
           ? correctMarksPerQ
-          : getSubjectiveQuestionMaxMarks(qNo, paper, subjectiveMarksPerQ);
+          : getSubjectiveQuestionMaxMarks(
+              qNo,
+              paper,
+              subjectiveMarksPerQ,
+              currentAnswer.maxMarks,
+            );
+        const cappedMarks =
+          Math.round(
+            Math.min(fullMarks, Math.max(0, Number(grade.marks) || 0)) * 100,
+          ) / 100;
 
         const assessment: SubjectiveAssessment =
           grade.assessment ||
-          (grade.marks >= fullMarks
+          (cappedMarks >= fullMarks
             ? "strong"
-            : grade.marks > 0
+            : cappedMarks >= fullMarks * 0.4
               ? "partial"
-              : grade.marks === 0 && currentAnswer.selected === null
-                ? "no-attempt"
-                : "needs-work");
+              : cappedMarks > 0
+                ? "needs-work"
+                : currentAnswer.selected === null && !hasSubmissionFile
+                  ? "no-attempt"
+                  : "needs-work");
 
-        const isCorrect: boolean | null =
-          assessment === "strong"
+        const isCorrect: boolean | null = isSubjective
+          ? null
+          : assessment === "strong"
             ? true
             : assessment === "needs-work"
               ? false
@@ -2087,11 +2198,12 @@ export function createPortalMcpServer(
           ...currentAnswer,
           selected: isCloze
             ? currentAnswer.selected
-            : assessment === "no-attempt"
+            : assessment === "no-attempt" && cappedMarks === 0
               ? null
-              : currentAnswer.selected || "attempted",
+              : (currentAnswer.selected ?? null),
           subjectiveAssessment: assessment,
-          subjectiveMarks: grade.marks,
+          subjectiveMarks: cappedMarks,
+          ...(isSubjective ? { maxMarks: fullMarks } : {}),
           isCorrect,
           ...(grade.note !== undefined
             ? {
@@ -2120,10 +2232,21 @@ export function createPortalMcpServer(
         adjustedScore: updatedAttempt.score,
         maxScore: updatedAttempt.maxScore,
         percentagePct: updatedAttempt.percentagePct,
-        accuracyPct: updatedAttempt.accuracyPct,
-        correct: updatedAttempt.correct,
-        partial: updatedAttempt.partial,
-        incorrect: updatedAttempt.incorrect,
+        ...(isSubjective
+          ? {
+              attemptYieldPct: updatedAttempt.accuracyPct,
+              answered: updatedAttempt.answered,
+              unattempted: updatedAttempt.unattempted,
+              strongCount: updatedAttempt.correct,
+              partialCount: updatedAttempt.partial,
+              needsWorkCount: updatedAttempt.incorrect,
+            }
+          : {
+              accuracyPct: updatedAttempt.accuracyPct,
+              correct: updatedAttempt.correct,
+              partial: updatedAttempt.partial,
+              incorrect: updatedAttempt.incorrect,
+            }),
         gradedQuestionsCount: grades.length,
       });
     },
@@ -2194,6 +2317,152 @@ export function createPortalMcpServer(
         paperId: updatedAttempt.paperId,
         paperLabel: updatedAttempt.paperLabel,
         includeInSubjectiveDashboard,
+      });
+    },
+  );
+
+  server.registerTool(
+    "upload_attempt_submission",
+    {
+      title: "Upload or attach answer booklet PDF",
+      description:
+        "Upload a student's answer booklet PDF or page image (via base64 content or an existing HTTPS URL) and attach it to a subjective attempt (`userSubmissionPdfUrl`). Defaults to the student's latest subjective attempt.",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        attemptId: z
+          .string()
+          .optional()
+          .describe(
+            "Specific attempt ID. Defaults to latest subjective attempt.",
+          ),
+        paperId: z
+          .string()
+          .optional()
+          .describe("Paper ID to match the latest attempt of that paper."),
+        fileName: z
+          .string()
+          .optional()
+          .describe("Original file name (e.g. 'durkheim_answers.pdf')."),
+        contentType: z
+          .string()
+          .optional()
+          .describe(
+            "MIME type ('application/pdf', 'image/jpeg', 'image/png', 'image/webp').",
+          ),
+        contentBase64: z
+          .string()
+          .optional()
+          .describe(
+            "Base64-encoded file bytes (optional data: URL prefix allowed). Required unless fileUrl is provided.",
+          ),
+        fileUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe(
+            "Direct HTTPS URL of an already uploaded answer booklet PDF/image.",
+          ),
+      },
+    },
+    async ({
+      attemptId,
+      paperId,
+      fileName,
+      contentType,
+      contentBase64,
+      fileUrl,
+    }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      if (!contentBase64?.trim() && !fileUrl?.trim()) {
+        return errorResult(
+          "Provide either `contentBase64` (base64 PDF/image data) or `fileUrl` (hosted HTTPS URL).",
+        );
+      }
+
+      const [papers, rawAttempts] = await Promise.all([
+        getUserPapers(userId),
+        getUserAttempts(userId),
+      ]);
+      const attempts = sortAttemptsLatestFirst(rawAttempts);
+      const targetAttempt = attemptId
+        ? attempts.find((a) => a.id === attemptId)
+        : paperId
+          ? attempts.find((a) => a.paperId === paperId)
+          : attempts.find((a) => a.examType === "subjective") || attempts[0];
+
+      if (!targetAttempt) {
+        return errorResult("No matching attempt found.");
+      }
+
+      let resolvedUrl = fileUrl?.trim() || "";
+      let resolvedFileName = fileName?.trim() || "answer_booklet.pdf";
+
+      if (contentBase64?.trim()) {
+        let rawB64 = contentBase64.trim();
+        let resolvedType = contentType?.trim() || "application/pdf";
+        const dataUrlMatch = rawB64.match(/^data:([^;]+);base64,(.*)$/s);
+        if (dataUrlMatch) {
+          resolvedType = dataUrlMatch[1].trim() || resolvedType;
+          rawB64 = dataUrlMatch[2].trim();
+        }
+        const allowedMimes = new Set([
+          "application/pdf",
+          "image/jpeg",
+          "image/jpg",
+          "image/png",
+          "image/webp",
+        ]);
+        if (!allowedMimes.has(resolvedType.toLowerCase())) {
+          return errorResult(
+            `Unsupported contentType '${resolvedType}'. Allowed: application/pdf, image/jpeg, image/png, image/webp.`,
+          );
+        }
+
+        const buffer = Buffer.from(rawB64, "base64");
+        if (!buffer.length) {
+          return errorResult("Decoded base64 file content is empty.");
+        }
+        if (buffer.length > 15 * 1024 * 1024) {
+          return errorResult("Submission file exceeds 15 MB limit.");
+        }
+
+        const ext = resolvedType.includes("png")
+          ? ".png"
+          : resolvedType.includes("webp")
+            ? ".webp"
+            : resolvedType.includes("jpeg") || resolvedType.includes("jpg")
+              ? ".jpg"
+              : ".pdf";
+        if (!/\.(pdf|jpe?g|png|webp)$/i.test(resolvedFileName)) {
+          resolvedFileName = `${resolvedFileName}${ext}`;
+        }
+        const safeName = resolvedFileName
+          .toLowerCase()
+          .replace(/[^a-z0-9_.]/g, "_");
+        const storagePath = `submissions/${userId}/sub_${Date.now()}_${safeName}`;
+        resolvedUrl = await uploadFile(storagePath, buffer, resolvedType);
+      }
+
+      const paper = papers.find((p) => p.id === targetAttempt.paperId);
+      const updatedAttempt = recalculateAttemptGrades(
+        {
+          ...targetAttempt,
+          userSubmissionPdfUrl: resolvedUrl,
+        },
+        paper,
+      );
+
+      await saveMcpAttempt(userId, updatedAttempt);
+
+      return textResult({
+        saved: true,
+        attemptId: updatedAttempt.id,
+        paperId: updatedAttempt.paperId,
+        paperLabel: updatedAttempt.paperLabel,
+        fileName: resolvedFileName,
+        userSubmissionPdfUrl: resolvedUrl,
       });
     },
   );

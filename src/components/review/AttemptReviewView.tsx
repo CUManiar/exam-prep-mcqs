@@ -32,7 +32,11 @@ import {
   isFilterActive,
 } from "./reviewTypes";
 import { SUBJECTIVE_ASSESSMENT_META } from "../../lib/defaults";
-import { isAttemptIncludedInSubjectiveDashboard } from "../../lib/subjective";
+import {
+  computeSubjectiveAttemptMetrics,
+  isAttemptIncludedInSubjectiveDashboard,
+} from "../../lib/subjective";
+import { uploadSubmissionFiles } from "../../lib/submissionUpload";
 import { ChevronDown, ListFilter, RotateCcw } from "lucide-react";
 
 interface AttemptReviewViewProps {
@@ -106,6 +110,7 @@ export function AttemptReviewView({
     avgTimePerQ,
     cutoffVerdict,
     topTakeaways,
+    isSubjectiveAttempt,
     questionList,
     alteredQuestions,
     slowQuestions,
@@ -141,6 +146,10 @@ export function AttemptReviewView({
     open: boolean;
     seq: number;
   } | null>(null);
+  const [isUploadingSubmission, setIsUploadingSubmission] = useState(false);
+  const [uploadSubmissionError, setUploadSubmissionError] = useState<
+    string | null
+  >(null);
   const reviewSectionRef = useRef<HTMLElement>(null);
 
   // Modals
@@ -189,9 +198,58 @@ export function AttemptReviewView({
     return map;
   }, [questionList]);
 
-  // Auto-heal attempt only if there is a penalty mismatch or invalid partial correctness
+  const hasSubmissionFile = Boolean(
+    attempt.userSubmissionPdfUrl ||
+    (attempt.userSubmissionPageUrls &&
+      attempt.userSubmissionPageUrls.length > 0),
+  );
+
+  // Auto-heal attempt only if subjective aggregates/flags drifted or objective penalty/partial corrupted
   useEffect(() => {
     if (!matchedPaper) return;
+
+    if (isSubjectiveAttempt) {
+      const m = computeSubjectiveAttemptMetrics(attempt, matchedPaper);
+      const hasLegacyBoolFlag = Object.values(attempt.answers || {}).some(
+        (a) => a.isCorrect === true || a.isCorrect === false,
+      );
+      const needsHeal =
+        hasLegacyBoolFlag ||
+        Math.abs((attempt.score ?? 0) - m.score) > 0.01 ||
+        Math.abs((attempt.maxScore ?? 0) - m.maxScore) > 0.01 ||
+        attempt.answered !== m.answered ||
+        attempt.unattempted !== m.unattempted ||
+        attempt.correct !== m.strongCount ||
+        (attempt.partial ?? 0) !== m.partialCount ||
+        attempt.incorrect !== m.needsWorkCount ||
+        Math.abs((attempt.accuracyPct ?? 0) - m.attemptYieldPct) > 0.05;
+
+      if (needsHeal) {
+        const sanitizedAnswers: Record<number, QuestionAnswer> = {};
+        for (const [key, ans] of Object.entries(attempt.answers || {})) {
+          if (!ans) continue;
+          sanitizedAnswers[Number(key)] = { ...ans, isCorrect: null };
+        }
+        onUpdate({
+          ...attempt,
+          correctMarks: 0,
+          incorrectMarks: 0,
+          totalMarks: m.maxScore,
+          answers: sanitizedAnswers,
+          answered: m.answered,
+          correct: m.strongCount,
+          partial: m.partialCount,
+          incorrect: m.needsWorkCount,
+          unattempted: m.unattempted,
+          score: m.score,
+          maxScore: m.maxScore,
+          percentagePct: m.percentagePct,
+          accuracyPct: m.attemptYieldPct,
+        });
+      }
+      return;
+    }
+
     const targetIncorrect =
       matchedPaper.incorrectMarks !== undefined &&
       Number(matchedPaper.incorrectMarks) >= 0
@@ -785,12 +843,111 @@ export function AttemptReviewView({
     onUpdate({ ...attempt, generalNotes });
   };
 
+  // Attach or replace answer booklet PDF/images from Review screen
+  const handleUploadSubmission = async (files: FileList) => {
+    if (isUploadingSubmission || files.length === 0) return;
+    setIsUploadingSubmission(true);
+    setUploadSubmissionError(null);
+    try {
+      const uploaded = await uploadSubmissionFiles(Array.from(files));
+      if (!uploaded.primaryUrl) {
+        throw new Error("Upload completed without returning a file URL.");
+      }
+      const baseNext: Attempt = {
+        ...attempt,
+        userSubmissionPdfUrl: uploaded.primaryUrl,
+        userSubmissionPageUrls: uploaded.pageUrls,
+      };
+      if (isSubjectiveAttempt) {
+        const m = computeSubjectiveAttemptMetrics(baseNext, matchedPaper);
+        onUpdate({
+          ...baseNext,
+          totalMarks: m.maxScore,
+          answered: m.answered,
+          correct: m.strongCount,
+          partial: m.partialCount,
+          incorrect: m.needsWorkCount,
+          unattempted: m.unattempted,
+          score: m.score,
+          maxScore: m.maxScore,
+          percentagePct: m.percentagePct,
+          accuracyPct: m.attemptYieldPct,
+        });
+      } else {
+        onUpdate(baseNext);
+      }
+    } catch (err: any) {
+      setUploadSubmissionError(
+        err?.message || "Failed to upload answer booklet. Please try again.",
+      );
+    } finally {
+      setIsUploadingSubmission(false);
+    }
+  };
+
   // Subjective self-assessment scoring
   const handleSetSubjectiveAssessment = (
     qNo: number,
     assessment: SubjectiveAssessment,
     subjectiveMarks?: number,
   ) => {
+    const updatedAnswers = { ...attempt.answers };
+    const currentAnswer = updatedAnswers[qNo] || {
+      questionNo: qNo,
+      selected: null,
+    };
+    const qMax = getFullMarks(qNo);
+
+    if (isSubjectiveAttempt) {
+      const resolvedMarks =
+        assessment === "no-attempt"
+          ? 0
+          : subjectiveMarks !== undefined
+            ? Math.min(qMax, Math.max(0, Number(subjectiveMarks) || 0))
+            : assessment === "strong"
+              ? qMax
+              : assessment === "partial"
+                ? currentAnswer.subjectiveMarks !== undefined &&
+                  currentAnswer.subjectiveMarks > 0 &&
+                  currentAnswer.subjectiveMarks < qMax
+                  ? currentAnswer.subjectiveMarks
+                  : Math.round(qMax * 0.5 * 100) / 100
+                : currentAnswer.subjectiveAssessment === "needs-work"
+                  ? (currentAnswer.subjectiveMarks ?? 0)
+                  : 0;
+
+      updatedAnswers[qNo] = {
+        ...currentAnswer,
+        selected:
+          assessment === "no-attempt"
+            ? null
+            : currentAnswer.selected || "attempted",
+        subjectiveAssessment: assessment,
+        subjectiveMarks: resolvedMarks,
+        maxMarks: qMax,
+        isCorrect: null,
+      };
+
+      const nextAttempt = { ...attempt, answers: updatedAnswers };
+      const m = computeSubjectiveAttemptMetrics(nextAttempt, matchedPaper);
+      onUpdate({
+        ...nextAttempt,
+        correctMarks: 0,
+        incorrectMarks: 0,
+        totalMarks: m.maxScore,
+        answered: m.answered,
+        correct: m.strongCount,
+        partial: m.partialCount,
+        incorrect: m.needsWorkCount,
+        unattempted: m.unattempted,
+        score: m.score,
+        maxScore: m.maxScore,
+        percentagePct: m.percentagePct,
+        accuracyPct: m.attemptYieldPct,
+      });
+      return;
+    }
+
     const correctMarksPerQ =
       matchedPaper?.correctMarks !== undefined &&
       Number(matchedPaper.correctMarks) > 0
@@ -804,11 +961,6 @@ export function AttemptReviewView({
             Number(attempt.incorrectMarks) >= 0
           ? Number(attempt.incorrectMarks)
           : 0.667;
-    const updatedAnswers = { ...attempt.answers };
-    const currentAnswer = updatedAnswers[qNo] || {
-      questionNo: qNo,
-      selected: "attempted",
-    };
 
     updatedAnswers[qNo] = {
       ...currentAnswer,
@@ -955,7 +1107,9 @@ export function AttemptReviewView({
           matchedPaper ? () => handleStartExam(matchedPaper, "mock") : undefined
         }
         onOpenMistakeReTest={
-          matchedPaper && incorrectQuestionsList.length > 0
+          !isSubjectiveAttempt &&
+          matchedPaper &&
+          incorrectQuestionsList.length > 0
             ? () => setRetestModalOpen(true)
             : undefined
         }
@@ -969,10 +1123,25 @@ export function AttemptReviewView({
             ? () => setSubmissionModalOpen(true)
             : undefined
         }
+        onUploadSubmission={handleUploadSubmission}
+        isUploadingSubmission={isUploadingSubmission}
         effectiveMaxScore={effectiveMaxScore}
         onRefresh={handleRefreshReview}
         isRefreshing={isRefreshing}
       />
+
+      {uploadSubmissionError && (
+        <div className="screen-only bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-800 flex items-center justify-between">
+          <span>{uploadSubmissionError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadSubmissionError(null)}
+            className="font-semibold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Multi-Attempt History Switcher Strip */}
       {totalRelatedAttempts > 1 && (
@@ -1101,6 +1270,7 @@ export function AttemptReviewView({
                 onChangeSort={handleSortChange}
                 filteredCount={filteredQuestions.length}
                 onChangeLogic={handleChangeLogic}
+                isSubjective={isSubjectiveAttempt}
               />
             </div>
 
@@ -1221,6 +1391,8 @@ export function AttemptReviewView({
                   showPaperSplit={showPaperSplit}
                   onTogglePaperSplit={() => setShowPaperSplit(!showPaperSplit)}
                   solutionExpandSignal={solutionExpandSignal}
+                  isSubjective={isSubjectiveAttempt}
+                  hasSubmissionFile={hasSubmissionFile}
                 />
               </div>
             )}
@@ -1287,6 +1459,8 @@ export function AttemptReviewView({
                 getFullMarks={getFullMarks}
                 filteredQuestionNos={filteredQuestionNosSet}
                 hasActiveFilters={hasActiveFilters}
+                isSubjective={isSubjectiveAttempt}
+                hasSubmissionFile={hasSubmissionFile}
               />
             </div>
 
@@ -1313,6 +1487,7 @@ export function AttemptReviewView({
         isOpen={submissionModalOpen}
         onClose={() => setSubmissionModalOpen(false)}
         pdfUrl={attempt.userSubmissionPdfUrl}
+        pageUrls={attempt.userSubmissionPageUrls}
         paperTitle={`${displayPaperTitle} - Handwritten Answer Copy`}
       />
 

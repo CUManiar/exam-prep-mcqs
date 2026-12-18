@@ -21,6 +21,7 @@ import {
   Check,
   X,
 } from "lucide-react";
+import { isSubjectiveQuestionAttempted } from "../../lib/subjective";
 import { SubjectiveAssessmentWidget } from "./SubjectiveAssessmentWidget";
 import { HtmlExplanation } from "../HtmlExplanation";
 
@@ -53,6 +54,8 @@ interface QuestionPaletteProps {
   filteredQuestionNos?: Set<number>;
   hasActiveFilters?: boolean;
   filterTab?: string;
+  isSubjective?: boolean;
+  hasSubmissionFile?: boolean;
 }
 
 export function QuestionPalette({
@@ -80,6 +83,8 @@ export function QuestionPalette({
   filteredQuestionNos,
   hasActiveFilters,
   filterTab,
+  isSubjective = false,
+  hasSubmissionFile = false,
 }: QuestionPaletteProps) {
   // Collapsed by default until expanded by click
   const [expandedQNo, setExpandedQNo] = useState<number | null>(null);
@@ -116,16 +121,18 @@ export function QuestionPalette({
       ? isClozeQuestion(expandedQuestion.questionNo)
       : false;
 
-  const expandedIsAnswered = isCloze
-    ? Boolean(
-        expandedQuestion?.selected?.trim() &&
-        expandedQuestion?.selected !== "attempted",
-      )
-    : isEvaluable
-      ? expandedQuestion?.selected === "attempted" ||
-        Boolean(expandedQuestion?.selected?.trim())
-      : expandedQuestion?.selected !== null &&
-        expandedQuestion?.selected !== undefined;
+  const expandedIsAnswered = isSubjective
+    ? isSubjectiveQuestionAttempted(expandedQuestion, hasSubmissionFile)
+    : isCloze
+      ? Boolean(
+          expandedQuestion?.selected?.trim() &&
+          expandedQuestion?.selected !== "attempted",
+        )
+      : isEvaluable
+        ? expandedQuestion?.selected === "attempted" ||
+          Boolean(expandedQuestion?.selected?.trim())
+        : expandedQuestion?.selected !== null &&
+          expandedQuestion?.selected !== undefined;
 
   const expandedIsPartial = Boolean(
     expandedQuestion &&
@@ -226,11 +233,11 @@ export function QuestionPalette({
         <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium shrink-0 flex-wrap">
           <span className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Correct
+            {isSubjective ? "Strong" : "Correct"}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-            Wrong
+            {isSubjective ? "Needs Work" : "Wrong"}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -266,11 +273,13 @@ export function QuestionPalette({
           const qIsCloze = isClozeQuestion
             ? isClozeQuestion(q.questionNo)
             : false;
-          const qIsAnswered = qIsCloze
-            ? Boolean(q.selected?.trim() && q.selected !== "attempted")
-            : qIsEvaluable
-              ? q.selected === "attempted" || Boolean(q.selected?.trim())
-              : q.selected !== null && q.selected !== undefined;
+          const qIsAnswered = isSubjective
+            ? isSubjectiveQuestionAttempted(q, hasSubmissionFile)
+            : qIsCloze
+              ? Boolean(q.selected?.trim() && q.selected !== "attempted")
+              : qIsEvaluable
+                ? q.selected === "attempted" || Boolean(q.selected?.trim())
+                : q.selected !== null && q.selected !== undefined;
 
           const isPartial =
             q.subjectiveAssessment === "partial" ||
@@ -410,21 +419,25 @@ export function QuestionPalette({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
                   <span>
-                    Correct (+
+                    {isSubjective ? "Strong" : "Correct"} (+
                     {(expandedQuestion.subjectiveMarks ?? fullMarks).toFixed(2)}
                     )
                   </span>
                 </span>
               ) : expandedIsWrong ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                  <XCircle className="h-3 w-3 text-rose-600 shrink-0" />
+                  {!isSubjective && (
+                    <XCircle className="h-3 w-3 text-rose-600 shrink-0" />
+                  )}
                   <span>
-                    Wrong (
+                    {isSubjective ? "Needs Work" : "Wrong"} (
                     {expandedQuestion.subjectiveMarks !== undefined
                       ? expandedQuestion.subjectiveMarks > 0
                         ? `+${expandedQuestion.subjectiveMarks.toFixed(2)}`
                         : expandedQuestion.subjectiveMarks.toFixed(2)
-                      : `-${incorrectMarksPerQ.toFixed(2)}`}
+                      : isSubjective
+                        ? "0.00"
+                        : `-${incorrectMarksPerQ.toFixed(2)}`}
                     )
                   </span>
                 </span>
@@ -646,6 +659,7 @@ export function QuestionPalette({
             <SubjectiveAssessmentWidget
               value={expandedQuestion.subjectiveAssessment}
               isAnswered={expandedIsAnswered}
+              isSubjective={isSubjective}
               partialMarks={expandedQuestion.subjectiveMarks}
               maxPartialMarks={fullMarks}
               penaltyMarks={isCloze ? incorrectMarksPerQ : 0}
@@ -659,7 +673,10 @@ export function QuestionPalette({
               onPartialMarksChange={(marks) =>
                 onSetSubjectiveAssessment(
                   expandedQuestion.questionNo,
-                  "partial",
+                  isSubjective &&
+                    expandedQuestion.subjectiveAssessment === "needs-work"
+                    ? "needs-work"
+                    : "partial",
                   marks,
                 )
               }

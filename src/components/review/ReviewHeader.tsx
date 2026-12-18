@@ -20,6 +20,7 @@ import {
   Sparkles,
   Target,
   RefreshCw,
+  UploadCloud,
 } from "lucide-react";
 import { getAttempts, saveAttempt } from "../../lib/storage";
 import {
@@ -48,6 +49,8 @@ interface ReviewHeaderProps {
   mistakeCount?: number;
   onOpenSolutionModal?: () => void;
   onOpenSubmissionModal?: () => void;
+  onUploadSubmission?: (files: FileList) => Promise<void> | void;
+  isUploadingSubmission?: boolean;
   effectiveMaxScore: number;
   onRefresh?: () => Promise<void> | void;
   isRefreshing?: boolean;
@@ -70,6 +73,8 @@ export function ReviewHeader({
   mistakeCount = 0,
   onOpenSolutionModal,
   onOpenSubmissionModal,
+  onUploadSubmission,
+  isUploadingSubmission = false,
   effectiveMaxScore,
   onRefresh,
   isRefreshing = false,
@@ -277,6 +282,44 @@ export function ReviewHeader({
             <span>Answer Copy</span>
           </button>
         )}
+
+        {/* Attach / Replace Subjective Answer Booklet PDF or Photos */}
+        {(attempt.examType === "subjective" || attempt.category === "mains") &&
+          onUploadSubmission && (
+            <label
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-colors shadow-2xs cursor-pointer shrink-0 ${
+                isUploadingSubmission
+                  ? "opacity-60 pointer-events-none border-violet-200 bg-violet-50 text-violet-700"
+                  : attempt.userSubmissionPdfUrl
+                    ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    : "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"
+              }`}
+              title="Upload or replace handwritten answer booklet (PDF or page images)"
+            >
+              <UploadCloud className="h-3.5 w-3.5 text-violet-600" />
+              <span>
+                {isUploadingSubmission
+                  ? "Uploading..."
+                  : attempt.userSubmissionPdfUrl
+                    ? "Replace PDF"
+                    : "Attach Answer PDF"}
+              </span>
+              <input
+                type="file"
+                accept="application/pdf,image/*"
+                multiple
+                disabled={isUploadingSubmission}
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files && files.length > 0) {
+                    void onUploadSubmission(files);
+                  }
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
+          )}
 
         {/* Batch AI Evaluation button */}
         {onOpenBatchEvaluation && (

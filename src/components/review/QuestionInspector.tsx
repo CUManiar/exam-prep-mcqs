@@ -9,6 +9,10 @@ import {
   ParsedQuestion,
   SubjectiveAssessment,
 } from "../../lib/types";
+import {
+  getSubjectiveQuestionScoredMarks,
+  isSubjectiveQuestionAttempted,
+} from "../../lib/subjective";
 import { MatchingItemsTable } from "../MatchingItemsTable";
 import { SubjectiveAssessmentWidget } from "./SubjectiveAssessmentWidget";
 import {
@@ -60,6 +64,8 @@ interface QuestionInspectorProps {
   showPaperSplit?: boolean;
   onTogglePaperSplit?: () => void;
   solutionExpandSignal?: { open: boolean; seq: number } | null;
+  isSubjective?: boolean;
+  hasSubmissionFile?: boolean;
 }
 
 export function QuestionInspector({
@@ -84,6 +90,8 @@ export function QuestionInspector({
   showPaperSplit,
   onTogglePaperSplit,
   solutionExpandSignal,
+  isSubjective = false,
+  hasSubmissionFile = false,
 }: QuestionInspectorProps) {
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState(question.note || "");
@@ -114,9 +122,11 @@ export function QuestionInspector({
   const isEvaluable = isAssessmentQuestion(qNo);
   const isCloze = isClozeQuestion(qNo);
   const subjectiveAssessment = question.subjectiveAssessment;
-  const isAnswered = isCloze
-    ? Boolean(question.selected?.trim() && question.selected !== "attempted")
-    : question.selected !== null && question.selected !== undefined;
+  const isAnswered = isSubjective
+    ? isSubjectiveQuestionAttempted(question, hasSubmissionFile)
+    : isCloze
+      ? Boolean(question.selected?.trim() && question.selected !== "attempted")
+      : question.selected !== null && question.selected !== undefined;
 
   const isPartial =
     subjectiveAssessment === "partial" ||
@@ -139,10 +149,22 @@ export function QuestionInspector({
         !isCorrect &&
         (question.isCorrect === false || subjectiveAssessment === "needs-work"),
       );
-  const isSkipped = !isAnswered && !subjectiveAssessment;
+  const isPendingSubjective =
+    isSubjective && isAnswered && !subjectiveAssessment;
+  const isSkipped =
+    !isAnswered &&
+    (!subjectiveAssessment || subjectiveAssessment === "no-attempt");
   const isSlow = (question.timeSpentSeconds || 0) >= 90;
 
   const fullMarks = getFullMarks(qNo);
+  const subjectiveAwardedMarks = isSubjective
+    ? getSubjectiveQuestionScoredMarks({
+        maxMarks: fullMarks,
+        assessment: subjectiveAssessment,
+        subjectiveMarks: question.subjectiveMarks,
+        isAttempted: isAnswered,
+      })
+    : 0;
   const rawExpected = (
     parsedQuestion?.answer ||
     question.correctAnswer ||
@@ -275,32 +297,69 @@ export function QuestionInspector({
           </span>
 
           {/* Outcome Pill */}
-          {isCorrect && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Correct ({signedMarks(question.subjectiveMarks ?? fullMarks)} pts)
-            </span>
-          )}
-          {isWrong && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
-              <XCircle className="h-3.5 w-3.5 text-rose-600" />
-              Incorrect (
-              {signedMarks(
-                question.subjectiveMarks ?? -incorrectMarksPerQ,
-              )}{" "}
-              pts)
-            </span>
-          )}
-          {isPartial && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
-              Partial (
-              {signedMarks(question.subjectiveMarks ?? fullMarks * 0.5)} pts)
-            </span>
-          )}
-          {isSkipped && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
-              Skipped (0 pts)
-            </span>
+          {isSubjective ? (
+            <>
+              {isCorrect && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Strong ({subjectiveAwardedMarks} / {fullMarks} pts)
+                </span>
+              )}
+              {isWrong && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
+                  Needs Work ({subjectiveAwardedMarks} / {fullMarks} pts)
+                </span>
+              )}
+              {isPartial && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
+                  Partial ({subjectiveAwardedMarks} / {fullMarks} pts)
+                </span>
+              )}
+              {isPendingSubjective && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 shadow-2xs">
+                  Awaiting Evaluation (0 / {fullMarks} pts)
+                </span>
+              )}
+              {isSkipped && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                  Unattempted (0 / {fullMarks} pts)
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              {isCorrect && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Correct ({signedMarks(
+                    question.subjectiveMarks ?? fullMarks,
+                  )}{" "}
+                  pts)
+                </span>
+              )}
+              {isWrong && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
+                  <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                  Incorrect (
+                  {signedMarks(
+                    question.subjectiveMarks ?? -incorrectMarksPerQ,
+                  )}{" "}
+                  pts)
+                </span>
+              )}
+              {isPartial && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
+                  Partial (
+                  {signedMarks(question.subjectiveMarks ?? fullMarks * 0.5)}{" "}
+                  pts)
+                </span>
+              )}
+              {isSkipped && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                  Skipped (0 pts)
+                </span>
+              )}
+            </>
           )}
 
           {isRegraded && (
@@ -536,6 +595,49 @@ export function QuestionInspector({
               }
               onPartialMarksChange={(marks) =>
                 onSetSubjectiveAssessment(qNo, "partial", marks)
+              }
+            />
+          </div>
+        ) : isSubjective ? (
+          /* Subjective Answer Evaluation & Self/Mentor Marking Box */
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Subjective Response Status &amp; Marks
+              </span>
+              <span className="font-mono text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                {subjectiveAwardedMarks} / {fullMarks} pts
+              </span>
+            </div>
+
+            {rawCandidate && rawCandidate !== "attempted" && (
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1 shadow-2xs">
+                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  Recorded Answer Text
+                </span>
+                <div className="text-xs sm:text-sm text-slate-900 leading-relaxed whitespace-pre-wrap">
+                  {rawCandidate}
+                </div>
+              </div>
+            )}
+
+            <SubjectiveAssessmentWidget
+              value={subjectiveAssessment}
+              isAnswered={isAnswered}
+              isSubjective={true}
+              partialMarks={question.subjectiveMarks}
+              maxPartialMarks={fullMarks}
+              onChange={(assessment) =>
+                onSetSubjectiveAssessment(qNo, assessment)
+              }
+              onPartialMarksChange={(marks) =>
+                onSetSubjectiveAssessment(
+                  qNo,
+                  subjectiveAssessment === "needs-work"
+                    ? "needs-work"
+                    : "partial",
+                  marks,
+                )
               }
             />
           </div>

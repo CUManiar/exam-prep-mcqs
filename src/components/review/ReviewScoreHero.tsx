@@ -133,13 +133,16 @@ export function ReviewScoreHero({
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition-colors text-xs cursor-pointer shadow-2xs"
               >
                 <span className="text-slate-400 text-[11px]">
-                  {isSubjective ? "Attempted:" : "Accuracy:"}
+                  {isSubjective ? "Yield:" : "Accuracy:"}
                 </span>
                 <strong className="font-mono text-slate-900 font-bold">
-                  {isSubjective
-                    ? `${attempt.answered}/${attempt.totalQuestions}`
-                    : `${formatReviewNumber(attempt.accuracyPct)}%`}
+                  {formatReviewNumber(attempt.accuracyPct)}%
                 </strong>
+                {isSubjective && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    ({attempt.answered}/{attempt.totalQuestions})
+                  </span>
+                )}
               </button>
 
               <button
