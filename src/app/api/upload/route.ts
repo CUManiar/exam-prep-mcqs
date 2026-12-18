@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { uploadFile, readJsonStore, writeJsonStore } from "@/lib/cloudStorage";
 import { parseAnswerKeyDetailed } from "@/lib/defaults";
-import { parseMarkdownHeader } from "@/lib/markdownPaperParser";
+import {
+  parseMarkdownHeader,
+  parseQuestionMarksSchedule,
+  parseQuestionnaireMarkdown,
+} from "@/lib/markdownPaperParser";
 import { inferPaperStream } from "@/lib/paperStream";
 import { resolveSubjectivePaperTotalMarks } from "@/lib/subjective";
 import {
@@ -171,6 +175,38 @@ export async function POST(req: NextRequest) {
         parsedQuestions = JSON.parse(parsedQuestionsRaw);
       } catch (e) {
         console.warn("Failed parsing parsedQuestions in upload API:", e);
+      }
+    }
+    if (
+      (!Array.isArray(parsedQuestions) || parsedQuestions.length === 0) &&
+      markdownContent.trim()
+    ) {
+      parsedQuestions = parseQuestionnaireMarkdown(markdownContent, subject);
+    }
+    const marksScheduleRaw =
+      (formData.get("marksSchedule") as string | null) || "";
+    const scheduleMap = marksScheduleRaw
+      ? parseQuestionMarksSchedule(marksScheduleRaw)
+      : {};
+    if (Object.keys(scheduleMap).length > 0) {
+      const existingList = Array.isArray(parsedQuestions)
+        ? parsedQuestions
+        : [];
+      if (existingList.length > 0) {
+        parsedQuestions = existingList.map((q: any) =>
+          !q.maxMarks && scheduleMap[q.questionNo]
+            ? { ...q, maxMarks: scheduleMap[q.questionNo] }
+            : q,
+        );
+      } else {
+        parsedQuestions = Object.entries(scheduleMap)
+          .map(([qNoStr, maxMarks]) => ({
+            questionNo: Number(qNoStr),
+            text: `Question ${qNoStr}`,
+            options: {},
+            maxMarks,
+          }))
+          .sort((a, b) => a.questionNo - b.questionNo);
       }
     }
     const mdHeader = markdownContent

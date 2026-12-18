@@ -19,6 +19,7 @@ import {
   extractQuestionMaxMarks,
   extractWordLimit,
   parseMarkdownHeader,
+  parseQuestionMarksSchedule,
   parseQuestionnaireMarkdown,
 } from "../src/lib/markdownPaperParser.ts";
 import {
@@ -1053,4 +1054,84 @@ test("Subjective stream classifier separates GS1..GS4, Essay, and Optional", () 
     }).paperStream,
     "Optional",
   );
+});
+
+test("Per-question marks schedule import and attempt customMaxMarks override 3.75 fallback", () => {
+  // 1. Parse Durkheim range marks schedule from import markdown header
+  const schedule = parseQuestionMarksSchedule(
+    "Q1–7: 1, Q8–11: 2, Q12–14: 5, Q15: 10, Q16: 20",
+  );
+  assert.equal(schedule[1], 1);
+  assert.equal(schedule[3], 1);
+  assert.equal(schedule[7], 1);
+  assert.equal(schedule[8], 2);
+  assert.equal(schedule[11], 2);
+  assert.equal(schedule[12], 5);
+  assert.equal(schedule[14], 5);
+  assert.equal(schedule[15], 10);
+  assert.equal(schedule[16], 20);
+
+  const md = [
+    "EXAM: Sociology Topic Paper - Durkheim Suicide",
+    "SUBJECT: Sociology",
+    "MARKS: Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20",
+    ...Array.from({ length: 16 }, (_, i) => `Q${i + 1}. Question ${i + 1}`),
+  ].join("\n");
+  const parsed = parseQuestionnaireMarkdown(md, "Sociology");
+  assert.equal(parsed.length, 16);
+  assert.equal(parsed[2].maxMarks, 1);
+  assert.equal(parsed[15].maxMarks, 20);
+  assert.equal(resolveSubjectivePaperTotalMarks(parsed), 60);
+
+  // 2. Unweighted paper without parsed maxMarks: customMaxMarks in attempt overrides 60/16 = 3.75 fallback,
+  // while legacy unflagged answer.maxMarks (3.75) stays ignored
+  const unweightedPaper = {
+    id: "custom_durkheim_unweighted",
+    examType: "subjective",
+    category: "mains",
+    subject: "Sociology",
+    totalQuestions: 16,
+    totalMarks: 60,
+    correctMarks: 1,
+    incorrectMarks: 0,
+  };
+  assert.equal(
+    getExplicitSubjectiveQuestionMaxMarks(3, unweightedPaper, {
+      questionNo: 3,
+      selected: null,
+      maxMarks: 3.75,
+    }),
+    undefined,
+  );
+  assert.equal(
+    getExplicitSubjectiveQuestionMaxMarks(3, unweightedPaper, {
+      questionNo: 3,
+      selected: null,
+      customMaxMarks: 1,
+    }),
+    1,
+  );
+  assert.equal(getSubjectiveQuestionMaxMarks(3, unweightedPaper, 3.75, 1), 1);
+  // "Strong" button awards that question's own max (1 for Q3, 20 for Q16), not 3.75
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 1,
+      explicitMaxMarks: 1,
+      assessment: "strong",
+      isAttempted: true,
+    }),
+    1,
+  );
+  assert.equal(
+    getSubjectiveQuestionScoredMarks({
+      maxMarks: 20,
+      explicitMaxMarks: 20,
+      assessment: "strong",
+      isAttempted: true,
+    }),
+    20,
+  );
+
+  // 3. Trailing "5M" inline syntax in extractQuestionMaxMarks
+  assert.equal(extractQuestionMaxMarks("Discuss sacred vs profane — 5M"), 5);
 });

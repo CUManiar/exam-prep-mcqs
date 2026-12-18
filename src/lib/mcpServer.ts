@@ -21,6 +21,7 @@ import {
   extractWordLimit,
   isSpecificSingleSubject,
   parseMarkdownHeader,
+  parseQuestionMarksSchedule,
   parseQuestionnaireMarkdown,
 } from "./markdownPaperParser";
 import {
@@ -174,6 +175,12 @@ export const paperImportSchema = z
       .optional()
       .describe(
         "For subjective papers: whether attempts count toward the Overall Subjective Evaluation Dashboard aggregate metrics (default true; set false for mini/unit tests opted out of overall averages).",
+      ),
+    marksSchedule: z
+      .string()
+      .optional()
+      .describe(
+        "Optional per-question marks range schedule, e.g. 'Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20'. Applied to questions lacking per-question maxMarks.",
       ),
     questions: z
       .array(
@@ -494,6 +501,31 @@ function createImportedPaper(
   let parsedQuestions = normalizeQuestions(input);
   if (parsedQuestions.length === 0 && markdownText.trim()) {
     parsedQuestions = parseQuestionnaireMarkdown(markdownText, paperSubject);
+  }
+
+  const combinedMarksSchedule: Record<number, number> = {
+    ...(header.questionMarksSchedule || {}),
+    ...(input.marksSchedule
+      ? parseQuestionMarksSchedule(String(input.marksSchedule))
+      : {}),
+  };
+  if (Object.keys(combinedMarksSchedule).length > 0) {
+    if (parsedQuestions.length > 0) {
+      parsedQuestions = parsedQuestions.map((q) =>
+        !q.maxMarks && combinedMarksSchedule[q.questionNo]
+          ? { ...q, maxMarks: combinedMarksSchedule[q.questionNo] }
+          : q,
+      );
+    } else {
+      parsedQuestions = Object.entries(combinedMarksSchedule)
+        .map(([qNoStr, maxMarks]) => ({
+          questionNo: Number(qNoStr),
+          text: `Question ${qNoStr}`,
+          options: {},
+          maxMarks,
+        }))
+        .sort((a, b) => a.questionNo - b.questionNo);
+    }
   }
 
   if (enforceSingleSubject) {
@@ -966,7 +998,7 @@ function buildAttemptDetails(
               ? (paper?.totalMarks || attempt.totalMarks || 0) /
                   attempt.totalQuestions
               : undefined,
-            ans?.maxMarks,
+            ans?.customMaxMarks,
           )
         : (paper?.correctMarks ?? attempt.correctMarks ?? null),
     };
@@ -1064,7 +1096,7 @@ function getFullMarks(
       qNo,
       paper,
       subjectiveMarksPerQ,
-      ans?.maxMarks,
+      ans?.customMaxMarks,
     );
   }
   const effectiveCorrect =
@@ -1095,7 +1127,7 @@ function getAssessmentMarks(
   if (paper?.examType === "subjective") {
     return getSubjectiveQuestionScoredMarks({
       maxMarks: full,
-      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(qNo, paper),
+      explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(qNo, paper, ans),
       assessment,
       subjectiveMarks,
       isAttempted: isSubjectiveQuestionAttempted(ans, hasSubmissionFile),
@@ -1815,6 +1847,127 @@ export function createPortalMcpServer(
   );
 
   server.registerTool(
+    "set_paper_question_marks",
+    {
+      title: "Set per-question max marks on a paper",
+      description:
+        "Attach or update per-question maximum marks (parsedQuestions[].maxMarks) on an existing subjective paper using either a schedule string (e.g. 'Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20') or an explicit questionMarks list. Optionally updates paper.totalMarks to match. Ask for student confirmation before saving.",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        paperId: z.string().min(1).describe("Target paper ID to update."),
+        marksSchedule: z
+          .string()
+          .optional()
+          .describe(
+            "Range schedule such as 'Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20'.",
+          ),
+        questionMarks: z
+          .array(
+            z.object({
+              questionNo: z.number().int().min(1),
+              maxMarks: z.number().positive(),
+            }),
+          )
+          .optional()
+          .describe("Explicit per-question maxMarks entries."),
+        syncTotalMarks: z
+          .boolean()
+          .optional()
+          .describe(
+            "Update paper totalMarks to the summed per-question maxMarks when all questions are marked (default true).",
+          ),
+      },
+    },
+    async ({
+      paperId,
+      marksSchedule,
+      questionMarks,
+      syncTotalMarks = true,
+    }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const paper =
+        (await getUserPaper(userId, paperId)) || (await getPaperById(paperId));
+      if (!paper) {
+        return errorResult(`Paper '${paperId}' not found.`);
+      }
+
+      const updates: Record<number, number> = {
+        ...(marksSchedule ? parseQuestionMarksSchedule(marksSchedule) : {}),
+      };
+      for (const item of questionMarks || []) {
+        if (item.questionNo >= 1 && item.maxMarks > 0) {
+          updates[item.questionNo] = Math.round(item.maxMarks * 100) / 100;
+        }
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return errorResult(
+          "Provide marksSchedule (e.g. 'Q1-7: 1, Q8-11: 2') or at least one questionMarks item.",
+        );
+      }
+
+      const baseQuestions: ParsedQuestion[] =
+        paper.parsedQuestions && paper.parsedQuestions.length > 0
+          ? [...paper.parsedQuestions]
+          : paper.markdownContent
+            ? parseQuestionnaireMarkdown(paper.markdownContent, paper.subject)
+            : [];
+
+      const byNo = new Map<number, ParsedQuestion>();
+      for (const q of baseQuestions) {
+        byNo.set(q.questionNo, { ...q });
+      }
+      const totalQ = Math.max(
+        paper.totalQuestions || 0,
+        ...Object.keys(updates).map(Number),
+      );
+      for (let qNo = 1; qNo <= totalQ; qNo++) {
+        const existing = byNo.get(qNo) || {
+          questionNo: qNo,
+          text: `Question ${qNo}`,
+          options: {},
+        };
+        if (updates[qNo] !== undefined) {
+          existing.maxMarks = updates[qNo];
+        }
+        byNo.set(qNo, existing);
+      }
+
+      const nextParsedQuestions = Array.from(byNo.values()).sort(
+        (a, b) => a.questionNo - b.questionNo,
+      );
+      const nextTotalMarks = syncTotalMarks
+        ? resolveSubjectivePaperTotalMarks(
+            nextParsedQuestions,
+            undefined,
+            totalQ,
+          )
+        : paper.totalMarks;
+
+      const updatedPaper: QuestionPaper = {
+        ...paper,
+        totalQuestions: totalQ,
+        totalMarks: nextTotalMarks,
+        parsedQuestions: nextParsedQuestions,
+      };
+      await saveMcpPaper(userId, updatedPaper);
+
+      return textResult({
+        saved: true,
+        paperId: updatedPaper.id,
+        totalQuestions: updatedPaper.totalQuestions,
+        totalMarks: updatedPaper.totalMarks,
+        questionMarks: nextParsedQuestions.map((q) => ({
+          questionNo: q.questionNo,
+          maxMarks: q.maxMarks ?? null,
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
     "query_question_bank",
     {
       title: "Query Question Bank",
@@ -2074,7 +2227,19 @@ export function createPortalMcpServer(
           .array(
             z.object({
               questionNo: z.number().int().min(1),
-              marks: z.number().describe("Marks awarded for this question."),
+              marks: z
+                .number()
+                .optional()
+                .describe(
+                  "Marks awarded for this question. If omitted for subjective strong/partial/no-attempt, derived from question's own max.",
+                ),
+              maxMarks: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                  "Optional explicit per-question max marks for this question on the attempt (saved as customMaxMarks).",
+                ),
               assessment: z
                 .enum(["strong", "partial", "needs-work", "no-attempt"])
                 .optional()
@@ -2179,8 +2344,21 @@ export function createPortalMcpServer(
 
         const isCloze =
           !isSubjective && isClozeQuestion(qNo, paper, currentAnswer);
+        const gradeCustomMax =
+          isSubjective &&
+          grade.maxMarks !== undefined &&
+          Number.isFinite(Number(grade.maxMarks)) &&
+          Number(grade.maxMarks) > 0
+            ? Number(Number(grade.maxMarks).toFixed(6))
+            : currentAnswer.customMaxMarks;
+        const workingAnswer: QuestionAnswer = {
+          ...currentAnswer,
+          ...(gradeCustomMax !== undefined
+            ? { customMaxMarks: gradeCustomMax }
+            : {}),
+        };
         const explicitMax = isSubjective
-          ? getExplicitSubjectiveQuestionMaxMarks(qNo, paper)
+          ? getExplicitSubjectiveQuestionMaxMarks(qNo, paper, workingAnswer)
           : undefined;
         const fullMarks = isCloze
           ? correctMarksPerQ
@@ -2190,7 +2368,14 @@ export function createPortalMcpServer(
               subjectiveMarksPerQ,
               explicitMax,
             );
-        const rawMarks = Math.max(0, Number(grade.marks) || 0);
+        const rawMarks =
+          grade.marks !== undefined
+            ? Math.max(0, Number(grade.marks) || 0)
+            : grade.assessment === "strong"
+              ? (explicitMax ?? fullMarks)
+              : grade.assessment === "partial"
+                ? (explicitMax ?? fullMarks) * 0.5
+                : 0;
         const cappedMarks = Number(
           (isSubjective
             ? explicitMax !== undefined
@@ -2226,7 +2411,7 @@ export function createPortalMcpServer(
 
         const timestamp = new Date().toISOString();
         updatedAnswers[qNo] = {
-          ...currentAnswer,
+          ...workingAnswer,
           selected: isCloze
             ? currentAnswer.selected
             : assessment === "no-attempt" && cappedMarks === 0

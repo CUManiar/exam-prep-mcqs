@@ -887,6 +887,67 @@ export function AttemptReviewView({
     }
   };
 
+  const commitSubjectiveAttemptAnswers = (
+    updatedAnswers: Record<number, QuestionAnswer>,
+  ) => {
+    const nextAttempt = { ...attempt, answers: updatedAnswers };
+    const m = computeSubjectiveAttemptMetrics(nextAttempt, matchedPaper);
+    onUpdate({
+      ...nextAttempt,
+      correctMarks: 0,
+      incorrectMarks: 0,
+      totalMarks: m.maxScore,
+      answered: m.answered,
+      correct: m.strongCount,
+      partial: m.partialCount,
+      incorrect: m.needsWorkCount,
+      unattempted: m.unattempted,
+      score: m.score,
+      maxScore: m.maxScore,
+      percentagePct: m.percentagePct,
+      accuracyPct: m.attemptYieldPct,
+    });
+  };
+
+  const handleSetSubjectiveMaxMarks = (qNo: number, maxMarks?: number) => {
+    const updatedAnswers = { ...attempt.answers };
+    const currentAnswer = updatedAnswers[qNo] || {
+      questionNo: qNo,
+      selected: null,
+    };
+    const nextAnswer = { ...currentAnswer };
+
+    if (
+      maxMarks !== undefined &&
+      Number.isFinite(Number(maxMarks)) &&
+      Number(maxMarks) > 0
+    ) {
+      const cleanMax = Number(Number(maxMarks).toFixed(6));
+      nextAnswer.customMaxMarks = cleanMax;
+      nextAnswer.maxMarks = cleanMax;
+      if (
+        nextAnswer.subjectiveMarks !== undefined &&
+        nextAnswer.subjectiveMarks > cleanMax
+      ) {
+        nextAnswer.subjectiveMarks = cleanMax;
+      }
+    } else {
+      delete nextAnswer.customMaxMarks;
+      const paperExplicit = getExplicitSubjectiveQuestionMaxMarks(
+        qNo,
+        matchedPaper,
+      );
+      if (paperExplicit !== undefined) {
+        nextAnswer.maxMarks = paperExplicit;
+      } else {
+        delete nextAnswer.maxMarks;
+      }
+    }
+
+    updatedAnswers[qNo] = nextAnswer;
+    commitSubjectiveAttemptAnswers(updatedAnswers);
+  };
+
   // Subjective self-assessment scoring
   const handleSetSubjectiveAssessment = (
     qNo: number,
@@ -904,6 +965,7 @@ export function AttemptReviewView({
       const explicitMax = getExplicitSubjectiveQuestionMaxMarks(
         qNo,
         matchedPaper,
+        currentAnswer,
       );
       const effectiveQMax = explicitMax ?? qMax;
       const rawMarks =
@@ -939,23 +1001,7 @@ export function AttemptReviewView({
         isCorrect: null,
       };
 
-      const nextAttempt = { ...attempt, answers: updatedAnswers };
-      const m = computeSubjectiveAttemptMetrics(nextAttempt, matchedPaper);
-      onUpdate({
-        ...nextAttempt,
-        correctMarks: 0,
-        incorrectMarks: 0,
-        totalMarks: m.maxScore,
-        answered: m.answered,
-        correct: m.strongCount,
-        partial: m.partialCount,
-        incorrect: m.needsWorkCount,
-        unattempted: m.unattempted,
-        score: m.score,
-        maxScore: m.maxScore,
-        percentagePct: m.percentagePct,
-        accuracyPct: m.attemptYieldPct,
-      });
+      commitSubjectiveAttemptAnswers(updatedAnswers);
       return;
     }
 
@@ -1394,6 +1440,7 @@ export function AttemptReviewView({
                   onToggleReviewed={handleToggleReviewed}
                   onSaveEvaluationComment={handleSaveEvaluationComment}
                   onSetSubjectiveAssessment={handleSetSubjectiveAssessment}
+                  onSetSubjectiveMaxMarks={handleSetSubjectiveMaxMarks}
                   onNavigatePrev={handleNavigatePrev}
                   onNavigateNext={handleNavigateNext}
                   onJumpToNextMistake={handleJumpToNextMistake}
@@ -1460,6 +1507,7 @@ export function AttemptReviewView({
                 onToggleReviewed={handleToggleReviewed}
                 onSaveEvaluationComment={handleSaveEvaluationComment}
                 onSetSubjectiveAssessment={handleSetSubjectiveAssessment}
+                onSetSubjectiveMaxMarks={handleSetSubjectiveMaxMarks}
                 onNavigatePrev={handleNavigatePrev}
                 onNavigateNext={handleNavigateNext}
                 onJumpToNextMistake={handleJumpToNextMistake}

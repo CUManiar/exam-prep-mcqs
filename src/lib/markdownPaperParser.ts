@@ -18,6 +18,7 @@ export interface ParsedMarkdownHeader {
   cutoffValue?: number;
   subjectiveScope?: "full" | "sectional" | "unit";
   includeInSubjectiveDashboard?: boolean;
+  questionMarksSchedule?: Record<number, number>;
 }
 
 const OPTION_REGEX =
@@ -266,11 +267,54 @@ export function extractQuestionMaxMarks(prompt: string): number | undefined {
   if (bracketed) return parseNum(bracketed[1]);
 
   const trailingMarks = prompt.match(
-    /(?:^|[—\-|:]|\s)(\d+(?:\.\d+)?)\s*marks?\.?\s*$/im,
+    /(?:^|[—\-|:]|\s)(\d+(?:\.\d+)?)\s*(?:marks?|M)\b\.?\s*$/im,
   );
   if (trailingMarks) return parseNum(trailingMarks[1]);
 
   return undefined;
+}
+
+/**
+ * Parses question-range marks schedules such as:
+ * "Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20"
+ * or "1–7 (1 mark), 8–11 (2 marks), 15: 10M".
+ */
+export function parseQuestionMarksSchedule(
+  raw: string,
+): Record<number, number> {
+  const schedule: Record<number, number> = {};
+  if (!raw) return schedule;
+
+  const normalized = stripMarkdownFormatting(raw).replace(
+    /[\u2013\u2014\u2212]/g,
+    "-",
+  );
+  const entryRegex =
+    /(?:Q(?:uestion)?s?\.?\s*)?(\d{1,3})(?:\s*(?:-|to)\s*(?:Q(?:uestion)?\.?\s*)?(\d{1,3}))?\s*(?:carry|carries|are|=|:|\()\s*(\d+(?:\.\d+)?)\s*(?:marks?|m|pts?)?\)?/gi;
+
+  for (const match of normalized.matchAll(entryRegex)) {
+    const start = parseInt(match[1], 10);
+    const end = match[2] ? parseInt(match[2], 10) : start;
+    const val = parseFloat(match[3]);
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start <= 0 ||
+      end < start ||
+      end - start > 250 ||
+      !Number.isFinite(val) ||
+      val <= 0 ||
+      val > 250
+    ) {
+      continue;
+    }
+    const cleanMarks = Math.round(val * 100) / 100;
+    for (let q = start; q <= end; q++) {
+      schedule[q] = cleanMarks;
+    }
+  }
+
+  return schedule;
 }
 
 /**
@@ -334,9 +378,32 @@ function parseHeaderKeyValue(
       result.totalQuestions = parseInt(value, 10) || undefined;
       break;
     case "TOTAL_MARKS":
-    case "MARKS":
       result.totalMarks = parseFloat(value) || undefined;
       break;
+    case "MARKS": {
+      const parsedSchedule = parseQuestionMarksSchedule(value);
+      if (Object.keys(parsedSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...parsedSchedule,
+        };
+      } else {
+        result.totalMarks = parseFloat(value) || undefined;
+      }
+      break;
+    }
+    case "QUESTION_MARKS":
+    case "MARKS_DISTRIBUTION":
+    case "MARKS_BREAKDOWN": {
+      const parsedSchedule = parseQuestionMarksSchedule(value);
+      if (Object.keys(parsedSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...parsedSchedule,
+        };
+      }
+      break;
+    }
     case "TIME":
     case "DURATION":
     case "TIME_LIMIT":
@@ -403,7 +470,7 @@ function parseHeaderKeyValue(
 }
 
 const INLINE_METADATA_KEYS =
-  "total questions|total marks|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks|test scope|subjective scope|test type|paper scope|overall dashboard|include in dashboard|include in subjective dashboard|subjective dashboard|count in overall";
+  "total questions|total marks|question marks|marks distribution|marks breakdown|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks|test scope|subjective scope|test type|paper scope|overall dashboard|include in dashboard|include in subjective dashboard|subjective dashboard|count in overall";
 
 function parseHeaderLine(line: string, result: ParsedMarkdownHeader): boolean {
   let matchedMetadata = false;
@@ -486,6 +553,15 @@ export function parseMarkdownHeader(
 
     if (parseHeaderLine(trimmed, result)) {
       hasHeaderContent = true;
+    } else if (/^\s*(?:Q(?:uestion)?s?\.?\s*\d)/i.test(trimmed)) {
+      const lineSchedule = parseQuestionMarksSchedule(trimmed);
+      if (Object.keys(lineSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...lineSchedule,
+        };
+        hasHeaderContent = true;
+      }
     }
 
     const bulletMatch = trimmed.match(/^[-•*+]\s+(.+)$/);
@@ -515,6 +591,13 @@ export function parseMarkdownHeader(
       }
       if (!result.negativeMarking && negativeMatch) {
         result.negativeMarking = `${negativeMatch[1]} marks deducted per wrong answer`;
+      }
+      const bulletSchedule = parseQuestionMarksSchedule(instruction);
+      if (Object.keys(bulletSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...bulletSchedule,
+        };
       }
       hasHeaderContent = true;
     }
@@ -925,6 +1008,15 @@ export function parseQuestionnaireMarkdown(
   }
 
   parsedQuestions.sort((a, b) => a.questionNo - b.questionNo);
+
+  if (parsedHeader.questionMarksSchedule) {
+    for (const q of parsedQuestions) {
+      const scheduled = parsedHeader.questionMarksSchedule[q.questionNo];
+      if (!q.maxMarks && scheduled && scheduled > 0) {
+        q.maxMarks = scheduled;
+      }
+    }
+  }
 
   if (enforceSingleSubject && resolvedPaperSubject) {
     // If a specific single subject is declared on top, mix-up is not allowed:

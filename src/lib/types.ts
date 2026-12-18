@@ -89,6 +89,8 @@ export interface QuestionAnswer {
   subjectiveAssessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
   maxMarks?: number;
+  /** Explicit per-question maximum marks overridden/entered in the attempt view. */
+  customMaxMarks?: number;
   note?: string;
   evaluationComment?: string;
   evaluationSource?: "mcp" | "ai" | "manual";

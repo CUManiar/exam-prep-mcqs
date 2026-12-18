@@ -25,6 +25,7 @@ export const ALLOWED_PAPER_IMPORT_KEYS = new Set([
   "cutoffType",
   "subjectiveScope",
   "includeInSubjectiveDashboard",
+  "marksSchedule",
   "questions",
   "parsedQuestions",
 ]);
@@ -70,6 +71,7 @@ export const PAPER_IMPORT_SPEC = {
     "SUBJECT: <Subject Name or 'Mixed'>",
     "TOTAL QUESTIONS: <integer>",
     "TOTAL MARKS: <number> (for subjective papers with per-question maxMarks, omitted totalMarks sums maxMarks automatically)",
+    "MARKS: <number> OR range schedule e.g. 'Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20' (also supports marksSchedule field on import)",
     "TIME: <e.g. 45 Minutes or 120 Minutes>",
     "POSITIVE MARKS: <number, objective only>",
     "NEGATIVE MARKING: <number or phrase, objective only>",

@@ -299,7 +299,11 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           qNo,
           matchedPaper,
           subjectiveMarksPerQ,
-          getExplicitSubjectiveQuestionMaxMarks(qNo, matchedPaper),
+          getExplicitSubjectiveQuestionMaxMarks(
+            qNo,
+            matchedPaper,
+            attempt.answers?.[qNo],
+          ),
         )
       : correctMarksPerQ;
 
@@ -315,6 +319,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(
           qNo,
           matchedPaper,
+          attempt.answers?.[qNo],
         ),
         assessment,
         subjectiveMarks,

@@ -41,6 +41,7 @@ interface QuestionPaletteProps {
     assessment: SubjectiveAssessment,
     marks?: number,
   ) => void;
+  onSetSubjectiveMaxMarks?: (qNo: number, maxMarks?: number) => void;
   onNavigatePrev?: () => void;
   onNavigateNext?: () => void;
   onJumpToNextMistake?: () => void;
@@ -70,6 +71,7 @@ export function QuestionPalette({
   onToggleReviewed,
   onSaveEvaluationComment,
   onSetSubjectiveAssessment,
+  onSetSubjectiveMaxMarks,
   onNavigatePrev,
   onNavigateNext,
   onJumpToNextMistake,
@@ -512,7 +514,8 @@ export function QuestionPalette({
             parsedQ?.topic ||
             expandedQuestion.topic ||
             parsedQ?.wordLimit ||
-            parsedQ?.maxMarks) && (
+            parsedQ?.maxMarks ||
+            expandedQuestion.customMaxMarks) && (
             <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
               {(parsedQ?.subject || expandedQuestion.subject) && (
                 <span className="inline-flex items-center rounded bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 font-semibold text-indigo-700">
@@ -535,11 +538,13 @@ export function QuestionPalette({
                   </span>
                 </>
               )}
-              {(parsedQ?.maxMarks || parsedQ?.wordLimit) && (
+              {(parsedQ?.maxMarks ||
+                expandedQuestion.customMaxMarks ||
+                parsedQ?.wordLimit) && (
                 <div className="ml-auto flex items-center gap-1">
-                  {parsedQ?.maxMarks && (
+                  {(expandedQuestion.customMaxMarks || parsedQ?.maxMarks) && (
                     <span className="inline-flex items-center gap-1 rounded bg-violet-50 border border-violet-200 px-1.5 py-0.5 font-mono font-semibold text-violet-800">
-                      {parsedQ.maxMarks}M
+                      {expandedQuestion.customMaxMarks ?? parsedQ?.maxMarks}M
                     </span>
                   )}
                   {parsedQ?.wordLimit && (
@@ -655,38 +660,89 @@ export function QuestionPalette({
           </div>
 
           {/* Cloze / Subjective Response Self-Evaluation Marking System */}
-          {isEvaluable && onSetSubjectiveAssessment && (
-            <SubjectiveAssessmentWidget
-              value={expandedQuestion.subjectiveAssessment}
-              isAnswered={expandedIsAnswered}
-              isSubjective={isSubjective}
-              partialMarks={expandedQuestion.subjectiveMarks}
-              maxPartialMarks={fullMarks}
-              explicitMaxMarks={
-                isSubjective && parsedQ?.maxMarks && parsedQ.maxMarks > 0
-                  ? parsedQ.maxMarks
-                  : undefined
-              }
-              penaltyMarks={isCloze ? incorrectMarksPerQ : 0}
-              compact={true}
-              onChange={(assessment) =>
-                onSetSubjectiveAssessment(
-                  expandedQuestion.questionNo,
-                  assessment,
-                )
-              }
-              onPartialMarksChange={(marks) =>
-                onSetSubjectiveAssessment(
-                  expandedQuestion.questionNo,
-                  isSubjective &&
-                    expandedQuestion.subjectiveAssessment === "needs-work"
-                    ? "needs-work"
-                    : "partial",
-                  marks,
-                )
-              }
-            />
-          )}
+          {isEvaluable &&
+            onSetSubjectiveAssessment &&
+            (() => {
+              const paletteExplicitMax = isSubjective
+                ? expandedQuestion.customMaxMarks &&
+                  expandedQuestion.customMaxMarks > 0
+                  ? expandedQuestion.customMaxMarks
+                  : parsedQ?.maxMarks && parsedQ.maxMarks > 0
+                    ? parsedQ.maxMarks
+                    : undefined
+                : undefined;
+              return (
+                <div className="space-y-2">
+                  {isSubjective && onSetSubjectiveMaxMarks && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]">
+                      <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600">
+                        <span>Max marks:</span>
+                        <input
+                          type="number"
+                          min={0.25}
+                          max={250}
+                          step="0.5"
+                          aria-label={`Max marks for Question ${expandedQuestion.questionNo}`}
+                          placeholder={String(Number(fullMarks.toFixed(2)))}
+                          value={paletteExplicitMax ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              onSetSubjectiveMaxMarks(
+                                expandedQuestion.questionNo,
+                                undefined,
+                              );
+                              return;
+                            }
+                            const num = Number(raw);
+                            if (Number.isFinite(num) && num > 0) {
+                              onSetSubjectiveMaxMarks(
+                                expandedQuestion.questionNo,
+                                num,
+                              );
+                            }
+                          }}
+                          className="w-14 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                        />
+                        <span className="text-slate-400">pts</span>
+                      </label>
+                      <span className="font-mono text-xs font-bold text-slate-800">
+                        {expandedQuestion.subjectiveMarks ?? 0}
+                        {paletteExplicitMax !== undefined
+                          ? ` / ${paletteExplicitMax} pts`
+                          : " pts"}
+                      </span>
+                    </div>
+                  )}
+                  <SubjectiveAssessmentWidget
+                    value={expandedQuestion.subjectiveAssessment}
+                    isAnswered={expandedIsAnswered}
+                    isSubjective={isSubjective}
+                    partialMarks={expandedQuestion.subjectiveMarks}
+                    maxPartialMarks={fullMarks}
+                    explicitMaxMarks={paletteExplicitMax}
+                    penaltyMarks={isCloze ? incorrectMarksPerQ : 0}
+                    compact={true}
+                    onChange={(assessment) =>
+                      onSetSubjectiveAssessment(
+                        expandedQuestion.questionNo,
+                        assessment,
+                      )
+                    }
+                    onPartialMarksChange={(marks) =>
+                      onSetSubjectiveAssessment(
+                        expandedQuestion.questionNo,
+                        isSubjective &&
+                          expandedQuestion.subjectiveAssessment === "needs-work"
+                          ? "needs-work"
+                          : "partial",
+                        marks,
+                      )
+                    }
+                  />
+                </div>
+              );
+            })()}
 
           {/* Official Solution & Explanation: Shown only for PDF papers; in Markdown papers, solutions are already displayed in the main review center */}
           {!isMarkdownPaper &&
