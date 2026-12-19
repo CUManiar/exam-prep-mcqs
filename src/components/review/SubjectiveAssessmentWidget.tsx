@@ -42,8 +42,12 @@ export function SubjectiveAssessmentWidget({
       label: isSubjective ? "Strong" : "Exact / Strong",
       points: hasExplicitMax
         ? `+${effectiveMax.toFixed(2)} pts`
-        : `+${maxPartialMarks.toFixed(2)} avg`,
-      description: "Full marks awarded",
+        : value === "strong" && partialMarks !== undefined && partialMarks > 0
+          ? `+${partialMarks.toFixed(2)} pts`
+          : "Set paper max",
+      description: hasExplicitMax
+        ? "Full marks awarded"
+        : "Set per-Q marks in Papers",
       active: "border-emerald-600 bg-emerald-600 text-white shadow-xs",
       idle: "border-emerald-200 text-emerald-800 hover:bg-emerald-50",
     },

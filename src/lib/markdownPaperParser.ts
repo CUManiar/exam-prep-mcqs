@@ -266,7 +266,7 @@ export function extractQuestionMaxMarks(prompt: string): number | undefined {
   if (explicitKv) return parseNum(explicitKv[1]);
 
   const bracketed = prompt.match(
-    /[\[(]\s*(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?|m)\b[^\]\)]*[\])]/i,
+    /[\[(][^\]\)]*?\b(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?|m)\b[^\]\)]*[\])]/i,
   );
   if (bracketed) return parseNum(bracketed[1]);
 
@@ -809,6 +809,9 @@ function parseQuestionBlock(
             ) {
               questionPreviousYears = cleanPreviousYears(kv[2]);
             }
+          } else if (!questionMaxMarks) {
+            const partMarks = extractQuestionMaxMarks(part);
+            if (partMarks !== undefined) questionMaxMarks = partMarks;
           }
         }
         lineText = lineText.replace(fullTagMatch[0], "").trim();

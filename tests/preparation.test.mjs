@@ -1153,6 +1153,18 @@ test("Prior paper per-question marks schedules, section headings, and legacy hyd
     20,
   );
 
-  // 5. Trailing "5M" inline syntax in extractQuestionMaxMarks
+  // 5. Trailing "5M", mixed "(20 words, 1 mark)", and "[Topic: ... | 1 Mark | Words: 20]" syntaxes
   assert.equal(extractQuestionMaxMarks("Discuss sacred vs profane — 5M"), 5);
+  assert.equal(
+    extractQuestionMaxMarks(
+      "Write Durkheim's definition of suicide. (20 words, 1 mark)",
+    ),
+    1,
+  );
+  const tagParsed = parseQuestionnaireMarkdown(
+    "[Subject: Sociology | Topic: Suicide | 1 Mark | Words: 20]\nWrite Durkheim's definition of suicide.",
+    "Sociology",
+  );
+  assert.equal(tagParsed[0].maxMarks, 1);
+  assert.equal(tagParsed[0].wordLimit, 20);
 });

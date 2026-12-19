@@ -936,7 +936,12 @@ export function AttemptReviewView({
               ? Math.min(explicitMax, Math.max(0, Number(subjectiveMarks) || 0))
               : Math.max(0, Number(subjectiveMarks) || 0)
             : assessment === "strong"
-              ? effectiveQMax
+              ? explicitMax !== undefined
+                ? explicitMax
+                : currentAnswer.subjectiveMarks !== undefined &&
+                    currentAnswer.subjectiveMarks > 0
+                  ? currentAnswer.subjectiveMarks
+                  : effectiveQMax
               : assessment === "partial"
                 ? currentAnswer.subjectiveMarks !== undefined &&
                   currentAnswer.subjectiveMarks > 0 &&
