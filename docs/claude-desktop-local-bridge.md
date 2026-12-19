@@ -51,3 +51,10 @@ The response should contain only the papers belonging to the account used in
 the browser authorization. To stop using the workaround, remove the entry
 from Claude Desktop's configuration after Claude's remote OAuth callback is
 fixed.
+
+## Subjective Papers & Variable Marks
+
+See [docs/subjective-evaluation.md](./subjective-evaluation.md) for details on
+per-question `maxMarks`, mini/unit subjective tests (`subjectiveScope`),
+handwritten booklet submission rules, and toggling
+`includeInSubjectiveDashboard` via `set_subjective_dashboard_inclusion`.

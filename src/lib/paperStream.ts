@@ -1,4 +1,4 @@
-import { UPSC_OPTIONAL_SUBJECTS } from "./optionalSubjects";
+import { UPSC_OPTIONAL_SUBJECTS } from "./optionalSubjects.ts";
 
 export type PaperStream =
   | "GS"
@@ -122,8 +122,14 @@ export function inferPaperStream(input: {
     input.examStage === "mains" ||
     input.examType === "subjective";
 
+  // A shared subject (e.g. History or Geography) alone does not imply a Mains optional.
   // 1. Optional
-  const detectedOpt = input.optionalName || detectOptionalName(combined);
+  const detectedOpt =
+    input.optionalName ||
+    (input.category === "prelims" &&
+    !/\b(optional|sociology|mains)\b/i.test(combined)
+      ? undefined
+      : detectOptionalName(combined));
   if (
     input.examStage === "optional" ||
     /\boptional\b/i.test(lower) ||

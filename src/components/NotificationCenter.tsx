@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, FileText, GraduationCap, X } from "lucide-react";
@@ -10,14 +11,7 @@ function formatNotificationTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
 
-  const elapsedMinutes = Math.max(
-    0,
-    Math.floor((Date.now() - date.getTime()) / 60000),
-  );
-  if (elapsedMinutes < 1) return "Just now";
-  if (elapsedMinutes < 60) return `${elapsedMinutes}m ago`;
-  if (elapsedMinutes < 1440) return `${Math.floor(elapsedMinutes / 60)}h ago`;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatDateTime(date);
 }
 
 function NotificationIcon({ type }: { type: AppNotification["type"] }) {

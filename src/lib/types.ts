@@ -5,6 +5,10 @@ export type ExamCategory = "prelims" | "mains";
 export type CutoffType = "percentage" | "marks";
 
 export interface ParsedQuestion {
+  citation?: import("./caSources").CaSource & {
+    relevance: string;
+    evidence: string;
+  };
   questionNo: number;
   text: string;
   /** Empty for a cloze/free-text question. */
@@ -22,6 +26,7 @@ export interface ParsedQuestion {
   paperStream?: PaperStream;
   optionalName?: string;
   wordLimit?: number;
+  maxMarks?: number;
   previousYears?: string; // e.g. "2017, 2021" for multi-year repetition
 }
 
@@ -40,6 +45,8 @@ export interface QuestionPaper {
   subject: string; // 'GS I', 'GS II CSAT', 'Essay', 'GS I (Mains)', etc.
   paperStream?: PaperStream;
   optionalName?: string;
+  subjectiveScope?: "full" | "sectional" | "unit";
+  includeInSubjectiveDashboard?: boolean;
   label: string;
   title?: string;
   totalQuestions: number; // 100 for GS1, 80 for GS2, 20 for Mains
@@ -69,16 +76,19 @@ export type SubjectiveAssessment =
   "strong" | "partial" | "needs-work" | "no-attempt";
 
 export interface QuestionAnswer {
+  citation?: ParsedQuestion["citation"];
   questionNo: number;
   selected: string | null;
   correctAnswer?: string;
   isCorrect?: boolean | null;
+  mistakeCause?: string;
   confidence?: ConfidenceLevel;
   flagged?: boolean;
   reviewed?: boolean;
   reviewedAt?: string;
   subjectiveAssessment?: SubjectiveAssessment;
   subjectiveMarks?: number;
+  maxMarks?: number;
   note?: string;
   evaluationComment?: string;
   evaluationSource?: "mcp" | "ai" | "manual";
@@ -137,7 +147,9 @@ export interface Attempt {
   answers: Record<number, QuestionAnswer>;
   generalNotes?: string;
   userSubmissionPdfUrl?: string; // For subjective Mains handwritten answers
+  userSubmissionPageUrls?: string[]; // Multiple page images when handwritten copy uploaded as photos
   idleTimeSeconds?: number; // Reading instructions, cover page & non-question buffer time
+  includeInSubjectiveDashboard?: boolean;
 }
 
 export type ActivePage =

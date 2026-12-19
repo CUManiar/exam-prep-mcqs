@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/defaults";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -83,11 +84,7 @@ const dateStatusLabels = {
 } as const;
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(`${value}T00:00:00`));
+  return formatCalendarDate(new Date(`${value}T00:00:00`));
 }
 
 function highlightMatch(title: string, query: string): ReactNode {
@@ -579,7 +576,7 @@ export function SyllabusView() {
                 handleRowClick(item);
               }
             }}
-            className={`group rounded-xl border p-3 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+            className={`group rounded-xl border px-3 py-2 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
               highlightedId === item.id
                 ? "ring-2 ring-blue-500 border-blue-400 bg-blue-50/60 shadow-sm"
                 : completed
@@ -587,10 +584,10 @@ export function SyllabusView() {
                   : "border-slate-200/90 bg-white hover:border-blue-300 hover:shadow-sm"
             }`}
           >
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-2">
               <label
                 onClick={(e) => e.stopPropagation()}
-                className="mt-1 grid h-4 w-4 shrink-0 cursor-pointer place-items-center"
+                className="mt-0.5 grid h-4 w-4 shrink-0 cursor-pointer place-items-center"
               >
                 <input
                   type="checkbox"
@@ -628,15 +625,15 @@ export function SyllabusView() {
                       : `Collapse ${item.title}`
                   }
                   aria-expanded={!isCollapsed}
-                  className="-ml-1 mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                  className="-ml-1 grid h-5 w-5 shrink-0 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                 >
                   <ChevronRight
-                    className={`h-4 w-4 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
+                    className={`h-3.5 w-3.5 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
                   />
                 </button>
               )}
               {!isParent && (
-                <span className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <span className="h-5 w-5 shrink-0" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1">
                 {normalizedQuery && breadcrumbs.length > 0 && (
@@ -670,38 +667,51 @@ export function SyllabusView() {
                     ))}
                   </nav>
                 )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <p
-                    className={`text-sm font-medium ${
-                      completed
-                        ? "text-slate-400 line-through"
-                        : "text-slate-800 group-hover:text-blue-900"
-                    }`}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <p
+                      title={item.title}
+                      className={`truncate text-sm font-medium leading-snug ${
+                        completed
+                          ? "text-slate-400 line-through"
+                          : "text-slate-800 group-hover:text-blue-900"
+                      }`}
+                    >
+                      {highlightMatch(item.title, searchQuery)}
+                    </p>
+                    {isParent && (
+                      <span
+                        title={`${children.length} ${children.length === 1 ? "subtopic" : "subtopics"}`}
+                        className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600"
+                      >
+                        {children.length}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    title={
+                      effectiveDueDate
+                        ? item.dueDate
+                          ? `Due ${formatDate(effectiveDueDate)}`
+                          : `Due ${formatDate(effectiveDueDate)} (inherited)`
+                        : "No due date"
+                    }
+                    className="shrink-0 inline-flex items-center gap-1 text-[11px] text-slate-400 whitespace-nowrap"
                   >
-                    {highlightMatch(item.title, searchQuery)}
-                  </p>
-                  {isParent && (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      {children.length}{" "}
-                      {children.length === 1 ? "subtopic" : "subtopics"}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                     {effectiveDueDate ? (
                       <>
-                        <CalendarDays className="h-3 w-3" />
-                        due {formatDate(effectiveDueDate)}
-                        {!item.dueDate && " · inherited"}
+                        <CalendarDays className="h-3 w-3 shrink-0" />
+                        <span>{formatDate(effectiveDueDate)}</span>
                       </>
                     ) : (
                       <>
-                        <CircleDashed className="h-3 w-3" />
-                        No due date
+                        <CircleDashed className="h-3 w-3 shrink-0" />
+                        <span>No date</span>
                       </>
                     )}
                   </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${dateStatusStyles[dateStatus]}`}
                   >
@@ -739,7 +749,7 @@ export function SyllabusView() {
             </div>
           </div>
           {children.length > 0 && !isCollapsed && (
-            <div className="mt-2 space-y-2">
+            <div className="mt-1.5 space-y-1.5">
               {renderTree(children, depth + 1)}
             </div>
           )}
@@ -766,186 +776,188 @@ export function SyllabusView() {
       />
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] md:items-start">
-        <section className="surface-card order-1 overflow-visible p-4 sm:p-5">
-          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Layers3 className="h-4 w-4 text-blue-600" />
-                <h2 className="text-lg font-semibold text-slate-900">
-                  Syllabus tree
-                </h2>
+        <section className="surface-card order-1 flex flex-col p-4 sm:p-5 max-h-[78dvh] md:h-[calc(100dvh-11rem)]">
+          <div className="shrink-0">
+            <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Layers3 className="h-4 w-4 text-blue-600" />
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    Syllabus tree
+                  </h2>
+                </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  {rootItems.length} sections · {progress.total} leaf topics ·
+                  check off what you finish
+                </p>
               </div>
-              <p className="mt-1 text-sm text-slate-500">
-                {rootItems.length} sections · {progress.total} leaf topics ·
-                check off what you finish
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setCollapsedIds(new Set())}
-                  disabled={!parentIds.length}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-                  title="Expand every syllabus section"
-                >
-                  <ChevronsDownUp className="h-3.5 w-3.5" />
-                  <span>Expand full</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCollapsedIds(new Set(parentIds))}
-                  disabled={!parentIds.length}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-                  title="Collapse every syllabus section"
-                >
-                  <ChevronsUpDown className="h-3.5 w-3.5" />
-                  <span>Collapse full</span>
-                </button>
-              </div>
-
-              {/* Export PDF Split Button & Dropdown */}
-              <div className="relative inline-block text-left">
-                <div className="inline-flex rounded-lg border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                   <button
                     type="button"
-                    onClick={() => handleExportPDF("download")}
-                    disabled={!activeItems.length || isExporting}
-                    className="inline-flex items-center gap-1.5 rounded-l-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-blue-50/50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    title={
-                      activeItems.length
-                        ? "Export and download syllabus as PDF"
-                        : "Add syllabus outline to export"
-                    }
+                    onClick={() => setCollapsedIds(new Set())}
+                    disabled={!parentIds.length}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    title="Expand every syllabus section"
                   >
-                    <Download className="h-3.5 w-3.5 text-blue-600" />
-                    <span>{isExporting ? "Exporting..." : "Export PDF"}</span>
+                    <ChevronsDownUp className="h-3.5 w-3.5" />
+                    <span>Expand full</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowExportMenu((v) => !v)}
-                    disabled={!activeItems.length || isExporting}
-                    className="inline-flex items-center rounded-r-lg border-l border-slate-200 px-1.5 py-1.5 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="More export options"
-                    aria-expanded={showExportMenu}
+                    onClick={() => setCollapsedIds(new Set(parentIds))}
+                    disabled={!parentIds.length}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    title="Collapse every syllabus section"
                   >
-                    <ChevronDown
-                      className={`h-3 w-3 transition-transform ${showExportMenu ? "rotate-180" : ""}`}
-                    />
+                    <ChevronsUpDown className="h-3.5 w-3.5" />
+                    <span>Collapse full</span>
                   </button>
                 </div>
 
-                {showExportMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setShowExportMenu(false)}
-                    />
-                    <div className="absolute right-0 z-50 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowExportMenu(false);
-                          handleExportPDF("download");
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
-                      >
-                        <Download className="h-4 w-4 text-blue-600 shrink-0" />
-                        <div>
-                          <div className="font-semibold text-slate-900">
-                            Download PDF file
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            Save vector PDF to your device
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowExportMenu(false);
-                          handleExportPDF("open");
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
-                      >
-                        <ExternalLink className="h-4 w-4 text-slate-500 shrink-0" />
-                        <div>
-                          <div className="font-semibold text-slate-900">
-                            Open PDF in new tab
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            Preview PDF in browser viewer
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowExportMenu(false);
-                          exportSyllabusAsPrintPDF(activeItems, {
-                            markdown: syllabusMarkdown,
-                          });
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
-                      >
-                        <Printer className="h-4 w-4 text-slate-500 shrink-0" />
-                        <div>
-                          <div className="font-semibold text-slate-900">
-                            Print / Browser PDF
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            Open system print dialog
-                          </div>
-                        </div>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
+                {/* Export PDF Split Button & Dropdown */}
+                <div className="relative inline-block text-left">
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => handleExportPDF("download")}
+                      disabled={!activeItems.length || isExporting}
+                      className="inline-flex items-center gap-1.5 rounded-l-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-blue-50/50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      title={
+                        activeItems.length
+                          ? "Export and download syllabus as PDF"
+                          : "Add syllabus outline to export"
+                      }
+                    >
+                      <Download className="h-3.5 w-3.5 text-blue-600" />
+                      <span>{isExporting ? "Exporting..." : "Export PDF"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowExportMenu((v) => !v)}
+                      disabled={!activeItems.length || isExporting}
+                      className="inline-flex items-center rounded-r-lg border-l border-slate-200 px-1.5 py-1.5 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="More export options"
+                      aria-expanded={showExportMenu}
+                    >
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${showExportMenu ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                  </div>
 
-              {message && !isEditing && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> {message}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Real-time Syllabus Search & Filter Bar */}
-          {activeItems.length > 0 && (
-            <div className="pt-3">
-              <div className="relative flex items-center">
-                <Search className="absolute left-3.5 h-4 w-4 text-slate-400 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search topics to mark tick or review (e.g. Fundamental Rights, Indus Valley, Monsoon)..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-24 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 transition-all shadow-2xs"
-                />
-                <div className="absolute right-2.5 flex items-center gap-1.5">
-                  {searchQuery && (
+                  {showExportMenu && (
                     <>
-                      <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                        {directMatchIds.size}{" "}
-                        {directMatchIds.size === 1 ? "match" : "matches"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-200/60 transition-colors cursor-pointer"
-                        title="Clear search"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setShowExportMenu(false)}
+                      />
+                      <div className="absolute right-0 z-50 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExportMenu(false);
+                            handleExportPDF("download");
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Download className="h-4 w-4 text-blue-600 shrink-0" />
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              Download PDF file
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Save vector PDF to your device
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExportMenu(false);
+                            handleExportPDF("open");
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <ExternalLink className="h-4 w-4 text-slate-500 shrink-0" />
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              Open PDF in new tab
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Preview PDF in browser viewer
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExportMenu(false);
+                            exportSyllabusAsPrintPDF(activeItems, {
+                              markdown: syllabusMarkdown,
+                            });
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Printer className="h-4 w-4 text-slate-500 shrink-0" />
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              Print / Browser PDF
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Open system print dialog
+                            </div>
+                          </div>
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>
+
+                {message && !isEditing && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {message}
+                  </span>
+                )}
               </div>
             </div>
-          )}
 
-          <div className="mt-4 space-y-2">
+            {/* Real-time Syllabus Search & Filter Bar */}
+            {activeItems.length > 0 && (
+              <div className="pt-3">
+                <div className="relative flex items-center">
+                  <Search className="absolute left-3.5 h-4 w-4 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search topics to mark tick or review (e.g. Fundamental Rights, Indus Valley, Monsoon)..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-24 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 transition-all shadow-2xs"
+                  />
+                  <div className="absolute right-2.5 flex items-center gap-1.5">
+                    {searchQuery && (
+                      <>
+                        <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                          {directMatchIds.size}{" "}
+                          {directMatchIds.size === 1 ? "match" : "matches"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-200/60 transition-colors cursor-pointer"
+                          title="Clear search"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 space-y-1.5 scrollbar-thin">
             {activeItems.length > 0 ? (
               renderTree(rootItems)
             ) : (

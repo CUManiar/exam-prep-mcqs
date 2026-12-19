@@ -1,10 +1,12 @@
 "use client";
 
+import { formatCalendarDate, formatDateTime } from "@/lib/defaults";
 import { useState } from "react";
 import { Loader2, Newspaper, Play, Sparkles } from "lucide-react";
 import { ParsedQuestion, QuestionPaper } from "../../lib/types";
 import { getProviderVault, getRevisionConfig } from "../../lib/revisionAi";
-import { saveEphemeralPracticePaper } from "../../lib/storage";
+import { prelimsSyllabus } from "../../lib/caQuiz";
+import { recentCaQuestions } from "../../lib/storage";
 
 interface WeeklyCaQuizWidgetProps {
   onStartExam: (paper: QuestionPaper, mode: "practice" | "mock") => void;
@@ -25,20 +27,12 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
 
   const effectivePeriodLabel = (() => {
     if (weekLabel === "Today") {
-      return `Today (${new Date().toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })})`;
+      return `Today (${formatCalendarDate(new Date())})`;
     }
     if (weekLabel === "Specific Date" && specificDate) {
       const parsed = new Date(`${specificDate}T00:00:00`);
       if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        });
+        return formatCalendarDate(parsed);
       }
       return specificDate;
     }
@@ -61,17 +55,22 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weekLabel: effectivePeriodLabel,
+          weekLabel,
+          specificDate,
           topics,
           count,
           provider: cfg.provider,
           apiKey: cfg.apiKey,
-          model: cfg.model,
+          recentQuestions: recentCaQuestions(),
           vault: getProviderVault(),
         }),
       });
       const data = await res.json();
-      if (!data.ok || !Array.isArray(data.questions)) {
+      if (
+        !data.ok ||
+        !Array.isArray(data.questions) ||
+        data.questions.length === 0
+      ) {
         setError(data.error || "Failed to generate weekly quiz.");
         return;
       }
@@ -79,29 +78,41 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
       const paperId = `retest-ca-${Date.now()}`;
       const answerKey: Record<number, string> = {};
       const explanations: Record<number, string> = {};
+      const escape = (text: string) =>
+        text
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
       const parsedQuestions: ParsedQuestion[] = data.questions.map(
-        (q: any, idx: number) => {
+        (q: ParsedQuestion & { referenceQuery?: string }, idx: number) => {
           const qNo = idx + 1;
           if (q.answer) answerKey[qNo] = String(q.answer).trim().toUpperCase();
-          const refQuery = String(
-            q.referenceQuery || q.text || topics || effectivePeriodLabel,
-          )
-            .slice(0, 100)
-            .trim();
-          const verifyHref = `https://www.google.com/search?q=${encodeURIComponent(
-            `${refQuery} UPSC PIB`,
-          )}`;
-          const rawExp = String(q.explanation || "").trim();
-          const expWithLink = rawExp
-            ? `${rawExp}<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`
-            : `<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`;
-          explanations[qNo] = expWithLink;
+          const source = q.citation;
+          if (source && /^https?:\/\//i.test(source.url)) {
+            explanations[qNo] =
+              `<p>${escape(q.explanation || "")}</p><p>“${escape(source.evidence)}”</p><p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.publisher)} · ${escape(formatDateTime(source.date))} — ${escape(source.title)}</a></p><p><a href="${prelimsSyllabus}" target="_blank" rel="noopener noreferrer">Prelims GS I</a> · ${escape(source.relevance)}</p>`;
+          } else {
+            const refQuery = String(
+              q.referenceQuery || q.text || topics || effectivePeriodLabel,
+            )
+              .slice(0, 100)
+              .trim();
+            const verifyHref = `https://www.google.com/search?q=${encodeURIComponent(
+              `${refQuery} UPSC PIB`,
+            )}`;
+            const rawExp = String(q.explanation || "").trim();
+            explanations[qNo] = rawExp
+              ? `<p>${escape(rawExp)}</p><p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`
+              : `<p><a href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Citation (PIB / News) ↗</a></p>`;
+          }
           return {
             questionNo: qNo,
             text: String(q.text || ""),
             options: q.options || {},
             answer: answerKey[qNo],
-            explanation: explanations[qNo],
+            ...(source ? { citation: source } : {}),
+            explanation: q.explanation,
             subject: "Current Affairs",
           };
         },
@@ -127,7 +138,6 @@ export function WeeklyCaQuizWidget({ onStartExam }: WeeklyCaQuizWidgetProps) {
         isCustom: true,
       };
 
-      saveEphemeralPracticePaper(caPaper);
       onStartExam(caPaper, "practice");
     } catch (err) {
       setError(

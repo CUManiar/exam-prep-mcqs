@@ -97,7 +97,7 @@ function tryRepairTruncatedJson(str: string): any {
   return null;
 }
 
-export function formatCleanModelAnswer(
+function formatCleanModelAnswer(
   text: string,
   context?: {
     question?: string;

@@ -20,8 +20,6 @@ const STORAGE_KEYS = {
   GUEST_REVIEW_ATTEMPT: "exam_prep_guest_review_attempt_v1",
   CUSTOM_PAPERS: "exam_prep_custom_papers_v2",
   EPHEMERAL_PAPER: "exam_prep_ephemeral_paper_v1",
-  ACTIVE_PAGE: "exam_prep_active_page_v1",
-  SELECTED_ATTEMPT_ID: "exam_prep_selected_attempt_id_v1",
   HIDDEN_PAPERS: "exam_prep_hidden_papers_v1",
   ONLY_CUSTOM_PAPERS: "exam_prep_only_custom_papers_v1",
   CUSTOM_SYLLABUS: "exam_prep_custom_syllabus_v1",
@@ -171,46 +169,6 @@ export function saveLocalHiddenPaperIds(
   }
 }
 
-// Retrieve saved active page & attempt ID to retain screen across page refreshes
-export function getSavedActivePage(): {
-  page: string | null;
-  attemptId: string | null;
-} {
-  if (typeof window === "undefined") return { page: null, attemptId: null };
-  try {
-    const page =
-      sessionStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) ||
-      localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
-    const attemptId =
-      sessionStorage.getItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID) ||
-      localStorage.getItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID);
-    return { page, attemptId };
-  } catch {
-    return { page: null, attemptId: null };
-  }
-}
-
-// Persist active page & selected attempt ID
-export function saveActivePageState(
-  page: string,
-  attemptId?: string | null,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    sessionStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, page);
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, page);
-    if (attemptId) {
-      sessionStorage.setItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID, attemptId);
-      localStorage.setItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID, attemptId);
-    } else {
-      sessionStorage.removeItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID);
-      localStorage.removeItem(STORAGE_KEYS.SELECTED_ATTEMPT_ID);
-    }
-  } catch (e) {
-    console.error("Failed to save active page state:", e);
-  }
-}
-
 // Synchronously get cached attempts from localStorage for instant UI rendering
 export function getAttempts(): Attempt[] {
   if (typeof window === "undefined") return [];
@@ -222,33 +180,6 @@ export function getAttempts(): Attempt[] {
   } catch {
     return [];
   }
-}
-
-// Fetch persisted attempts from server database/file and synchronize cache
-export async function loadAttemptsFromServer(): Promise<Attempt[]> {
-  try {
-    const res = await fetch("/api/attempts", {
-      headers: await getAuthHeaders(),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.attempts)) {
-        if (typeof window !== "undefined") {
-          localStorage.setItem(
-            STORAGE_KEYS.ATTEMPTS,
-            JSON.stringify(data.attempts),
-          );
-          if (data.environment) {
-            localStorage.setItem("exam_prep_environment", data.environment);
-          }
-        }
-        return data.attempts.filter((a: Attempt) => a.mode === "mock");
-      }
-    }
-  } catch (err) {
-    console.warn("Using offline attempt cache:", err);
-  }
-  return getAttempts();
 }
 
 function tryWriteAttemptsCache(mockAttempts: Attempt[]): void {
@@ -269,13 +200,6 @@ function tryWriteAttemptsCache(mockAttempts: Attempt[]): void {
   try {
     localStorage.removeItem(STORAGE_KEYS.ATTEMPTS);
   } catch {}
-}
-
-// Batch-mirror authenticated attempts to localStorage without firing server writes
-export function saveAttemptsBatch(attempts: Attempt[]): void {
-  if (typeof window === "undefined") return;
-  const mockAttempts = attempts.filter((a) => a.mode === "mock");
-  tryWriteAttemptsCache(mockAttempts);
 }
 
 // Persist attempt: writes to server immediately ("Write is done, is done") + mirrors to localStorage
@@ -378,6 +302,25 @@ export function deleteAttempt(attemptId: string, userId?: string | null): void {
 
 const EPHEMERAL_PAPERS_MAP_KEY = "upsc_ephemeral_papers_map";
 
+export function recentCaQuestions(): string[] {
+  try {
+    const papers: Record<string, QuestionPaper> = JSON.parse(
+      localStorage.getItem(EPHEMERAL_PAPERS_MAP_KEY) || "{}",
+    );
+    return Object.values(papers)
+      .reverse()
+      .filter(
+        (paper) =>
+          paper.id.startsWith("retest-ca-") &&
+          (!paper.userId || paper.userId === activeStorageUserId),
+      )
+      .flatMap((paper) => paper.parsedQuestions?.map((q) => q.text) ?? [])
+      .slice(0, 60);
+  } catch {
+    return [];
+  }
+}
+
 export function saveEphemeralPracticePaper(paper: QuestionPaper): void {
   if (typeof window === "undefined") return;
   try {
@@ -453,33 +396,6 @@ export function getCustomPapers(userId?: string | null): QuestionPaper[] {
     });
   } catch {
     return [];
-  }
-}
-
-export function saveCustomPapersBatch(
-  papers: QuestionPaper[],
-  userId?: string | null,
-): void {
-  if (typeof window === "undefined" || papers.length === 0) return;
-  try {
-    const effective = userId !== undefined ? userId : activeStorageUserId;
-    const key = getCustomPapersStorageKey(effective);
-    const list = getCustomPapers(effective);
-    const byId = new Map(list.map((p) => [p.id, p]));
-    for (const paper of papers) {
-      byId.set(paper.id, paper);
-    }
-    const merged = Array.from(byId.values());
-    try {
-      localStorage.setItem(key, JSON.stringify(merged));
-    } catch {
-      const pruned = merged.filter(
-        (p, i) => i === 0 || !p.id.startsWith("retest-"),
-      );
-      localStorage.setItem(key, JSON.stringify(pruned));
-    }
-  } catch (err) {
-    console.error("Failed to batch save custom papers:", err);
   }
 }
 
@@ -855,40 +771,6 @@ export async function getAllPapers(
     return await inFlightPapersPromise;
   } finally {
     inFlightPapersPromise = null;
-  }
-}
-
-export function exportAllData(): string {
-  const data = {
-    version: "2.0",
-    exportedAt: new Date().toISOString(),
-    attempts: getAttempts(),
-    customPapers: getCustomPapers(),
-  };
-  return JSON.stringify(data, null, 2);
-}
-
-export function importAllData(jsonStr: string): boolean {
-  try {
-    const parsed = JSON.parse(jsonStr);
-    if (Array.isArray(parsed.attempts)) {
-      const mockOnly = parsed.attempts.filter((a: any) => a.mode === "mock");
-      localStorage.setItem(STORAGE_KEYS.ATTEMPTS, JSON.stringify(mockOnly));
-      // Save each to server
-      for (const att of mockOnly) {
-        saveAttempt(att);
-      }
-    }
-    if (Array.isArray(parsed.customPapers)) {
-      localStorage.setItem(
-        STORAGE_KEYS.CUSTOM_PAPERS,
-        JSON.stringify(parsed.customPapers),
-      );
-    }
-    return true;
-  } catch (err) {
-    console.error("Import failed:", err);
-    return false;
   }
 }
 

@@ -5,8 +5,10 @@ import { Sparkles } from "lucide-react";
 interface SubjectiveAssessmentWidgetProps {
   value?: SubjectiveAssessment;
   isAnswered: boolean;
+  isSubjective?: boolean;
   partialMarks?: number;
   maxPartialMarks: number;
+  explicitMaxMarks?: number;
   penaltyMarks?: number;
   onChange: (assessment: SubjectiveAssessment) => void;
   onPartialMarksChange: (marks: number) => void;
@@ -16,22 +18,36 @@ interface SubjectiveAssessmentWidgetProps {
 export function SubjectiveAssessmentWidget({
   value,
   isAnswered,
+  isSubjective = false,
   partialMarks,
   maxPartialMarks,
+  explicitMaxMarks,
   penaltyMarks,
   onChange,
   onPartialMarksChange,
   compact = false,
 }: SubjectiveAssessmentWidgetProps) {
+  const hasExplicitMax = !isSubjective || explicitMaxMarks !== undefined;
+  const effectiveMax = explicitMaxMarks ?? maxPartialMarks;
   const currentPartialMarks =
-    partialMarks !== undefined ? partialMarks : maxPartialMarks * 0.5;
+    partialMarks !== undefined
+      ? partialMarks
+      : value === "needs-work" && isSubjective
+        ? 0
+        : effectiveMax * 0.5;
 
   const options = [
     {
       value: "strong" as const,
-      label: "Exact / Strong",
-      points: `+${maxPartialMarks.toFixed(2)} pts`,
-      description: "Full marks awarded",
+      label: isSubjective ? "Strong" : "Exact / Strong",
+      points: hasExplicitMax
+        ? `+${effectiveMax.toFixed(2)} pts`
+        : value === "strong" && partialMarks !== undefined && partialMarks > 0
+          ? `+${partialMarks.toFixed(2)} pts`
+          : "Set paper max",
+      description: hasExplicitMax
+        ? "Full marks awarded"
+        : "Set per-Q marks in Papers",
       active: "border-emerald-600 bg-emerald-600 text-white shadow-xs",
       idle: "border-emerald-200 text-emerald-800 hover:bg-emerald-50",
     },
@@ -39,15 +55,23 @@ export function SubjectiveAssessmentWidget({
       value: "partial" as const,
       label: "Partial",
       points: `+${currentPartialMarks.toFixed(2)} pts`,
-      description: "Half marks / Custom",
+      description: "Partial marks / Custom",
       active: "border-amber-500 bg-amber-500 text-white shadow-xs",
       idle: "border-amber-200 text-amber-800 hover:bg-amber-50",
     },
     {
       value: "needs-work" as const,
       label: "Needs Work",
-      points: penaltyMarks ? `-${penaltyMarks.toFixed(2)} pts` : "0.00 pts",
-      description: penaltyMarks ? "Penalty applied" : "0 marks",
+      points: isSubjective
+        ? `+${(value === "needs-work" && partialMarks !== undefined ? partialMarks : 0).toFixed(2)} pts`
+        : penaltyMarks
+          ? `-${penaltyMarks.toFixed(2)} pts`
+          : "0.00 pts",
+      description: isSubjective
+        ? "Low score / Custom marks"
+        : penaltyMarks
+          ? "Penalty applied"
+          : "0 marks",
       active: "border-rose-600 bg-rose-600 text-white shadow-xs",
       idle: "border-rose-200 text-rose-800 hover:bg-rose-50",
     },
@@ -61,6 +85,9 @@ export function SubjectiveAssessmentWidget({
     },
   ];
 
+  const showCustomMarksEditor =
+    value === "partial" || (isSubjective && value === "needs-work");
+
   return (
     <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 sm:p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -70,18 +97,22 @@ export function SubjectiveAssessmentWidget({
             Self-Assessment / Response Evaluation
           </p>
           <p className="text-[11px] text-indigo-900/70">
-            Compare candidate response with model solution and grade:
+            {isSubjective
+              ? "Assessment tag is qualitative feedback; entered marks count toward your score:"
+              : "Compare candidate response with model solution and grade:"}
           </p>
         </div>
         {value && (
           <span className="text-[10px] font-bold text-indigo-800 bg-white px-2 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
             Assessed:{" "}
             {value === "strong"
-              ? "Exact Match"
+              ? isSubjective
+                ? "Strong"
+                : "Exact Match"
               : value === "partial"
                 ? "Partial"
                 : value === "needs-work"
-                  ? "Incorrect"
+                  ? "Needs Work"
                   : "No Attempt"}
           </span>
         )}
@@ -94,7 +125,8 @@ export function SubjectiveAssessmentWidget({
       >
         {options.map((option) => {
           const isSelected = value === option.value;
-          const disabled = !isAnswered && option.value !== "no-attempt";
+          const disabled =
+            !isSubjective && !isAnswered && option.value !== "no-attempt";
           return (
             <button
               key={option.value}
@@ -132,8 +164,8 @@ export function SubjectiveAssessmentWidget({
         })}
       </div>
 
-      {/* Partial Score Customizer (When Partial is Selected) */}
-      {value === "partial" && (
+      {/* Custom Marks Editor (Partial, or Needs Work on Subjective) */}
+      {showCustomMarksEditor && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="rounded-lg border border-amber-300 bg-amber-50/90 p-2 sm:p-2.5 flex items-center justify-between gap-2 shadow-2xs animate-in fade-in slide-in-from-top-1"
@@ -141,7 +173,9 @@ export function SubjectiveAssessmentWidget({
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
             <span className="text-xs font-semibold text-amber-950 truncate">
-              Adjust Partial Score:
+              {value === "needs-work"
+                ? "Adjust Awarded Marks:"
+                : "Adjust Partial Score:"}
             </span>
           </div>
 
@@ -150,22 +184,20 @@ export function SubjectiveAssessmentWidget({
             <input
               type="number"
               min={0}
-              max={maxPartialMarks}
-              step="0.1"
+              max={hasExplicitMax ? effectiveMax : undefined}
+              step="0.25"
               value={currentPartialMarks}
               onChange={(event) => {
                 event.stopPropagation();
+                const raw = Math.max(0, Number(event.target.value) || 0);
                 onPartialMarksChange(
-                  Math.min(
-                    maxPartialMarks,
-                    Math.max(0, Number(event.target.value) || 0),
-                  ),
+                  hasExplicitMax ? Math.min(effectiveMax, raw) : raw,
                 );
               }}
-              className="w-14 rounded-md border border-amber-300 bg-white px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-950 shadow-2xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+              className="w-16 rounded-md border border-amber-300 bg-white px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-950 shadow-2xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
             />
             <span className="text-[11px] font-mono font-semibold text-amber-900">
-              / {maxPartialMarks.toFixed(2)} pts
+              {hasExplicitMax ? `/ ${effectiveMax.toFixed(2)} pts` : "pts"}
             </span>
           </div>
         </div>

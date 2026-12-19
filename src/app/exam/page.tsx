@@ -11,7 +11,7 @@ import {
   getEphemeralPracticePaper,
 } from "../../lib/storage";
 import {
-  parseQuestionnaireMarkdown,
+  hydratePaperParsedQuestions,
   parseMarkdownHeader,
 } from "../../lib/markdownPaperParser";
 import { fetchCustomPaperByIdFromSupabase } from "../../lib/supabase";
@@ -120,10 +120,22 @@ function ExamSessionContent() {
       basePaper?.userId ||
       basePaper?.qpUrl?.startsWith("local://")),
   );
+  const hasMissingSubjMarks = Boolean(
+    basePaper?.examType === "subjective" &&
+    basePaper.parsedQuestions?.length &&
+    basePaper.parsedQuestions.some(
+      (q) =>
+        q.maxMarks === undefined ||
+        !Number.isFinite(Number(q.maxMarks)) ||
+        Number(q.maxMarks) <= 0,
+    ),
+  );
   const hasFullContent = Boolean(
     basePaper &&
     (basePaper.markdownContent ||
-      (basePaper.parsedQuestions && basePaper.parsedQuestions.length > 0)),
+      (basePaper.parsedQuestions &&
+        basePaper.parsedQuestions.length > 0 &&
+        !hasMissingSubjMarks)),
   );
   const isHydratedForCurrent =
     hydrationState.done && hydrationState.paperId === paperId;
@@ -163,22 +175,18 @@ function ExamSessionContent() {
         getEphemeralPracticePaper(paperId) ??
         getCustomPapers().find((p) => p.id === paperId);
     }
-    if (resolved && resolved.markdownContent) {
+    if (resolved) {
+      const hydratedQs = hydratePaperParsedQuestions(resolved);
       const needsParsed =
-        !resolved.parsedQuestions || resolved.parsedQuestions.length === 0;
+        hydratedQs !== resolved.parsedQuestions && hydratedQs !== undefined;
       const needsInstructions =
-        !resolved.instructions || resolved.instructions.length === 0;
+        Boolean(resolved.markdownContent) &&
+        (!resolved.instructions || resolved.instructions.length === 0);
       if (needsParsed || needsInstructions) {
         resolved = {
           ...resolved,
-          ...(needsParsed
-            ? {
-                parsedQuestions: parseQuestionnaireMarkdown(
-                  resolved.markdownContent,
-                ),
-              }
-            : {}),
-          ...(needsInstructions
+          ...(needsParsed ? { parsedQuestions: hydratedQs } : {}),
+          ...(needsInstructions && resolved.markdownContent
             ? {
                 instructions: parseMarkdownHeader(resolved.markdownContent)
                   .instructions,

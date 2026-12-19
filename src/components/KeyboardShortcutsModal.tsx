@@ -74,6 +74,18 @@ export function KeyboardShortcutsModal({
           keys: ["⌘+Return"],
           description: "Resume exam (Tab moves to Save & Exit)",
         },
+        {
+          keys: ["⌘+Enter"],
+          description: "Finish & open submit review screen",
+        },
+        {
+          keys: ["Enter"],
+          description: "Finalize & submit exam (on review screen)",
+        },
+        {
+          keys: ["⌘+Q", "Ctrl+Q"],
+          description: "Quit exam without saving (discards progress)",
+        },
       ],
     },
     {

@@ -5,15 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   TrendingUp,
-  Award,
-  CheckCircle2,
-  AlertTriangle,
   FileText,
-  Layers,
-  Sparkles,
-  Target,
-  BarChart3,
-  Scale,
   Copy,
   Check,
 } from "lucide-react";
@@ -73,7 +65,6 @@ export function MainsAttemptComparisonView({
 
   const pctA = evalA?.percentage ?? Math.round((scoreA / maxMarks) * 100);
   const pctB = evalB?.percentage ?? Math.round((scoreB / maxMarks) * 100);
-  const deltaPct = pctB - pctA;
 
   const wordsA =
     evalA?.actualWordCount ||
@@ -83,7 +74,6 @@ export function MainsAttemptComparisonView({
     evalB?.actualWordCount ||
     itemB?.att.studentAnswer?.trim().split(/\s+/).filter(Boolean).length ||
     0;
-  const deltaWords = wordsB - wordsA;
 
   // Dimension Scores
   const dimDemandA = evalA?.dimensions?.demand?.score ?? 0;

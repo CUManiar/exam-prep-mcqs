@@ -11,12 +11,9 @@ import {
   Target,
   Sparkles,
   ArrowRight,
-  ChevronRight,
   BookOpen,
-  Filter,
   Layers,
   Flame,
-  Info,
 } from "lucide-react";
 import {
   MainsEvaluationSession,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Attempt,
@@ -15,6 +15,7 @@ import { ReviewScoreHero } from "./ReviewScoreHero";
 import { QuestionFilterBar } from "./QuestionFilterBar";
 import { QuestionPalette } from "./QuestionPalette";
 import { QuestionInspector } from "./QuestionInspector";
+import { mistakeSignal } from "../../lib/practicePlan";
 import { PaperPreviewPanel } from "./PaperPreviewPanel";
 import { GeneralNotesCard } from "./GeneralNotesCard";
 import { DetailedSolutionModal } from "../DetailedSolutionModal";
@@ -31,7 +32,13 @@ import {
   isFilterActive,
 } from "./reviewTypes";
 import { SUBJECTIVE_ASSESSMENT_META } from "../../lib/defaults";
-import { BarChart3, Columns, RotateCcw } from "lucide-react";
+import {
+  computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
+  isAttemptIncludedInSubjectiveDashboard,
+} from "../../lib/subjective";
+import { uploadSubmissionFiles } from "../../lib/submissionUpload";
+import { ChevronDown, ListFilter, RotateCcw } from "lucide-react";
 
 interface AttemptReviewViewProps {
   attempt: Attempt;
@@ -97,6 +104,7 @@ export function AttemptReviewView({
     canPreviewPaper,
     displayPaperTitle,
     effectiveMaxScore,
+    normalizedAttempt,
     scorePct,
     grossCorrectMarks,
     negativePenaltyMarks,
@@ -104,6 +112,7 @@ export function AttemptReviewView({
     avgTimePerQ,
     cutoffVerdict,
     topTakeaways,
+    isSubjectiveAttempt,
     questionList,
     alteredQuestions,
     slowQuestions,
@@ -133,9 +142,17 @@ export function AttemptReviewView({
   const [reviewViewMode, setReviewViewMode] = useState<"all" | "single">(
     "single",
   );
-  const [activeMobileView, setActiveMobileView] = useState<"review" | "score">(
-    "review",
-  );
+  const [filtersVisible, setFiltersVisible] = useState(false);
+  const [mobileEvaluationOpen, setMobileEvaluationOpen] = useState(false);
+  const [solutionExpandSignal, setSolutionExpandSignal] = useState<{
+    open: boolean;
+    seq: number;
+  } | null>(null);
+  const [isUploadingSubmission, setIsUploadingSubmission] = useState(false);
+  const [uploadSubmissionError, setUploadSubmissionError] = useState<
+    string | null
+  >(null);
+  const reviewSectionRef = useRef<HTMLElement>(null);
 
   // Modals
   const [solutionModalOpen, setSolutionModalOpen] = useState(false);
@@ -150,6 +167,13 @@ export function AttemptReviewView({
   );
 
   const hasActiveFilters = isFilterActive(filters);
+  const evaluationCount = questionList.filter((q) =>
+    Boolean(
+      (q.evaluationComment && q.evaluationComment.trim().length > 0) ||
+      q.evaluationSource ||
+      q.evaluationUpdatedAt,
+    ),
+  ).length;
 
   // Ensure active question stays valid
   const currentQuestionAnswer = useMemo(() => {
@@ -176,9 +200,58 @@ export function AttemptReviewView({
     return map;
   }, [questionList]);
 
-  // Auto-heal attempt only if there is a penalty mismatch or invalid partial correctness
+  const hasSubmissionFile = Boolean(
+    attempt.userSubmissionPdfUrl ||
+    (attempt.userSubmissionPageUrls &&
+      attempt.userSubmissionPageUrls.length > 0),
+  );
+
+  // Auto-heal attempt only if subjective aggregates/flags drifted or objective penalty/partial corrupted
   useEffect(() => {
     if (!matchedPaper) return;
+
+    if (isSubjectiveAttempt) {
+      const m = computeSubjectiveAttemptMetrics(attempt, matchedPaper);
+      const hasLegacyBoolFlag = Object.values(attempt.answers || {}).some(
+        (a) => a.isCorrect === true || a.isCorrect === false,
+      );
+      const needsHeal =
+        hasLegacyBoolFlag ||
+        Math.abs((attempt.score ?? 0) - m.score) > 0.01 ||
+        Math.abs((attempt.maxScore ?? 0) - m.maxScore) > 0.01 ||
+        attempt.answered !== m.answered ||
+        attempt.unattempted !== m.unattempted ||
+        attempt.correct !== m.strongCount ||
+        (attempt.partial ?? 0) !== m.partialCount ||
+        attempt.incorrect !== m.needsWorkCount ||
+        Math.abs((attempt.accuracyPct ?? 0) - m.attemptYieldPct) > 0.05;
+
+      if (needsHeal) {
+        const sanitizedAnswers: Record<number, QuestionAnswer> = {};
+        for (const [key, ans] of Object.entries(attempt.answers || {})) {
+          if (!ans) continue;
+          sanitizedAnswers[Number(key)] = { ...ans, isCorrect: null };
+        }
+        onUpdate({
+          ...attempt,
+          correctMarks: 0,
+          incorrectMarks: 0,
+          totalMarks: m.maxScore,
+          answers: sanitizedAnswers,
+          answered: m.answered,
+          correct: m.strongCount,
+          partial: m.partialCount,
+          incorrect: m.needsWorkCount,
+          unattempted: m.unattempted,
+          score: m.score,
+          maxScore: m.maxScore,
+          percentagePct: m.percentagePct,
+          accuracyPct: m.attemptYieldPct,
+        });
+      }
+      return;
+    }
+
     const targetIncorrect =
       matchedPaper.incorrectMarks !== undefined &&
       Number(matchedPaper.incorrectMarks) >= 0
@@ -511,7 +584,7 @@ export function AttemptReviewView({
       else if (tab === "slow") handleToggleSlow();
       else if (tab === "altered") handleToggleAltered();
     }
-    setActiveMobileView("review");
+    setMobileEvaluationOpen(false);
   };
 
   // Next mistake navigation
@@ -637,6 +710,40 @@ export function AttemptReviewView({
       } else if (key === "r" || key === "R") {
         e.preventDefault();
         handleToggleReviewed(activeQuestionNo);
+      } else if (key === "i" || key === "I" || key === "m" || key === "M") {
+        const scroller = reviewSectionRef.current?.querySelector<HTMLElement>(
+          "[data-review-scroll-canvas]",
+        );
+        if (!scroller) return;
+        e.preventDefault();
+        scroller.scrollBy({
+          top: key === "i" || key === "I" ? -160 : 160,
+          behavior: "smooth",
+        });
+      } else if (key === "e" || key === "E") {
+        const detailsList = Array.from(
+          document.querySelectorAll<HTMLDetailsElement>(
+            "[data-solution-panel] details",
+          ),
+        );
+        const inspectorToggle = document.querySelector<HTMLButtonElement>(
+          "[data-solution-expand-toggle]",
+        );
+        const hasCollapsedDetails = detailsList.some((d) => !d.open);
+        const isInspectorCollapsed =
+          inspectorToggle?.getAttribute("aria-expanded") === "false";
+        if (detailsList.length === 0 && !inspectorToggle) return;
+        e.preventDefault();
+        const shouldOpen = hasCollapsedDetails || isInspectorCollapsed;
+        for (const d of detailsList) {
+          d.open = shouldOpen;
+        }
+        if (inspectorToggle) {
+          setSolutionExpandSignal((prev) => ({
+            open: shouldOpen,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
       }
     };
 
@@ -738,12 +845,131 @@ export function AttemptReviewView({
     onUpdate({ ...attempt, generalNotes });
   };
 
+  // Attach or replace answer booklet PDF/images from Review screen
+  const handleUploadSubmission = async (files: FileList) => {
+    if (isUploadingSubmission || files.length === 0) return;
+    setIsUploadingSubmission(true);
+    setUploadSubmissionError(null);
+    try {
+      const uploaded = await uploadSubmissionFiles(Array.from(files));
+      if (!uploaded.primaryUrl) {
+        throw new Error("Upload completed without returning a file URL.");
+      }
+      const baseNext: Attempt = {
+        ...attempt,
+        userSubmissionPdfUrl: uploaded.primaryUrl,
+        userSubmissionPageUrls: uploaded.pageUrls,
+      };
+      if (isSubjectiveAttempt) {
+        const m = computeSubjectiveAttemptMetrics(baseNext, matchedPaper);
+        onUpdate({
+          ...baseNext,
+          totalMarks: m.maxScore,
+          answered: m.answered,
+          correct: m.strongCount,
+          partial: m.partialCount,
+          incorrect: m.needsWorkCount,
+          unattempted: m.unattempted,
+          score: m.score,
+          maxScore: m.maxScore,
+          percentagePct: m.percentagePct,
+          accuracyPct: m.attemptYieldPct,
+        });
+      } else {
+        onUpdate(baseNext);
+      }
+    } catch (err: any) {
+      setUploadSubmissionError(
+        err?.message || "Failed to upload answer booklet. Please try again.",
+      );
+    } finally {
+      setIsUploadingSubmission(false);
+    }
+  };
+
+  const commitSubjectiveAttemptAnswers = (
+    updatedAnswers: Record<number, QuestionAnswer>,
+  ) => {
+    const nextAttempt = { ...attempt, answers: updatedAnswers };
+    const m = computeSubjectiveAttemptMetrics(nextAttempt, matchedPaper);
+    onUpdate({
+      ...nextAttempt,
+      correctMarks: 0,
+      incorrectMarks: 0,
+      totalMarks: m.maxScore,
+      answered: m.answered,
+      correct: m.strongCount,
+      partial: m.partialCount,
+      incorrect: m.needsWorkCount,
+      unattempted: m.unattempted,
+      score: m.score,
+      maxScore: m.maxScore,
+      percentagePct: m.percentagePct,
+      accuracyPct: m.attemptYieldPct,
+    });
+  };
+
   // Subjective self-assessment scoring
   const handleSetSubjectiveAssessment = (
     qNo: number,
     assessment: SubjectiveAssessment,
     subjectiveMarks?: number,
   ) => {
+    const updatedAnswers = { ...attempt.answers };
+    const currentAnswer = updatedAnswers[qNo] || {
+      questionNo: qNo,
+      selected: null,
+    };
+    const qMax = getFullMarks(qNo);
+
+    if (isSubjectiveAttempt) {
+      const explicitMax = getExplicitSubjectiveQuestionMaxMarks(
+        qNo,
+        matchedPaper,
+      );
+      const effectiveQMax = explicitMax ?? qMax;
+      const rawMarks =
+        assessment === "no-attempt"
+          ? 0
+          : subjectiveMarks !== undefined
+            ? explicitMax !== undefined
+              ? Math.min(explicitMax, Math.max(0, Number(subjectiveMarks) || 0))
+              : Math.max(0, Number(subjectiveMarks) || 0)
+            : assessment === "strong"
+              ? explicitMax !== undefined
+                ? explicitMax
+                : currentAnswer.subjectiveMarks !== undefined &&
+                    currentAnswer.subjectiveMarks > 0
+                  ? currentAnswer.subjectiveMarks
+                  : effectiveQMax
+              : assessment === "partial"
+                ? currentAnswer.subjectiveMarks !== undefined &&
+                  currentAnswer.subjectiveMarks > 0 &&
+                  (explicitMax === undefined ||
+                    currentAnswer.subjectiveMarks < explicitMax)
+                  ? currentAnswer.subjectiveMarks
+                  : Math.round(effectiveQMax * 0.5 * 100) / 100
+                : currentAnswer.subjectiveAssessment === "needs-work"
+                  ? (currentAnswer.subjectiveMarks ?? 0)
+                  : 0;
+      const resolvedMarks = Number(rawMarks.toFixed(6));
+
+      updatedAnswers[qNo] = {
+        ...currentAnswer,
+        selected:
+          assessment === "no-attempt"
+            ? null
+            : currentAnswer.selected || "attempted",
+        subjectiveAssessment: assessment,
+        subjectiveMarks: resolvedMarks,
+        maxMarks: explicitMax,
+        isCorrect: null,
+      };
+
+      commitSubjectiveAttemptAnswers(updatedAnswers);
+      return;
+    }
+
     const correctMarksPerQ =
       matchedPaper?.correctMarks !== undefined &&
       Number(matchedPaper.correctMarks) > 0
@@ -757,11 +983,6 @@ export function AttemptReviewView({
             Number(attempt.incorrectMarks) >= 0
           ? Number(attempt.incorrectMarks)
           : 0.667;
-    const updatedAnswers = { ...attempt.answers };
-    const currentAnswer = updatedAnswers[qNo] || {
-      questionNo: qNo,
-      selected: "attempted",
-    };
 
     updatedAnswers[qNo] = {
       ...currentAnswer,
@@ -870,7 +1091,30 @@ export function AttemptReviewView({
     <div className="h-screen h-[100dvh] bg-slate-100/60 text-slate-900 flex flex-col font-sans overflow-hidden">
       {/* 1. Sticky Header Bar */}
       <ReviewHeader
-        attempt={attempt}
+        filterControl={
+          <button
+            type="button"
+            aria-expanded={filtersVisible}
+            aria-controls="question-filters"
+            aria-label={filtersVisible ? "Close filters" : "Filters"}
+            onClick={() => {
+              setMobileEvaluationOpen(false);
+              setFiltersVisible((open) => !open);
+            }}
+            className={`inline-flex justify-center items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-2xs shrink-0 max-xl:min-h-10 max-xl:text-sm ${filtersVisible || hasActiveFilters ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"}`}
+          >
+            <ListFilter size={16} />
+            <span className="hidden sm:inline">
+              {filtersVisible ? "Close filters" : "Filters"}
+            </span>
+            {hasActiveFilters && (
+              <span className="text-xs tabular-nums">
+                {filteredQuestions.length}
+              </span>
+            )}
+          </button>
+        }
+        attempt={normalizedAttempt}
         displayPaperTitle={displayPaperTitle}
         matchedPaper={matchedPaper}
         paperDeleted={!matchedPaper}
@@ -885,7 +1129,9 @@ export function AttemptReviewView({
           matchedPaper ? () => handleStartExam(matchedPaper, "mock") : undefined
         }
         onOpenMistakeReTest={
-          matchedPaper && incorrectQuestionsList.length > 0
+          !isSubjectiveAttempt &&
+          matchedPaper &&
+          incorrectQuestionsList.length > 0
             ? () => setRetestModalOpen(true)
             : undefined
         }
@@ -899,10 +1145,25 @@ export function AttemptReviewView({
             ? () => setSubmissionModalOpen(true)
             : undefined
         }
+        onUploadSubmission={handleUploadSubmission}
+        isUploadingSubmission={isUploadingSubmission}
         effectiveMaxScore={effectiveMaxScore}
         onRefresh={handleRefreshReview}
         isRefreshing={isRefreshing}
       />
+
+      {uploadSubmissionError && (
+        <div className="screen-only bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-800 flex items-center justify-between">
+          <span>{uploadSubmissionError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadSubmissionError(null)}
+            className="font-semibold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Multi-Attempt History Switcher Strip */}
       {totalRelatedAttempts > 1 && (
@@ -952,54 +1213,55 @@ export function AttemptReviewView({
         </div>
       )}
 
-      {/* 2. Mobile Responsive Tab Switcher */}
-      <div className="lg:hidden px-3 pt-1.5 shrink-0">
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveMobileView("review")}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-              activeMobileView === "review"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Columns className="h-3.5 w-3.5" />
-            <span>Paper & Questions</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveMobileView("score")}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-              activeMobileView === "score"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            <span>
-              Scorecard ({formatReviewNumber(attempt.score)}/{effectiveMaxScore}
-              )
+      <button
+        type="button"
+        aria-expanded={mobileEvaluationOpen}
+        aria-controls="attempt-evaluation"
+        onClick={() => setMobileEvaluationOpen((open) => !open)}
+        className="lg:hidden flex items-center justify-between gap-2 shrink-0 min-h-11 px-3 py-2 text-xs bg-white border-b border-slate-200"
+      >
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+          <strong>
+            {formatReviewNumber(normalizedAttempt.score)} / {effectiveMaxScore}
+          </strong>
+          <span>{scorePct}%</span>
+          <span className="text-slate-600">
+            {normalizedAttempt.examType === "subjective" ||
+            normalizedAttempt.category === "mains"
+              ? normalizedAttempt.answered + " attempted"
+              : formatReviewNumber(normalizedAttempt.accuracyPct) +
+                "% accuracy"}
+          </span>
+          {cutoffVerdict.hasCutoff && (
+            <span
+              className={`rounded px-1.5 py-0.5 ${cutoffVerdict.statusColor}`}
+            >
+              {cutoffVerdict.status}
             </span>
-          </button>
-        </div>
-      </div>
+          )}
+        </span>
+        <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-indigo-700">
+          {mobileEvaluationOpen ? "Back to Q" + activeQuestionNo : "Evaluation"}
+          <ChevronDown
+            size={14}
+            className={mobileEvaluationOpen ? "rotate-180" : ""}
+          />
+        </span>
+      </button>
 
-      {/* 3. Main Workspace: 70/30 Separation on Larger Screens, Vertical Split on Mobile */}
-      <main className="max-w-[1720px] w-full mx-auto px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3.5 flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4 sm:gap-5 items-stretch flex-1 min-h-0 h-full">
-          {/* ============================================================
-              LEFT COLUMN (70% on lg+): PRIMARY WORKBENCH (Paper & Filters)
-              On mobile: visible when activeMobileView === "review"
-              ============================================================ */}
+      <main className="mx-auto w-full max-w-[1720px] flex-1 min-h-0 px-3 py-3 sm:px-5 lg:py-4">
+        <div className="h-full min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_clamp(22rem,29vw,28rem)] lg:gap-4">
           <section
-            className={`lg:col-span-7 flex flex-col h-full min-h-0 space-y-2.5 ${
-              activeMobileView === "review" ? "flex" : "hidden lg:flex"
-            }`}
+            ref={reviewSectionRef}
+            aria-label="Question review"
+            className={`min-w-0 flex-col h-full min-h-0 space-y-2.5 ${mobileEvaluationOpen ? "hidden lg:flex" : "flex"}`}
           >
             {/* Filter Bar: on top of the left panel (fixed, never scrolls) */}
-            <div className="w-full shrink-0">
+            <div
+              id="question-filters"
+              hidden={!filtersVisible}
+              className="w-full shrink-0 max-h-[35dvh] overflow-auto"
+            >
               <QuestionFilterBar
                 filters={filters}
                 onToggleOutcome={handleToggleOutcome}
@@ -1012,10 +1274,10 @@ export function AttemptReviewView({
                 onResetFilters={handleResetFilters}
                 counts={{
                   all: questionList.length,
-                  correct: attempt.correct,
-                  partial: attempt.partial ?? 0,
-                  incorrect: attempt.incorrect,
-                  skipped: attempt.unattempted,
+                  correct: normalizedAttempt.correct,
+                  partial: normalizedAttempt.partial ?? 0,
+                  incorrect: normalizedAttempt.incorrect,
+                  skipped: normalizedAttempt.unattempted,
                   flagged: flaggedQuestions.length,
                   altered: alteredQuestions.length,
                   slow: slowQuestions.length,
@@ -1026,21 +1288,56 @@ export function AttemptReviewView({
                   hasScratchpad: questionList.filter((q) =>
                     Boolean(q.note && q.note.trim().length > 0),
                   ).length,
-                  hasEvaluation: questionList.filter((q) =>
-                    Boolean(
-                      (q.evaluationComment &&
-                        q.evaluationComment.trim().length > 0) ||
-                      q.evaluationSource ||
-                      q.evaluationUpdatedAt,
-                    ),
-                  ).length,
+                  hasEvaluation: evaluationCount,
                 }}
                 sortOption={sortOption}
                 onChangeSort={handleSortChange}
                 filteredCount={filteredQuestions.length}
                 onChangeLogic={handleChangeLogic}
+                isSubjective={isSubjectiveAttempt}
               />
             </div>
+
+            {attempt.category === "prelims" &&
+              !(hasActiveFilters && filteredQuestions.length === 0) &&
+              attempt.answers[activeQuestionNo]?.isCorrect === false && (
+                <label className="flex flex-wrap items-center justify-end gap-2 text-xs font-medium text-slate-500">
+                  Mistake pattern{" "}
+                  <select
+                    className="border border-slate-200 bg-white px-3 py-2 rounded-lg max-w-full text-sm"
+                    value={attempt.answers[activeQuestionNo].mistakeCause || ""}
+                    onChange={(e) =>
+                      onUpdate({
+                        ...attempt,
+                        answers: {
+                          ...attempt.answers,
+                          [activeQuestionNo]: {
+                            ...attempt.answers[activeQuestionNo],
+                            mistakeCause: e.target.value || undefined,
+                          },
+                        },
+                      })
+                    }
+                  >
+                    <option value="">
+                      {mistakeSignal(attempt.answers[activeQuestionNo])
+                        ? "Detected · " +
+                          mistakeSignal(attempt.answers[activeQuestionNo])
+                        : "Choose cause"}
+                    </option>
+                    {[
+                      "Concept gap",
+                      "Recall",
+                      "Misread",
+                      "Elimination",
+                      "Guess",
+                      "Time pressure",
+                    ].map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
             {/* Paper Preview Panel (PDF Booklet or Markdown Paper) */}
             {showPaperSplit && canPreviewPaper ? (
@@ -1051,6 +1348,7 @@ export function AttemptReviewView({
                   markdownQuestions={displayedMarkdownQuestions}
                   markdownHeader={markdownHeader}
                   answers={synchronizedAnswers}
+                  onToggleReviewed={handleToggleReviewed}
                   activeQuestionNo={activeQuestionNo}
                   onSelectQuestion={jumpToQuestion}
                   onClose={() => {
@@ -1116,31 +1414,25 @@ export function AttemptReviewView({
                   canPreviewPaper={canPreviewPaper}
                   showPaperSplit={showPaperSplit}
                   onTogglePaperSplit={() => setShowPaperSplit(!showPaperSplit)}
+                  solutionExpandSignal={solutionExpandSignal}
+                  isSubjective={isSubjectiveAttempt}
+                  hasSubmissionFile={hasSubmissionFile}
                 />
               </div>
             )}
           </section>
 
-          {/* ============================================================
-              RIGHT COLUMN (30% on lg+): REVIEW COMPANION
-              On mobile: Question Palette is stacked below Paper in "review" mode;
-              Scorecard & Reflections are shown in "score" mode.
-              ============================================================ */}
           <aside
-            className={`lg:col-span-3 flex flex-col h-full min-h-0 space-y-3.5 overflow-y-auto pr-1 scrollbar-thin ${
-              activeMobileView === "score" ? "flex" : "hidden lg:flex"
-            }`}
+            id="attempt-evaluation"
+            aria-label="Attempt evaluation"
+            className={`min-w-0 flex-col h-full min-h-0 gap-3 overflow-y-auto scrollbar-thin ${mobileEvaluationOpen ? "flex" : "hidden lg:flex"}`}
           >
-            {/* 1. Scorecard & Cutoff Target (Collapsible, Analytics holds Diagnostics) */}
-            <div
-              className={`${
-                activeMobileView === "score" ? "block" : "hidden lg:block"
-              } shrink-0`}
-            >
+            <div className="shrink-0">
               <ReviewScoreHero
-                attempt={attempt}
+                attempt={normalizedAttempt}
                 effectiveMaxScore={effectiveMaxScore}
                 scorePct={scorePct}
+                evaluationCount={evaluationCount}
                 grossCorrectMarks={grossCorrectMarks}
                 negativePenaltyMarks={negativePenaltyMarks}
                 netAlterationMarks={netAlterationMarks}
@@ -1149,19 +1441,28 @@ export function AttemptReviewView({
                 topTakeaways={topTakeaways}
                 onSelectFilter={handleApplyTakeawayFilter}
                 formatReviewNumber={formatReviewNumber}
+                includedInOverallDashboard={isAttemptIncludedInSubjectiveDashboard(
+                  attempt,
+                  matchedPaper,
+                )}
+                onToggleSubjectiveDashboard={(included) =>
+                  onUpdate({
+                    ...attempt,
+                    includeInSubjectiveDashboard: included,
+                  })
+                }
               />
             </div>
 
-            {/* 2. Visual Question Palette (1..N grid with accordion for question details on click) */}
-            <div
-              className={`${
-                activeMobileView === "review" ? "block" : "hidden lg:block"
-              } shrink-0`}
-            >
+            <div className="shrink-0">
               <QuestionPalette
                 questions={questionList}
                 activeQuestionNo={activeQuestionNo}
-                onSelectQuestion={jumpToQuestion}
+                onSelectQuestion={(qNo) => {
+                  if (hasActiveFilters && !filteredQuestionNosSet.has(qNo))
+                    handleResetFilters();
+                  jumpToQuestion(qNo);
+                }}
                 isAssessmentQuestion={isAssessmentQuestion}
                 isClozeQuestion={isClozeQuestion}
                 isMarkdownPaper={isMarkdownPaper}
@@ -1182,15 +1483,12 @@ export function AttemptReviewView({
                 getFullMarks={getFullMarks}
                 filteredQuestionNos={filteredQuestionNosSet}
                 hasActiveFilters={hasActiveFilters}
+                isSubjective={isSubjectiveAttempt}
+                hasSubmissionFile={hasSubmissionFile}
               />
             </div>
 
-            {/* 3. General Strategy Reflections */}
-            <div
-              className={`${
-                activeMobileView === "score" ? "block" : "hidden lg:block"
-              } shrink-0`}
-            >
+            <div className="shrink-0">
               <GeneralNotesCard
                 initialNotes={attempt.generalNotes}
                 onSaveNotes={handleSaveGeneralNote}
@@ -1213,6 +1511,7 @@ export function AttemptReviewView({
         isOpen={submissionModalOpen}
         onClose={() => setSubmissionModalOpen(false)}
         pdfUrl={attempt.userSubmissionPdfUrl}
+        pageUrls={attempt.userSubmissionPageUrls}
         paperTitle={`${displayPaperTitle} - Handwritten Answer Copy`}
       />
 
@@ -1220,7 +1519,7 @@ export function AttemptReviewView({
       <BatchEvaluationModal
         isOpen={batchEvalModalOpen}
         onClose={() => setBatchEvalModalOpen(false)}
-        attempt={attempt}
+        attempt={normalizedAttempt}
         questions={questionList}
         parsedQuestions={markdownQuestions}
         paperExplanations={matchedPaper?.explanations}

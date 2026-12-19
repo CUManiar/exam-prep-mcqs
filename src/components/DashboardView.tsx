@@ -1,5 +1,11 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
+import { isClozeAttempt } from "../lib/attemptAnalytics";
+import {
+  computeSubjectiveAttemptMetrics,
+  isAttemptIncludedInSubjectiveDashboard,
+} from "../lib/subjective";
 import { useMemo, useState } from "react";
 import { ActiveSessionDraft, Attempt, QuestionPaper } from "../lib/types";
 import {
@@ -34,7 +40,12 @@ import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidg
 import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
+import dynamic from "next/dynamic";
+const PracticeBuilder = dynamic(() =>
+  import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
+);
 import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
+import { PracticeDiagnostics } from "./dashboard/PracticeDiagnostics";
 import { ReadinessScoreWidget } from "./dashboard/ReadinessScoreWidget";
 
 interface DashboardViewProps {
@@ -53,11 +64,7 @@ interface DashboardViewProps {
 function formatAttemptDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateTime(date);
 }
 
 function calculatePracticeStreak(attempts: Attempt[]) {
@@ -111,12 +118,15 @@ export function DashboardView({
   onResumeDraft,
   onDiscardDraft,
 }: DashboardViewProps) {
+  const [focus, setFocus] =
+    useState<import("./dashboard/PracticeBuilder").Focus>();
+  const [insightCsat, setInsightCsat] = useState(false);
   const [analyticsMode, setAnalyticsMode] = useState<
     "objective" | "subjective"
   >("objective");
   const [dashboardSection, setDashboardSection] = useState<
     "overview" | "daily-prep" | "diagnostics"
-  >("overview");
+  >("diagnostics");
 
   const paperMap = useMemo(
     () => new Map(papers.map((p) => [p.id, p])),
@@ -128,16 +138,21 @@ export function DashboardView({
     attempt.category === "mains" ||
     paperMap.get(attempt.paperId)?.examType === "subjective";
 
+  const analyticsAttempts = useMemo(
+    () => attempts.filter((a) => !isClozeAttempt(a, paperMap.get(a.paperId))),
+    [attempts, paperMap],
+  );
+
   const completed = useMemo(
     () =>
-      [...attempts]
+      [...analyticsAttempts]
         .filter((attempt) => Boolean(attempt.finishedAt))
         .sort(
           (a, b) =>
             new Date(b.finishedAt || b.startedAt).getTime() -
             new Date(a.finishedAt || a.startedAt).getTime(),
         ),
-    [attempts],
+    [analyticsAttempts],
   );
 
   const objectiveCompleted = useMemo(
@@ -146,7 +161,26 @@ export function DashboardView({
   );
 
   const subjectiveCompleted = useMemo(
-    () => completed.filter((a) => isSubjectiveAttempt(a)),
+    () =>
+      completed
+        .filter((a) => isSubjectiveAttempt(a))
+        .map((a) => {
+          if (Object.keys(a.answers || {}).length === 0) return a;
+          const m = computeSubjectiveAttemptMetrics(a, paperMap.get(a.paperId));
+          return {
+            ...a,
+            totalMarks: m.maxScore,
+            answered: m.answered,
+            correct: m.strongCount,
+            partial: m.partialCount,
+            incorrect: m.needsWorkCount,
+            unattempted: m.unattempted,
+            score: m.score,
+            maxScore: m.maxScore,
+            percentagePct: m.percentagePct,
+            accuracyPct: m.attemptYieldPct,
+          };
+        }),
     [completed, paperMap],
   );
 
@@ -179,9 +213,17 @@ export function DashboardView({
     );
   }, [officialMocks]);
 
+  const subjectiveDashboardEligible = useMemo(
+    () =>
+      subjectiveCompleted.filter((a) =>
+        isAttemptIncludedInSubjectiveDashboard(a, paperMap.get(a.paperId)),
+      ),
+    [subjectiveCompleted, paperMap],
+  );
+
   const subjectiveSummary = useMemo(() => {
-    const total = subjectiveCompleted.length;
-    const evaluated = subjectiveCompleted.filter(
+    const total = subjectiveDashboardEligible.length;
+    const evaluated = subjectiveDashboardEligible.filter(
       (a) => a.score > 0 || Boolean(a.generalNotes),
     );
     const avgPct =
@@ -196,7 +238,7 @@ export function DashboardView({
       evaluated.length > 0
         ? Math.max(...evaluated.map((a) => getAttemptPercentage(a)))
         : null;
-    const writtenCount = subjectiveCompleted.reduce(
+    const writtenCount = subjectiveDashboardEligible.reduce(
       (sum, a) => sum + (a.answered || 0),
       0,
     );
@@ -208,7 +250,7 @@ export function DashboardView({
       bestPct,
       writtenCount,
     };
-  }, [subjectiveCompleted]);
+  }, [subjectiveDashboardEligible]);
 
   const streakData = useMemo(
     () => calculatePracticeStreak(completed),
@@ -327,9 +369,8 @@ export function DashboardView({
     <div className="page-container space-y-4 sm:space-y-6">
       {/* Page Header */}
       <PageHeader
-        eyebrow="Your UPSC Study Workspace"
-        title="Assessment Overview & Analytics"
-        description="Comprehensive insights into your Prelims MCQ consistency and Mains subjective evaluations."
+        eyebrow="UPSC preparation"
+        title="My dashboard"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <div
@@ -348,7 +389,7 @@ export function DashboardView({
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Objective ({objectiveCompleted.length})
+                Prelims ({objectiveCompleted.length})
               </button>
               <button
                 type="button"
@@ -361,7 +402,7 @@ export function DashboardView({
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Subjective ({subjectiveCompleted.length})
+                Mains ({subjectiveCompleted.length})
               </button>
             </div>
             <button
@@ -426,18 +467,18 @@ export function DashboardView({
               className="surface-card flex items-start gap-2 sm:gap-3 p-2.5 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200/90 hover:border-slate-300 transition-colors min-w-0 overflow-hidden"
             >
               <span
-                className={`flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl ring-1 ${iconBgClass}`}
+                className={`hidden sm:flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl ring-1 ${iconBgClass}`}
               >
                 <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${iconClass}`} />
               </span>
               <div className="min-w-0 flex-1 overflow-hidden">
-                <span className="block truncate text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] sm:text-xs font-semibold text-slate-400">
                   {label}
                 </span>
                 <span className="mt-0.5 block text-base sm:text-2xl font-black tracking-tight text-slate-900 tabular-nums truncate">
                   {value}
                 </span>
-                <span className="mt-0.5 block truncate text-[10px] sm:text-[11px] font-medium text-slate-500">
+                <span className="mt-0.5 block text-[11px] font-medium text-slate-500">
                   {sublabel}
                 </span>
               </div>
@@ -452,26 +493,26 @@ export function DashboardView({
           <div
             role="tablist"
             aria-label="Dashboard sections"
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+            className="grid grid-cols-3 gap-1.5 sm:gap-3"
           >
             {(
               [
                 {
-                  id: "overview",
-                  label: "Overview",
-                  desc: "Readiness breakdown, trends & history",
-                  icon: LayoutDashboard,
-                },
-                {
                   id: "diagnostics",
                   label: "Insights",
-                  desc: "Diagnostics, strike calendar & pacing",
+                  desc: "Predictions, trends and calendar",
                   icon: BarChart3,
                 },
                 {
+                  id: "overview",
+                  label: "Overview",
+                  desc: "Readiness and recent tests",
+                  icon: LayoutDashboard,
+                },
+                {
                   id: "daily-prep",
-                  label: "Daily Prep & Recall",
-                  desc: "Reading log, CA quiz & wrong-answer SRS",
+                  label: "Daily prep",
+                  desc: "Goals, study log, quiz and recall",
                   icon: BookOpenCheck,
                 },
               ] as const
@@ -484,15 +525,18 @@ export function DashboardView({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setDashboardSection(tab.id)}
-                  className={`cursor-pointer flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
+                  onClick={() => {
+                    setFocus(undefined);
+                    setDashboardSection(tab.id);
+                  }}
+                  className={`cursor-pointer flex min-w-0 items-center justify-center sm:justify-start gap-2 rounded-xl border min-h-11 p-1 sm:p-3 text-left transition-all ${
                     isActive
                       ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/15 shadow-2xs"
                       : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
                   }`}
                 >
                   <span
-                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
+                    className={`hidden sm:grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
                       isActive
                         ? "bg-indigo-600 text-white"
                         : "bg-slate-100 text-slate-600"
@@ -508,7 +552,7 @@ export function DashboardView({
                     >
                       {tab.label}
                     </span>
-                    <span className="block text-[11px] text-slate-500 truncate">
+                    <span className="hidden lg:block text-[11px] text-slate-500 truncate">
                       {tab.desc}
                     </span>
                   </div>
@@ -519,24 +563,7 @@ export function DashboardView({
 
           {dashboardSection === "overview" && (
             <>
-              <ReadinessScoreWidget attempts={attempts} />
-
-              {/* Trends (2/3) + Goals & Reminders (1/3) */}
-              <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
-                <div className="lg:col-span-2 min-w-0 w-full">
-                  <McqAndMockTrendsChart
-                    attempts={officialMocks}
-                    dailyTarget={50}
-                  />
-                </div>
-                <div className="lg:col-span-1 min-w-0 w-full">
-                  <GoalsAndRemindersBoard
-                    todayAnsweredCount={todayAnsweredCount}
-                    weekMocksCount={weekMocksCount}
-                    onNavigatePapers={onNavigatePapers}
-                  />
-                </div>
-              </section>
+              <ReadinessScoreWidget attempts={analyticsAttempts} />
 
               <LastThreePapersSummary
                 attempts={objectiveCompleted}
@@ -550,12 +577,18 @@ export function DashboardView({
 
           {dashboardSection === "daily-prep" && (
             <>
-              <StudyHoursWidget attempts={attempts} />
+              {onStartExam && <PracticeBuilder />}
+              <GoalsAndRemindersBoard
+                todayAnsweredCount={todayAnsweredCount}
+                weekMocksCount={weekMocksCount}
+                onNavigatePapers={onNavigatePapers}
+              />
+              <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && (
                 <>
                   <WeeklyCaQuizWidget onStartExam={onStartExam} />
                   <SpacedRepetitionWidget
-                    attempts={attempts}
+                    attempts={analyticsAttempts}
                     papers={papers}
                     onStartExam={onStartExam}
                   />
@@ -566,10 +599,17 @@ export function DashboardView({
 
           {dashboardSection === "diagnostics" && (
             <>
-              <StrategicDiagnosticsWidget
-                attempts={officialMocks}
-                papers={papers}
-              />
+              {focus ? (
+                <PracticeBuilder
+                  focus={focus}
+                  back={() => setFocus(undefined)}
+                />
+              ) : (
+                <StrategicDiagnosticsWidget
+                  attempts={officialMocks}
+                  papers={papers}
+                />
+              )}
 
               <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-6 w-full min-w-0">
                 <div className="lg:col-span-2 min-w-0 w-full">
@@ -587,13 +627,34 @@ export function DashboardView({
                   />
                 </div>
               </section>
+
+              <McqAndMockTrendsChart
+                attempts={officialMocks}
+                dailyTarget={
+                  typeof window === "undefined"
+                    ? 50
+                    : Number(localStorage.getItem("exam_prep_daily_target")) ||
+                      50
+                }
+              />
+
+              {!focus && (
+                <PracticeDiagnostics
+                  attempts={objectiveCompleted}
+                  initialCsat={insightCsat}
+                  onPractise={(v) => {
+                    setInsightCsat(v.csat);
+                    setFocus(v);
+                  }}
+                />
+              )}
             </>
           )}
         </>
       ) : (
         <>
           <SubjectiveAnalyticsSection
-            attempts={subjectiveCompleted}
+            attempts={subjectiveDashboardEligible}
             onViewAttempt={onViewAttempt}
             onNavigatePapers={onNavigatePapers}
           />
@@ -620,7 +681,7 @@ export function DashboardView({
         <section className="space-y-3 pt-2">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="page-eyebrow">Recent Activity History</p>
+              <p className="page-eyebrow">Recent activity</p>
               <h2 className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
                 {analyticsMode === "objective"
                   ? "Completed Objective Assessments"
@@ -679,6 +740,14 @@ export function DashboardView({
                             >
                               {attempt.paperLabel}
                             </span>
+                            {!isAttemptIncludedInSubjectiveDashboard(
+                              attempt,
+                              matchedPaper,
+                            ) && (
+                              <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                                Excluded from overall stats
+                              </span>
+                            )}
                             {cutoffStatus?.hasCutoff && (
                               <span
                                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold shrink-0 ${

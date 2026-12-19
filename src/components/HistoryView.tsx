@@ -1,5 +1,10 @@
 "use client";
 
+import { isClozeAttempt } from "../lib/attemptAnalytics";
+import {
+  computeSubjectiveAttemptMetrics,
+  isAttemptIncludedInSubjectiveDashboard,
+} from "../lib/subjective";
 import {
   AlertTriangle,
   Award,
@@ -26,7 +31,7 @@ import {
   formatTimeSeconds,
   getAttemptPercentage,
   getPaperCutoffStatus,
-  isOfficialMockAttempt,
+  isCompletedMockAttempt,
   isRetestAttempt,
 } from "../lib/defaults";
 import { Attempt } from "../lib/types";
@@ -121,17 +126,36 @@ export function HistoryView({
     return attempts.filter(
       (a) =>
         !isSubjectiveAttempt(a) &&
-        isOfficialMockAttempt(a, paperMap.get(a.paperId)),
+        isCompletedMockAttempt(a, paperMap.get(a.paperId)),
     );
   }, [attempts, paperMap]);
 
   const subjectiveAttemptsAll = useMemo(() => {
-    return attempts.filter(
-      (a) =>
-        isSubjectiveAttempt(a) &&
-        Boolean(a.finishedAt) &&
-        !isRetestAttempt(a, paperMap.get(a.paperId)),
-    );
+    return attempts
+      .filter(
+        (a) =>
+          isSubjectiveAttempt(a) &&
+          Boolean(a.finishedAt) &&
+          !isRetestAttempt(a, paperMap.get(a.paperId)),
+      )
+      .map((a) => {
+        if (Object.keys(a.answers || {}).length === 0) return a;
+        const paper = paperMap.get(a.paperId);
+        const m = computeSubjectiveAttemptMetrics(a, paper);
+        return {
+          ...a,
+          totalMarks: m.maxScore,
+          answered: m.answered,
+          correct: m.strongCount,
+          partial: m.partialCount,
+          incorrect: m.needsWorkCount,
+          unattempted: m.unattempted,
+          score: m.score,
+          maxScore: m.maxScore,
+          percentagePct: m.percentagePct,
+          accuracyPct: m.attemptYieldPct,
+        };
+      });
   }, [attempts, paperMap]);
 
   // Bifurcated pool: Objective vs Subjective (mutually exclusive)
@@ -268,18 +292,43 @@ export function HistoryView({
     );
   }, [groupedByPaper, search]);
 
+  // Retain Cloze papers in the review list, separate from aggregate metrics.
+  const clozeIds = useMemo(
+    () =>
+      new Set(
+        objectiveAttemptsAll
+          .filter((a) => isClozeAttempt(a, paperMap.get(a.paperId)))
+          .map((a) => a.id),
+      ),
+    [objectiveAttemptsAll, paperMap],
+  );
+  const scoredAttempts = useMemo(
+    () =>
+      mockAttempts.filter((a) => {
+        if (clozeIds.has(a.id)) return false;
+        if (
+          paperTypeFilter === "subjective" &&
+          !isAttemptIncludedInSubjectiveDashboard(a, paperMap.get(a.paperId))
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [mockAttempts, clozeIds, paperTypeFilter, paperMap],
+  );
   // Calculate quick metrics if mock attempts exist
-  const totalMocks = mockAttempts.length;
+  const totalMocks = scoredAttempts.length;
   const avgScore =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + a.score, 0) / totalMocks) * 10,
+          (scoredAttempts.reduce((acc, a) => acc + a.score, 0) / totalMocks) *
+            10,
         ) / 10
       : 0;
   const avgAccuracy =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + a.accuracyPct, 0) /
+          (scoredAttempts.reduce((acc, a) => acc + a.accuracyPct, 0) /
             totalMocks) *
             10,
         ) / 10
@@ -288,7 +337,7 @@ export function HistoryView({
   const avgMaxScore =
     totalMocks > 0
       ? Math.round(
-          (mockAttempts.reduce((acc, a) => acc + (a.maxScore || 200), 0) /
+          (scoredAttempts.reduce((acc, a) => acc + (a.maxScore || 200), 0) /
             totalMocks) *
             10,
         ) / 10
@@ -301,14 +350,16 @@ export function HistoryView({
         <div>
           <p className="page-eyebrow">
             {paperTypeFilter === "objective"
-              ? `Objective (Prelims) · ${totalMocks} ${totalMocks === 1 ? "mock" : "mocks"}`
-              : `Subjective (Mains) · ${totalMocks} ${totalMocks === 1 ? "paper" : "papers"}`}
+              ? `Objective (MCQ + Cloze) · ${totalMocks} ${totalMocks === 1 ? "mock" : "mocks"}`
+              : paperTypeFilter === "subjective"
+                ? `Subjective (Mains) · ${totalMocks} ${totalMocks === 1 ? "paper" : "papers"}`
+                : "Mistake Notebook"}
           </p>
           <h1 className="page-title">Performance</h1>
           <p className="page-description">
             {paperTypeFilter === "objective"
-              ? "Review objective Prelims results and compare your progress across repeated attempts."
-              : "Review subjective Mains answer evaluations, AI examiner feedback, and score trends."}
+              ? "Review objective Prelims MCQ & Cloze results and compare progress independently across attempts."
+              : "Review subjective Mains answer evaluations, AI examiner feedback, and subject trajectories."}
           </p>
         </div>
 
@@ -470,9 +521,9 @@ export function HistoryView({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="relative flex-1 sm:flex-initial">
-                  <Calendar className="pointer-events-none absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:shrink-0">
+                <div className="relative min-w-0">
+                  <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <select
                     aria-label="Filter attempts by date"
                     value={dateFilter}
@@ -481,7 +532,7 @@ export function HistoryView({
                       setDateFilter(val);
                       if (val !== "custom") setCustomDate("");
                     }}
-                    className="w-full sm:w-auto rounded-2xl border border-slate-200 bg-white pl-8 pr-7 py-2.5 text-xs sm:text-sm font-medium text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs cursor-pointer"
+                    className="w-full min-h-11 sm:w-auto rounded-2xl border border-slate-200 bg-white pl-9 pr-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs cursor-pointer"
                   >
                     <option value="all">All Dates</option>
                     <option value="today">Today</option>
@@ -498,14 +549,20 @@ export function HistoryView({
                     aria-label="Pick specific attempt date"
                     value={customDate}
                     onChange={(e) => setCustomDate(e.target.value)}
-                    className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs"
+                    className="w-full min-w-0 min-h-11 sm:w-auto rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition-all shadow-2xs"
                   />
                 )}
               </div>
             </div>
           )}
 
-          {/* Aggregate Overview Bar (if attempts exist) */}
+          {mockAttempts.length > scoredAttempts.length && !search && (
+            <p className="text-xs text-slate-600">
+              {paperTypeFilter === "subjective"
+                ? "Subjective tests opted out of the overall dashboard remain available for review and are excluded from aggregate statistics."
+                : "Cloze tests remain available for review and are excluded from overall statistics."}
+            </p>
+          )}
           {totalMocks > 0 && !search && (
             <div className="grid grid-cols-3 gap-2 sm:gap-4">
               <div className="bi-card p-2.5 sm:p-4 flex items-center gap-2 sm:gap-3 rounded-xl sm:rounded-2xl">
@@ -513,10 +570,10 @@ export function HistoryView({
                   <Award className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     Attempts
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 break-words">
                     {totalMocks}
                   </div>
                 </div>
@@ -527,12 +584,12 @@ export function HistoryView({
                   <Target className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     Avg Score
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-slate-900 font-mono mt-0.5 break-words">
                     {avgScore}{" "}
-                    <span className="text-[10px] sm:text-xs text-slate-400 font-normal">
+                    <span className="block sm:inline text-[10px] sm:text-xs text-slate-500 font-normal">
                       /{avgMaxScore}
                     </span>
                   </div>
@@ -544,14 +601,14 @@ export function HistoryView({
                   <Zap className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 block truncate">
+                  <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 block">
                     {paperTypeFilter === "subjective"
-                      ? "Evaluated"
+                      ? "Avg Yield · Evaluated"
                       : "Accuracy"}
                   </span>
-                  <div className="text-base sm:text-xl font-bold text-teal-700 font-mono mt-0.5 truncate">
+                  <div className="text-base sm:text-xl font-bold text-teal-700 font-mono mt-0.5 break-words">
                     {paperTypeFilter === "subjective"
-                      ? `${mockAttempts.filter((a) => a.score > 0 || Boolean(a.generalNotes)).length}/${totalMocks}`
+                      ? `${avgAccuracy}% (${scoredAttempts.filter((a) => a.score > 0 || a.correct > 0 || (a.partial ?? 0) > 0 || Boolean(a.generalNotes)).length}/${totalMocks})`
                       : `${avgAccuracy}%`}
                   </div>
                 </div>
@@ -559,14 +616,28 @@ export function HistoryView({
             </div>
           )}
 
-          {/* Longitudinal Performance Trajectory & Direction Breakdown (Default Closed) */}
-          {totalMocks > 0 && !search && (
-            <LongitudinalTrendChart
-              attempts={mockAttempts}
-              papers={papers}
-              onSelectAttempt={onViewAttempt}
-            />
-          )}
+          {/* Independent Longitudinal Performance Trajectory & Direction Breakdown */}
+          {((paperTypeFilter === "subjective" && mockAttempts.length > 0) ||
+            totalMocks > 0) &&
+            !search && (
+              <LongitudinalTrendChart
+                key={paperTypeFilter}
+                examMode={
+                  paperTypeFilter === "subjective" ? "subjective" : "objective"
+                }
+                attempts={
+                  paperTypeFilter === "subjective"
+                    ? scoredAttempts.length > 0
+                      ? scoredAttempts
+                      : mockAttempts
+                    : scoredAttempts.length > 0
+                      ? scoredAttempts
+                      : mockAttempts
+                }
+                papers={papers}
+                onSelectAttempt={onViewAttempt}
+              />
+            )}
 
           {/* =========================================================================
           MODE 1: CUMULATIVE BY PAPER VIEW
@@ -655,8 +726,10 @@ export function HistoryView({
                             </span>
                           </div>
                           <span className="text-[10px] text-slate-500 font-medium">
-                            {Math.round(group.initialAttempt.accuracyPct || 0)}%
-                            accuracy
+                            {Math.round(group.initialAttempt.accuracyPct || 0)}%{" "}
+                            {paperTypeFilter === "subjective"
+                              ? "yield"
+                              : "accuracy"}
                           </span>
                         </div>
 
@@ -673,8 +746,10 @@ export function HistoryView({
                             </span>
                           </div>
                           <span className="text-[10px] text-slate-500 font-medium">
-                            {Math.round(group.latestAttempt.accuracyPct || 0)}%
-                            accuracy
+                            {Math.round(group.latestAttempt.accuracyPct || 0)}%{" "}
+                            {paperTypeFilter === "subjective"
+                              ? "yield"
+                              : "accuracy"}
                           </span>
                         </div>
 
@@ -695,7 +770,9 @@ export function HistoryView({
                             {group.accuracyDelta >= 0
                               ? `+${Math.round(group.accuracyDelta)}%`
                               : `${Math.round(group.accuracyDelta)}%`}{" "}
-                            accuracy
+                            {paperTypeFilter === "subjective"
+                              ? "yield"
+                              : "accuracy"}
                           </span>
                         </div>
 
@@ -712,8 +789,10 @@ export function HistoryView({
                             </span>
                           </div>
                           <span className="text-[10px] text-indigo-600 font-medium">
-                            {Math.round(group.bestAttempt.accuracyPct || 0)}%
-                            accuracy
+                            {Math.round(group.bestAttempt.accuracyPct || 0)}%{" "}
+                            {paperTypeFilter === "subjective"
+                              ? "yield"
+                              : "accuracy"}
                           </span>
                         </div>
                       </div>
@@ -785,7 +864,9 @@ export function HistoryView({
 
                               <div className="text-right">
                                 <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-medium">
-                                  Accuracy
+                                  {paperTypeFilter === "subjective"
+                                    ? "Attempt Yield"
+                                    : "Accuracy"}
                                 </span>
                                 <span className="font-mono font-bold text-teal-700 text-sm">
                                   {Math.round(att.accuracyPct || 0)}%
@@ -795,14 +876,32 @@ export function HistoryView({
 
                             <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
                               <div className="font-mono text-slate-500">
-                                <span className="text-emerald-600 font-semibold">
-                                  {att.correct}C
-                                </span>{" "}
-                                /{" "}
-                                <span className="text-rose-600 font-semibold">
-                                  {att.incorrect}W
-                                </span>{" "}
-                                / <span>{att.unattempted}S</span>
+                                {paperTypeFilter === "subjective" ? (
+                                  <>
+                                    <span className="text-emerald-600 font-semibold">
+                                      {att.correct}S
+                                    </span>{" "}
+                                    /{" "}
+                                    <span className="text-amber-600 font-semibold">
+                                      {att.partial ?? 0}P
+                                    </span>{" "}
+                                    /{" "}
+                                    <span className="text-rose-600 font-semibold">
+                                      {att.incorrect}NW
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-emerald-600 font-semibold">
+                                      {att.correct}C
+                                    </span>{" "}
+                                    /{" "}
+                                    <span className="text-rose-600 font-semibold">
+                                      {att.incorrect}W
+                                    </span>{" "}
+                                    / <span>{att.unattempted}S</span>
+                                  </>
+                                )}
                               </div>
                               <span className="font-semibold text-indigo-600 flex items-center gap-0.5">
                                 Review <ChevronRight className="h-3 w-3" />
@@ -822,7 +921,11 @@ export function HistoryView({
                               <th className="py-2.5 px-3">Duration</th>
                               <th className="py-2.5 px-3">Net Score</th>
                               <th className="py-2.5 px-3">Percentage</th>
-                              <th className="py-2.5 px-3">Accuracy</th>
+                              <th className="py-2.5 px-3">
+                                {paperTypeFilter === "subjective"
+                                  ? "Attempt Yield"
+                                  : "Accuracy"}
+                              </th>
                               <th className="py-2.5 px-3">Breakdown</th>
                               <th className="py-2.5 px-3 text-right">Action</th>
                             </tr>
@@ -852,14 +955,32 @@ export function HistoryView({
                                   {Math.round(att.accuracyPct || 0)}%
                                 </td>
                                 <td className="py-2 px-3 text-[11px] font-mono text-slate-500">
-                                  <span className="text-emerald-600">
-                                    {att.correct}C
-                                  </span>{" "}
-                                  /{" "}
-                                  <span className="text-rose-600">
-                                    {att.incorrect}W
-                                  </span>{" "}
-                                  / <span>{att.unattempted}S</span>
+                                  {paperTypeFilter === "subjective" ? (
+                                    <>
+                                      <span className="text-emerald-600">
+                                        {att.correct}S
+                                      </span>{" "}
+                                      /{" "}
+                                      <span className="text-amber-600">
+                                        {att.partial ?? 0}P
+                                      </span>{" "}
+                                      /{" "}
+                                      <span className="text-rose-600">
+                                        {att.incorrect}NW
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span className="text-emerald-600">
+                                        {att.correct}C
+                                      </span>{" "}
+                                      /{" "}
+                                      <span className="text-rose-600">
+                                        {att.incorrect}W
+                                      </span>{" "}
+                                      / <span>{att.unattempted}S</span>
+                                    </>
+                                  )}
                                 </td>
                                 <td className="py-2 px-3 text-right">
                                   <button
@@ -922,11 +1043,11 @@ export function HistoryView({
                       ? "text-amber-700"
                       : "text-slate-800";
 
-                // Standardized cutoff / qualification status (CSAT 33.3% statutory or custom paper benchmark)
-                const cutoffStatus = getPaperCutoffStatus(
-                  matchedPaper,
-                  activeAttempt,
-                );
+                // Cutoff status for Objective; Evaluation status for Subjective
+                const isSubjCard = paperTypeFilter === "subjective";
+                const cutoffStatus = isSubjCard
+                  ? null
+                  : getPaperCutoffStatus(matchedPaper, activeAttempt);
                 const cutoffBadge = cutoffStatus?.hasCutoff ? (
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${
@@ -941,6 +1062,28 @@ export function HistoryView({
                       <AlertTriangle className="h-3 w-3" />
                     )}
                     {cutoffStatus.badgeText}
+                  </span>
+                ) : isSubjCard ? (
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                      activeAttempt.score > 0 ||
+                      activeAttempt.correct > 0 ||
+                      (activeAttempt.partial ?? 0) > 0 ||
+                      Boolean(activeAttempt.generalNotes)
+                        ? "bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                        : activeAttempt.userSubmissionPdfUrl
+                          ? "bg-amber-50 text-amber-800 border border-amber-200/70"
+                          : "bg-slate-100 text-slate-600 border border-slate-200/70"
+                    }`}
+                  >
+                    {activeAttempt.score > 0 ||
+                    activeAttempt.correct > 0 ||
+                    (activeAttempt.partial ?? 0) > 0 ||
+                    Boolean(activeAttempt.generalNotes)
+                      ? "Evaluated"
+                      : activeAttempt.userSubmissionPdfUrl
+                        ? "Booklet Attached"
+                        : "Awaiting Eval"}
                   </span>
                 ) : null;
 
@@ -1089,7 +1232,7 @@ export function HistoryView({
                           </div>
                           <div className="text-right shrink-0 pl-2">
                             <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-medium">
-                              Accuracy
+                              {isSubjCard ? "Attempt Yield" : "Accuracy"}
                             </span>
                             <div className="text-base sm:text-lg font-bold text-teal-700 font-mono mt-0.5">
                               {Math.round(activeAttempt.accuracyPct || 0)}%
@@ -1098,35 +1241,78 @@ export function HistoryView({
                         </div>
 
                         {/* Question breakdown row */}
-                        <div className="flex items-center justify-between text-xs font-mono text-slate-500 px-1 pt-1">
-                          <span className="flex items-center gap-1">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                            <span className="text-slate-700 font-semibold">
-                              {activeAttempt.correct}
+                        {isSubjCard ? (
+                          <div className="flex items-center justify-between text-xs font-mono text-slate-500 px-1 pt-1 flex-wrap gap-1.5">
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.correct}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                strong
+                              </span>
                             </span>
-                            <span className="text-slate-400 font-normal">
-                              correct
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.partial ?? 0}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                partial
+                              </span>
                             </span>
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                            <span className="text-slate-700 font-semibold">
-                              {activeAttempt.incorrect}
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.incorrect}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                needs work
+                              </span>
                             </span>
-                            <span className="text-slate-400 font-normal">
-                              wrong
+                            {activeAttempt.unattempted > 0 && (
+                              <span className="flex items-center gap-1">
+                                <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300"></span>
+                                <span className="text-slate-700 font-semibold">
+                                  {activeAttempt.unattempted}
+                                </span>
+                                <span className="text-slate-400 font-normal">
+                                  skipped
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between text-xs font-mono text-slate-500 px-1 pt-1">
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.correct}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                correct
+                              </span>
                             </span>
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300"></span>
-                            <span className="text-slate-700 font-semibold">
-                              {activeAttempt.unattempted}
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.incorrect}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                wrong
+                              </span>
                             </span>
-                            <span className="text-slate-400 font-normal">
-                              skipped
+                            <span className="flex items-center gap-1">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300"></span>
+                              <span className="text-slate-700 font-semibold">
+                                {activeAttempt.unattempted}
+                              </span>
+                              <span className="text-slate-400 font-normal">
+                                skipped
+                              </span>
                             </span>
-                          </span>
-                        </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Bottom Actions: Re-attempt Mock + Review Assessment */}

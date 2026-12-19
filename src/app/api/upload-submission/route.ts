@@ -2,9 +2,100 @@ import { NextRequest, NextResponse } from "next/server";
 import { uploadFile } from "@/lib/cloudStorage";
 import {
   checkRateLimit,
+  getAuthenticatedUser,
   rateLimitResponse,
   validateUploadFile,
 } from "@/lib/apiSecurity";
+
+const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
+const ALLOWED_MIME_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+const MAX_SUBMISSION_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Issue a signed upload URL for direct browser-to-Supabase Storage uploads so
+ * handwritten booklets up to 15 MB bypass serverless request body limits.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const user = await getAuthenticatedUser(req);
+    const urlEnv = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!user?.id || !urlEnv || !serviceRoleKey) {
+      return NextResponse.json({ ok: true, directUpload: false });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const rawName = searchParams.get("fileName") || "answer_booklet.pdf";
+    const contentType = searchParams.get("contentType") || "application/pdf";
+    const fileSize = Number(searchParams.get("fileSize") || 0);
+
+    if (fileSize > MAX_SUBMISSION_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: "Submission file must be 15 MB or smaller." },
+        { status: 413 },
+      );
+    }
+
+    const lower = rawName.toLowerCase();
+    const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+    if (
+      !hasAllowedExt &&
+      !ALLOWED_MIME_TYPES.includes(contentType.toLowerCase())
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Unsupported file format. Upload PDF or JPG/PNG/WebP images.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const { createClient } = await import("@supabase/supabase-js");
+    const supabase = createClient(urlEnv, serviceRoleKey);
+    const cleanName = lower.replace(/[^a-z0-9_.]/g, "_");
+    const storagePath = `submissions/${user.id}/sub_${Date.now()}_${cleanName}`;
+
+    let { data, error } = await supabase.storage
+      .from("papers")
+      .createSignedUploadUrl(storagePath);
+
+    if (error && /bucket.*not\s*found/i.test(error.message || "")) {
+      await supabase.storage
+        .createBucket("papers", { public: true })
+        .catch(() => {});
+      const retry = await supabase.storage
+        .from("papers")
+        .createSignedUploadUrl(storagePath);
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !data?.signedUrl) {
+      return NextResponse.json({ ok: true, directUpload: false });
+    }
+
+    const { data: pub } = supabase.storage
+      .from("papers")
+      .getPublicUrl(storagePath);
+
+    return NextResponse.json({
+      ok: true,
+      directUpload: true,
+      signedUrl: data.signedUrl,
+      token: data.token,
+      path: data.path,
+      publicUrl: pub.publicUrl,
+    });
+  } catch {
+    return NextResponse.json({ ok: true, directUpload: false });
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,6 +104,7 @@ export async function POST(req: NextRequest) {
       return rateLimitResponse(rateLimit.retryAfterSeconds);
     }
 
+    const user = await getAuthenticatedUser(req);
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
 
@@ -25,9 +117,9 @@ export async function POST(req: NextRequest) {
 
     const validationError = validateUploadFile(file, {
       label: "Submission file",
-      maxBytes: 15 * 1024 * 1024,
-      extensions: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
-      mimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
+      maxBytes: MAX_SUBMISSION_BYTES,
+      extensions: ALLOWED_EXTENSIONS,
+      mimeTypes: ALLOWED_MIME_TYPES,
     });
     if (validationError) {
       return NextResponse.json(
@@ -39,7 +131,8 @@ export async function POST(req: NextRequest) {
     const originalName = file.name || "answer_scan.pdf";
     const cleanName = originalName.toLowerCase().replace(/[^a-z0-9_.]/g, "_");
     const timestamp = Date.now();
-    const fileName = `sub_${timestamp}_${cleanName}`;
+    const prefix = user?.id ? `submissions/${user.id}/` : "";
+    const fileName = `${prefix}sub_${timestamp}_${cleanName}`;
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const contentType =

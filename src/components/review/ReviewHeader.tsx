@@ -20,6 +20,7 @@ import {
   Sparkles,
   Target,
   RefreshCw,
+  UploadCloud,
 } from "lucide-react";
 import { getAttempts, saveAttempt } from "../../lib/storage";
 import {
@@ -32,6 +33,7 @@ import {
 } from "../../lib/exportUtils";
 
 interface ReviewHeaderProps {
+  filterControl: React.ReactNode;
   attempt: Attempt;
   displayPaperTitle: string;
   matchedPaper?: QuestionPaper;
@@ -47,12 +49,15 @@ interface ReviewHeaderProps {
   mistakeCount?: number;
   onOpenSolutionModal?: () => void;
   onOpenSubmissionModal?: () => void;
+  onUploadSubmission?: (files: FileList) => Promise<void> | void;
+  isUploadingSubmission?: boolean;
   effectiveMaxScore: number;
   onRefresh?: () => Promise<void> | void;
   isRefreshing?: boolean;
 }
 
 export function ReviewHeader({
+  filterControl,
   attempt,
   displayPaperTitle,
   matchedPaper,
@@ -68,20 +73,24 @@ export function ReviewHeader({
   mistakeCount = 0,
   onOpenSolutionModal,
   onOpenSubmissionModal,
+  onUploadSubmission,
+  isUploadingSubmission = false,
   effectiveMaxScore,
   onRefresh,
   isRefreshing = false,
 }: ReviewHeaderProps) {
+  const [expanded, setExpanded] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const [isExportingPacket, setIsExportingPacket] = useState(false);
   const exportContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showExportMenu) return;
+    if (!showExportMenu && !expanded) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (!showExportMenu) setExpanded(false);
         setShowExportMenu(false);
       }
     };
@@ -101,7 +110,7 @@ export function ReviewHeader({
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [showExportMenu]);
+  }, [showExportMenu, expanded]);
 
   const handleCopySummary = async () => {
     const success = await copyAttemptSummaryToClipboard(attempt);
@@ -146,54 +155,78 @@ export function ReviewHeader({
   };
 
   return (
-    <header className="screen-only flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
+    <header className="screen-only flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2 xl:gap-4 shrink-0 border-b border-slate-200/90 bg-white/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 shadow-2xs">
       {/* Title & Metadata */}
-      <div className="flex flex-1 min-w-0 items-center gap-2.5 sm:gap-3">
-        <button
-          onClick={onBack}
-          aria-label="Go back"
-          title="Return to tests history"
-          className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 flex-wrap">
-            <span className="font-semibold text-slate-700 uppercase tracking-wider text-[9px] sm:text-[10px] bg-slate-100 px-1.5 py-0.2 rounded-md">
-              {attempt.mode === "mock" ? "Timed Mock" : "Practice"}
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              •
-            </span>
-            <span>{formatDateTime(attempt.startedAt)}</span>
-          </div>
-          <h1 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 tracking-tight truncate leading-tight mt-0.5">
-            {displayPaperTitle}
-          </h1>
-          {attempt.paperId.startsWith("retest-ca-") ? (
-            <div className="mt-1 flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                <Sparkles className="h-3 w-3" />
-                AI Generated · Not stored in DB
+      <div className="grid min-w-0 xl:flex-1 grid-cols-[minmax(0,1fr)_auto_auto] xl:flex xl:items-center items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <button
+            onClick={onBack}
+            aria-label="Go back"
+            title="Return to tests history"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 flex-wrap">
+              <span className="font-semibold text-slate-700 uppercase tracking-wider text-[9px] sm:text-[10px] bg-slate-100 px-1.5 py-0.2 rounded-md">
+                {attempt.mode === "mock" ? "Timed Mock" : "Practice"}
               </span>
-              <SaveLocalAiAttemptButton attempt={attempt} />
+              <span aria-hidden="true" className="text-slate-300">
+                •
+              </span>
+              <span>{formatDateTime(attempt.startedAt)}</span>
             </div>
-          ) : (
-            paperDeleted && (
-              <span
-                className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
-                title="Original paper record was modified or removed, but local results are fully preserved."
-              >
-                <AlertTriangle className="h-3 w-3" />
-                Original paper detached
-              </span>
-            )
-          )}
+            <h1 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 tracking-tight truncate leading-tight mt-0.5">
+              {displayPaperTitle}
+            </h1>
+            {attempt.paperId.startsWith("retest-ca-") ? (
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                  <Sparkles className="h-3 w-3" />
+                  AI Generated · Not stored in DB
+                </span>
+                <SaveLocalAiAttemptButton attempt={attempt} />
+              </div>
+            ) : (
+              paperDeleted && (
+                <span
+                  className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700"
+                  title="Original paper record was modified or removed, but local results are fully preserved."
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  Original paper detached
+                </span>
+              )
+            )}
+          </div>
         </div>
+        <div className="xl:hidden">{filterControl}</div>
+        <button
+          type="button"
+          className="xl:hidden justify-self-end min-h-10 px-3 text-sm font-semibold rounded-xl bg-slate-100 text-slate-800"
+          aria-expanded={expanded}
+          aria-controls="review-actions"
+          onClick={() => {
+            setExpanded(!expanded);
+            setShowExportMenu(false);
+          }}
+        >
+          {expanded ? "Close" : "Actions"}
+        </button>
       </div>
-
-      {/* Action Controls */}
-      <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto pr-1 sm:pr-2">
+      <div
+        id="review-actions"
+        className={`${expanded ? "flex" : "hidden"} xl:flex shrink-0 items-center justify-end gap-2 flex-wrap w-full xl:w-auto max-xl:max-h-[40dvh] max-xl:overflow-auto`}
+        onClick={(event) => {
+          if (
+            (event.target as Element).closest("button") &&
+            !exportContainerRef.current?.contains(event.target as Node)
+          )
+            setExpanded(false);
+        }}
+      >
+        <div className="hidden xl:contents">{filterControl}</div>
         {/* Sync / Refresh button */}
         {onRefresh && (
           <button
@@ -250,6 +283,44 @@ export function ReviewHeader({
           </button>
         )}
 
+        {/* Attach / Replace Subjective Answer Booklet PDF or Photos */}
+        {(attempt.examType === "subjective" || attempt.category === "mains") &&
+          onUploadSubmission && (
+            <label
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-colors shadow-2xs cursor-pointer shrink-0 ${
+                isUploadingSubmission
+                  ? "opacity-60 pointer-events-none border-violet-200 bg-violet-50 text-violet-700"
+                  : attempt.userSubmissionPdfUrl
+                    ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    : "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"
+              }`}
+              title="Upload or replace handwritten answer booklet (PDF or page images)"
+            >
+              <UploadCloud className="h-3.5 w-3.5 text-violet-600" />
+              <span>
+                {isUploadingSubmission
+                  ? "Uploading..."
+                  : attempt.userSubmissionPdfUrl
+                    ? "Replace PDF"
+                    : "Attach Answer PDF"}
+              </span>
+              <input
+                type="file"
+                accept="application/pdf,image/*"
+                multiple
+                disabled={isUploadingSubmission}
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files && files.length > 0) {
+                    void onUploadSubmission(files);
+                  }
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
+          )}
+
         {/* Batch AI Evaluation button */}
         {onOpenBatchEvaluation && (
           <button
@@ -302,10 +373,10 @@ export function ReviewHeader({
           {showExportMenu && (
             <>
               <div
-                className="fixed inset-0 z-40"
+                className="hidden xl:block fixed inset-0 z-40"
                 onClick={() => setShowExportMenu(false)}
               />
-              <div className="absolute right-0 top-full mt-2 z-50 min-w-[280px] w-max max-w-xs rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl space-y-0.5 animate-in fade-in zoom-in-95">
+              <div className="static xl:absolute right-0 top-full mt-2 z-50 min-w-[260px] w-max max-w-[min(20rem,85vw)] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl space-y-0.5 animate-in fade-in zoom-in-95">
                 {matchedPaper && canPreviewPaper && (
                   <button
                     onClick={() => {

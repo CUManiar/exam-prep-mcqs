@@ -1,5 +1,7 @@
 "use client";
 
+import { SolutionPanel } from "./SolutionPanel";
+
 import { useState, useEffect } from "react";
 import {
   QuestionAnswer,
@@ -14,12 +16,12 @@ import {
   ChevronUp,
   ChevronLeft,
   ChevronRight,
-  Lightbulb,
   ArrowRight,
   Sparkles,
   Check,
   X,
 } from "lucide-react";
+import { isSubjectiveQuestionAttempted } from "../../lib/subjective";
 import { SubjectiveAssessmentWidget } from "./SubjectiveAssessmentWidget";
 import { HtmlExplanation } from "../HtmlExplanation";
 
@@ -52,6 +54,8 @@ interface QuestionPaletteProps {
   filteredQuestionNos?: Set<number>;
   hasActiveFilters?: boolean;
   filterTab?: string;
+  isSubjective?: boolean;
+  hasSubmissionFile?: boolean;
 }
 
 export function QuestionPalette({
@@ -79,6 +83,8 @@ export function QuestionPalette({
   filteredQuestionNos,
   hasActiveFilters,
   filterTab,
+  isSubjective = false,
+  hasSubmissionFile = false,
 }: QuestionPaletteProps) {
   // Collapsed by default until expanded by click
   const [expandedQNo, setExpandedQNo] = useState<number | null>(null);
@@ -115,16 +121,18 @@ export function QuestionPalette({
       ? isClozeQuestion(expandedQuestion.questionNo)
       : false;
 
-  const expandedIsAnswered = isCloze
-    ? Boolean(
-        expandedQuestion?.selected?.trim() &&
-        expandedQuestion?.selected !== "attempted",
-      )
-    : isEvaluable
-      ? expandedQuestion?.selected === "attempted" ||
-        Boolean(expandedQuestion?.selected?.trim())
-      : expandedQuestion?.selected !== null &&
-        expandedQuestion?.selected !== undefined;
+  const expandedIsAnswered = isSubjective
+    ? isSubjectiveQuestionAttempted(expandedQuestion, hasSubmissionFile)
+    : isCloze
+      ? Boolean(
+          expandedQuestion?.selected?.trim() &&
+          expandedQuestion?.selected !== "attempted",
+        )
+      : isEvaluable
+        ? expandedQuestion?.selected === "attempted" ||
+          Boolean(expandedQuestion?.selected?.trim())
+        : expandedQuestion?.selected !== null &&
+          expandedQuestion?.selected !== undefined;
 
   const expandedIsPartial = Boolean(
     expandedQuestion &&
@@ -210,44 +218,47 @@ export function QuestionPalette({
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-2xs space-y-2.5">
       {/* Header: Title + Status Dots Legend */}
-      <div className="flex items-center justify-between gap-1 flex-wrap pb-1.5 border-b border-slate-100">
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap pb-2 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-slate-800 uppercase tracking-wider text-xs tabular-nums">
             Question Palette ({questions.length})
           </span>
           {(hasActiveFilters || (filterTab && filterTab !== "all")) &&
             filteredQuestionNos && (
-              <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md">
-                Match count: {filteredQuestionNos.size}
+              <span className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md tabular-nums">
+                Match: {filteredQuestionNos.size}
               </span>
             )}
         </div>
-        <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium shrink-0 flex-wrap">
+        <div className="flex items-center gap-2.5 text-xs text-slate-700 font-semibold shrink-0 flex-wrap">
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Correct
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            {isSubjective ? "Strong" : "Correct"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-            Wrong
+            <span className="h-2 w-2 rounded-full bg-rose-500" />
+            {isSubjective ? "Needs Work" : "Wrong"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
             Partial
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            <span className="h-2 w-2 rounded-full bg-indigo-500" />
             Pending
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+            <span className="h-2 w-2 rounded-full bg-violet-500" />
             Skip
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
-              <Check className="h-1.5 w-1.5 stroke-[3]" />
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <span className="h-3 w-3 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
+              <Check className="h-2 w-2 stroke-[3]" />
             </span>
-            Reviewed ({questions.filter((q) => q.reviewed).length})
+            Reviewed{" "}
+            <strong className="font-mono font-bold text-slate-950">
+              ({questions.filter((q) => q.reviewed).length})
+            </strong>
           </span>
         </div>
       </div>
@@ -265,11 +276,13 @@ export function QuestionPalette({
           const qIsCloze = isClozeQuestion
             ? isClozeQuestion(q.questionNo)
             : false;
-          const qIsAnswered = qIsCloze
-            ? Boolean(q.selected?.trim() && q.selected !== "attempted")
-            : qIsEvaluable
-              ? q.selected === "attempted" || Boolean(q.selected?.trim())
-              : q.selected !== null && q.selected !== undefined;
+          const qIsAnswered = isSubjective
+            ? isSubjectiveQuestionAttempted(q, hasSubmissionFile)
+            : qIsCloze
+              ? Boolean(q.selected?.trim() && q.selected !== "attempted")
+              : qIsEvaluable
+                ? q.selected === "attempted" || Boolean(q.selected?.trim())
+                : q.selected !== null && q.selected !== undefined;
 
           const isPartial =
             q.subjectiveAssessment === "partial" ||
@@ -409,21 +422,25 @@ export function QuestionPalette({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
                   <span>
-                    Correct (+
+                    {isSubjective ? "Strong" : "Correct"} (+
                     {(expandedQuestion.subjectiveMarks ?? fullMarks).toFixed(2)}
                     )
                   </span>
                 </span>
               ) : expandedIsWrong ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                  <XCircle className="h-3 w-3 text-rose-600 shrink-0" />
+                  {!isSubjective && (
+                    <XCircle className="h-3 w-3 text-rose-600 shrink-0" />
+                  )}
                   <span>
-                    Wrong (
+                    {isSubjective ? "Needs Work" : "Wrong"} (
                     {expandedQuestion.subjectiveMarks !== undefined
                       ? expandedQuestion.subjectiveMarks > 0
                         ? `+${expandedQuestion.subjectiveMarks.toFixed(2)}`
                         : expandedQuestion.subjectiveMarks.toFixed(2)
-                      : `-${incorrectMarksPerQ.toFixed(2)}`}
+                      : isSubjective
+                        ? "0.00"
+                        : `-${incorrectMarksPerQ.toFixed(2)}`}
                     )
                   </span>
                 </span>
@@ -497,7 +514,8 @@ export function QuestionPalette({
             expandedQuestion.chapter ||
             parsedQ?.topic ||
             expandedQuestion.topic ||
-            parsedQ?.wordLimit) && (
+            parsedQ?.wordLimit ||
+            parsedQ?.maxMarks) && (
             <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
               {(parsedQ?.subject || expandedQuestion.subject) && (
                 <span className="inline-flex items-center rounded bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 font-semibold text-indigo-700">
@@ -520,11 +538,20 @@ export function QuestionPalette({
                   </span>
                 </>
               )}
-              {parsedQ?.wordLimit && (
-                <span className="ml-auto inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-800">
-                  <FileText className="h-2.5 w-2.5 text-amber-600" />
-                  {parsedQ.wordLimit} words
-                </span>
+              {(parsedQ?.maxMarks || parsedQ?.wordLimit) && (
+                <div className="ml-auto flex items-center gap-1">
+                  {parsedQ?.maxMarks && (
+                    <span className="inline-flex items-center gap-1 rounded bg-violet-50 border border-violet-200 px-1.5 py-0.5 font-mono font-semibold text-violet-800">
+                      {parsedQ.maxMarks}M
+                    </span>
+                  )}
+                  {parsedQ?.wordLimit && (
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-800">
+                      <FileText className="h-2.5 w-2.5 text-amber-600" />
+                      {parsedQ.wordLimit} words
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -635,8 +662,14 @@ export function QuestionPalette({
             <SubjectiveAssessmentWidget
               value={expandedQuestion.subjectiveAssessment}
               isAnswered={expandedIsAnswered}
+              isSubjective={isSubjective}
               partialMarks={expandedQuestion.subjectiveMarks}
               maxPartialMarks={fullMarks}
+              explicitMaxMarks={
+                isSubjective && parsedQ?.maxMarks && parsedQ.maxMarks > 0
+                  ? parsedQ.maxMarks
+                  : undefined
+              }
               penaltyMarks={isCloze ? incorrectMarksPerQ : 0}
               compact={true}
               onChange={(assessment) =>
@@ -648,7 +681,10 @@ export function QuestionPalette({
               onPartialMarksChange={(marks) =>
                 onSetSubjectiveAssessment(
                   expandedQuestion.questionNo,
-                  "partial",
+                  isSubjective &&
+                    expandedQuestion.subjectiveAssessment === "needs-work"
+                    ? "needs-work"
+                    : "partial",
                   marks,
                 )
               }
@@ -658,16 +694,12 @@ export function QuestionPalette({
           {/* Official Solution & Explanation: Shown only for PDF papers; in Markdown papers, solutions are already displayed in the main review center */}
           {!isMarkdownPaper &&
             (explanationText ? (
-              <div className="rounded-xl border border-indigo-200/90 bg-indigo-50/30 p-3 space-y-1 shadow-2xs overflow-hidden">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-900">
-                  <Lightbulb className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                  <span>Official Solution</span>
-                </div>
+              <SolutionPanel title="Official Solution" compact>
                 <HtmlExplanation
                   text={explanationText}
                   className="text-xs text-slate-800"
                 />
-              </div>
+              </SolutionPanel>
             ) : (
               <div className="text-[11px] text-slate-400 italic">
                 No explanation recorded for this question.

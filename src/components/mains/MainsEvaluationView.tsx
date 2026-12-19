@@ -13,7 +13,6 @@ import {
   BookOpen,
   Send,
   Loader2,
-  Trash2,
   Plus,
   Copy,
   Check,
@@ -31,10 +30,8 @@ import {
   Target,
   RotateCcw,
   Square,
-  TrendingUp,
   BarChart3,
   GitCompare,
-  ArrowRight,
 } from "lucide-react";
 import {
   MainsEvaluationResult,
@@ -43,13 +40,11 @@ import {
   MainsQuestionItem,
   loadMainsSessions,
   saveMainsSessions,
-  normalizeSessionQuestions,
   normalizeSessionAttempts,
   migrateMainsSessionsToSingleQuestionBooklet,
   isImageBlankOrNegligible,
   formatMainsDefaultTitle,
   recordDeletedMainsSessionId,
-  loadMainsSessionsFromIndexedDB,
   getSessionWithFullImagesFromIDB,
 } from "@/lib/mainsEvaluation";
 import { MainsAttemptComparisonView } from "./MainsAttemptComparisonView";
@@ -72,6 +67,7 @@ import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
 import { MainsDiagramRenderer } from "./MainsDiagramRenderer";
 import { MainsDissectionsPanel } from "./MainsDissectionsPanel";
 import { MainsPyqGenerator, GeneratedMainsPyq } from "./MainsPyqGenerator";
+import { WritingPractice } from "./WritingPractice";
 import { MainsBookletSidebar } from "./MainsBookletSidebar";
 import { SAMPLE_QUESTIONS } from "./mainsConstants";
 
@@ -103,7 +99,7 @@ export function MainsEvaluationView() {
   const [isComparingAttempts, setIsComparingAttempts] =
     useState<boolean>(false);
   const [questions, setQuestions] = useState<MainsQuestionItem[]>([]);
-  const [activeQuestionIndex, setActiveQuestionIndex] = useState<number>(0);
+  const activeQuestionIndex = 0;
   const [isFormExpanded, setIsFormExpanded] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"pyq" | "booklet" | "dashboard">(
     () => (searchParams.get("q") ? "booklet" : "pyq"),
@@ -142,8 +138,7 @@ export function MainsEvaluationView() {
   const [optionalSubject, setOptionalSubject] = useState("");
   const [maxMarks, setMaxMarks] = useState<10 | 15 | 20 | 125>(10);
   const [isWritingTimerRunning, setIsWritingTimerRunning] = useState(false);
-  const [writingRemainingSec, setWritingRemainingSec] = useState(7 * 60);
-
+  const [writingElapsed, setWritingElapsed] = useState(0);
   const recommendedSeconds =
     paperType === "Essay" || maxMarks === 125
       ? 90 * 60
@@ -153,16 +148,20 @@ export function MainsEvaluationView() {
           ? 11 * 60
           : 20 * 60;
 
+  const writingRemainingSec = Math.max(0, recommendedSeconds - writingElapsed);
   useEffect(() => {
-    if (!isWritingTimerRunning) {
-      setWritingRemainingSec(recommendedSeconds);
-    }
-  }, [recommendedSeconds, isWritingTimerRunning]);
-
+    setWritingElapsed(0);
+    setIsWritingTimerRunning(false);
+  }, [currentSessionId, activeAttemptIndex]);
   useEffect(() => {
     if (!isWritingTimerRunning) return;
+    let start = Date.now();
     const id = setInterval(() => {
-      setWritingRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+      const seconds = Math.floor((Date.now() - start) / 1000);
+      if (seconds > 0) {
+        start += seconds * 1000;
+        setWritingElapsed((t) => t + seconds);
+      }
     }, 1000);
     return () => clearInterval(id);
   }, [isWritingTimerRunning]);
@@ -630,40 +629,6 @@ export function MainsEvaluationView() {
     }
   };
 
-  const handleSaveHumanScore = (score: number) => {
-    if (!evaluation) return;
-    const updatedEval: MainsEvaluationResult = {
-      ...evaluation,
-      humanScore: score,
-    };
-    setEvaluation(updatedEval);
-
-    setAttempts((prev) => {
-      const copy = [...prev];
-      if (copy[activeAttemptIndex]) {
-        copy[activeAttemptIndex] = {
-          ...copy[activeAttemptIndex],
-          evaluation: updatedEval,
-        };
-      }
-      return copy;
-    });
-
-    setSessions((prev) => {
-      const updated = prev.map((s) => {
-        if (s.id === currentSessionId) {
-          const atts = (s.attempts || []).map((a, i) =>
-            i === activeAttemptIndex ? { ...a, evaluation: updatedEval } : a,
-          );
-          return { ...s, attempts: atts, evaluation: updatedEval };
-        }
-        return s;
-      });
-      persistSessions(updated);
-      return updated;
-    });
-  };
-
   // Helper to load PDF.js dynamically
   const loadPdfJs = async (): Promise<any> => {
     if (typeof window === "undefined") return null;
@@ -919,6 +884,7 @@ export function MainsEvaluationView() {
     paperType?: MainsEvaluationResult["paperType"];
     optionalSubject?: string;
   }) => {
+    setIsWritingTimerRunning(false);
     const effectivePaperType = overrides?.paperType ?? paperType;
     const effectiveOptionalSubject =
       effectivePaperType === "Optional"
@@ -1045,6 +1011,11 @@ export function MainsEvaluationView() {
             : 0);
 
       evalResult.actualWordCount = computedActualWords;
+      delete evalResult.measuredWritingSpeedWpm;
+      if (writingElapsed > 0 && computedActualWords > 0)
+        evalResult.measuredWritingSpeedWpm = Math.round(
+          (computedActualWords * 60) / writingElapsed,
+        );
       if (trimmedAnswer) {
         evalResult.studentAnswer = trimmedAnswer;
       } else if (evalResult.transcribedAnswer) {
@@ -2381,7 +2352,7 @@ EXAMINER RESPONSE REQUIREMENTS:
                             type="button"
                             onClick={() => {
                               setIsWritingTimerRunning(false);
-                              setWritingRemainingSec(recommendedSeconds);
+                              setWritingElapsed(0);
                             }}
                             className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                             title="Reset timer"
@@ -2393,6 +2364,15 @@ EXAMINER RESPONSE REQUIREMENTS:
                     </div>
                   </div>
 
+                  {currentUser && (
+                    <WritingPractice
+                      key={currentUser.id}
+                      userId={currentUser.id}
+                      elapsed={writingElapsed}
+                      words={wordCount}
+                      previous={attempts[activeAttemptIndex - 1]?.evaluation}
+                    />
+                  )}
                   {/* Question Textarea */}
                   <div>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
@@ -3351,6 +3331,13 @@ EXAMINER RESPONSE REQUIREMENTS:
                                   <AlertTriangle className="h-4 w-4 text-rose-600" />
                                   <span>This Answer&apos;s Specific Flaws</span>
                                 </h4>
+                                {evaluation.measuredWritingSpeedWpm && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                                    Timed pace ·{" "}
+                                    {evaluation.measuredWritingSpeedWpm}{" "}
+                                    words/min
+                                  </p>
+                                )}
                                 <ul className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-4">
                                   {evaluation.weaknesses &&
                                   evaluation.weaknesses.length > 0 ? (
