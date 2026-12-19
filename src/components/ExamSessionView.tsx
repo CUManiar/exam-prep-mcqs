@@ -197,6 +197,7 @@ export function ExamSessionView({
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState<boolean>(false);
   const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
+  const handleFinishExamRef = useRef<() => void>(() => {});
   const [solutionModalOpen, setSolutionModalOpen] = useState<boolean>(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [paletteViewMode, setPaletteViewMode] = useState<"grid" | "omr">(
@@ -1047,6 +1048,10 @@ export function ExamSessionView({
           setShowShortcutsModal(false);
           return;
         }
+        if (showFinishConfirm && !isSubmittingExam) {
+          setShowFinishConfirm(false);
+          return;
+        }
       }
 
       const target = e.target as HTMLElement | null;
@@ -1068,6 +1073,29 @@ export function ExamSessionView({
           target.blur();
           return;
         }
+        // Submit / finish exam: cmd/ctrl + enter even while focused in a text box
+        if (
+          (e.metaKey || e.ctrlKey) &&
+          (e.key === "Enter" || e.key === "Return") &&
+          !isPaused &&
+          !showFinishConfirm &&
+          !showShortcutsModal &&
+          !solutionModalOpen &&
+          !isScanUploadPhase &&
+          !(isSubjective && showSubjectiveIntroModal)
+        ) {
+          e.preventDefault();
+          target.blur();
+          if (currentQuestion !== null) {
+            flushNoteDraftForQ(currentQuestion);
+          }
+          if (isSubjective || isSubjectiveScanPaper) {
+            setIsScanUploadPhase(true);
+          } else {
+            setShowFinishConfirm(true);
+          }
+          return;
+        }
         // Do not intercept regular typing
         return;
       }
@@ -1081,6 +1109,32 @@ export function ExamSessionView({
           e.preventDefault();
           setExamPaused(false);
           return;
+        }
+        return;
+      }
+
+      // Submit / finish exam - cmd/ctrl + enter (opens review / scan upload phase)
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key === "Enter" || e.key === "Return")
+      ) {
+        if (
+          !showFinishConfirm &&
+          !showShortcutsModal &&
+          !solutionModalOpen &&
+          !isScanUploadPhase &&
+          !(isSubjective && showSubjectiveIntroModal) &&
+          !isSubmittingExam
+        ) {
+          e.preventDefault();
+          if (currentQuestion !== null) {
+            flushNoteDraftForQ(currentQuestion);
+          }
+          if (isSubjective || isSubjectiveScanPaper) {
+            setIsScanUploadPhase(true);
+          } else {
+            setShowFinishConfirm(true);
+          }
         }
         return;
       }
@@ -1104,9 +1158,23 @@ export function ExamSessionView({
         return;
       }
 
+      // Allow finalizing the submission review screen via Enter/Return
+      if (showFinishConfirm) {
+        if (
+          (e.key === "Enter" || e.key === "Return") &&
+          !e.altKey &&
+          !e.shiftKey &&
+          !isSubmittingExam &&
+          !(target && target.closest("button, a, select, input, textarea"))
+        ) {
+          e.preventDefault();
+          handleFinishExamRef.current();
+        }
+        return;
+      }
+
       if (
         showShortcutsModal ||
-        showFinishConfirm ||
         solutionModalOpen ||
         (isSubjective && showSubjectiveIntroModal)
       ) {
@@ -1227,8 +1295,11 @@ export function ExamSessionView({
     isPaused,
     showShortcutsModal,
     showFinishConfirm,
+    isSubmittingExam,
+    isScanUploadPhase,
     solutionModalOpen,
     isSubjective,
+    isSubjectiveScanPaper,
     showSubjectiveIntroModal,
     isClozeQuestion,
     handleSelectOption,
@@ -1758,6 +1829,12 @@ export function ExamSessionView({
     }
   };
 
+  useEffect(() => {
+    handleFinishExamRef.current = () => {
+      void handleFinishExam();
+    };
+  });
+
   const currentQObj = (currentQuestion !== null
     ? answers[currentQuestion]
     : undefined) || {
@@ -1946,12 +2023,19 @@ export function ExamSessionView({
 
             <button
               disabled={isSubmittingExam}
+              title={
+                isSubjective
+                  ? "Submit exam (⌘+Enter / Ctrl+Enter)"
+                  : "Finish & review exam (⌘+Enter / Ctrl+Enter)"
+              }
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               onClick={() => {
                 if (isSubmittingExam) return;
+                if (currentQuestion !== null) {
+                  flushNoteDraftForQ(currentQuestion);
+                }
                 if (isSubjective || isSubjectiveScanPaper) {
                   setIsScanUploadPhase(true);
-                } else if (isSubjective) {
-                  handleFinishExam();
                 } else {
                   setShowFinishConfirm(true);
                 }
@@ -1966,6 +2050,9 @@ export function ExamSessionView({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
               <span>{isSubjective ? "Submit" : "Finish"}</span>
+              <kbd className="hidden sm:inline-flex items-center rounded border border-white/30 bg-white/15 px-1 py-0.2 font-mono text-[10px] font-semibold leading-none text-white/95">
+                ⌘↵
+              </kbd>
             </button>
           </div>
         </div>
@@ -3602,7 +3689,12 @@ export function ExamSessionView({
 
       {/* Objective Exam Assessment & Submission Review Screen */}
       {showFinishConfirm && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-sm text-slate-800 flex flex-col font-sans animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="finish-confirm-title"
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-sm text-slate-800 flex flex-col font-sans animate-in fade-in duration-200"
+        >
           {/* Top Bar */}
           <div className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3 sm:px-6 shadow-2xs">
             <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
@@ -3619,7 +3711,10 @@ export function ExamSessionView({
                   <ArrowLeft className="h-4 w-4" /> Return to Exam
                 </button>
                 <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  <h2
+                    id="finish-confirm-title"
+                    className="text-base sm:text-lg font-bold text-slate-900 truncate"
+                  >
                     Exam Assessment & Submission Review
                   </h2>
                   <p className="text-xs text-slate-500 truncate">
@@ -3635,11 +3730,14 @@ export function ExamSessionView({
                   <span>Time: {formatTimeSeconds(elapsedSeconds)}</span>
                 </div>
                 <button
+                  type="button"
+                  autoFocus
+                  aria-keyshortcuts="Enter"
                   disabled={isSubmittingExam}
                   onClick={() => {
                     handleFinishExam();
                   }}
-                  className={`rounded-xl bg-indigo-600 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 transition-all flex items-center gap-2 ${
+                  className={`rounded-xl bg-indigo-600 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 transition-all flex items-center gap-2 ${
                     isSubmittingExam
                       ? "opacity-75 cursor-not-allowed pointer-events-none"
                       : "cursor-pointer"
@@ -3653,6 +3751,9 @@ export function ExamSessionView({
                   ) : (
                     <>
                       <span>Finalize & Submit Exam</span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-white/30 bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-white/95">
+                        ↵
+                      </kbd>
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
