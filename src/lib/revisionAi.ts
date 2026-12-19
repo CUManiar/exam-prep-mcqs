@@ -4,6 +4,7 @@ import {
   RevisionProvider,
   RevisionProviderConfig,
 } from "./types";
+import { getAuthHeaders } from "./supabase/client";
 
 export type { RevisionProvider, RevisionProviderConfig };
 
@@ -11,6 +12,55 @@ const REVISION_CONFIG_KEY = "upsc_revision_llm_config";
 const REVISION_VAULT_KEY = "upsc_revision_keys_vault";
 const LAST_PROVIDER_KEY = "upsc_revision_last_provider";
 const CUSTOM_META_KEY = "upsc_revision_custom_meta";
+
+let activeAiUserId: string | null = null;
+
+function scopedKey(base: string, userId?: string | null): string {
+  const uid = userId !== undefined ? userId : activeAiUserId;
+  return uid ? `${base}_${uid}` : base;
+}
+
+export function setActiveAiConfigUserId(userId?: string | null): void {
+  activeAiUserId = userId || null;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("upsc-ai-config-changed", {
+        detail: getRevisionConfig(),
+      }),
+    );
+  }
+}
+
+export interface SyncedAiSettings {
+  activeProvider: RevisionProvider;
+  keys: Record<string, string>;
+  customName?: string;
+  customEndpoint?: string;
+  customModel?: string;
+  updatedAt?: string;
+}
+
+export type AiSyncStatus = "idle" | "syncing" | "synced" | "error";
+
+let lastAiSyncStatus: AiSyncStatus = "idle";
+let lastAiSyncError: string | null = null;
+
+export function getAiSyncStatus(): {
+  status: AiSyncStatus;
+  error: string | null;
+} {
+  return { status: lastAiSyncStatus, error: lastAiSyncError };
+}
+
+function emitAiSyncStatus(status: AiSyncStatus, error: string | null = null) {
+  lastAiSyncStatus = status;
+  lastAiSyncError = error;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("upsc-ai-sync-status", { detail: { status, error } }),
+    );
+  }
+}
 
 /** Provider display metadata for the settings UI */
 export const PROVIDER_INFO: Record<
@@ -125,7 +175,9 @@ function getCustomMetaFromStorage(): {
 } {
   if (typeof window === "undefined") return {};
   try {
-    const raw = localStorage.getItem(CUSTOM_META_KEY);
+    const raw =
+      localStorage.getItem(scopedKey(CUSTOM_META_KEY)) ||
+      (!activeAiUserId ? localStorage.getItem(CUSTOM_META_KEY) : null);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return {
@@ -138,10 +190,30 @@ function getCustomMetaFromStorage(): {
   }
 }
 
+export function saveCustomMetaToStorage(meta: {
+  customName?: string;
+  customEndpoint?: string;
+  model?: string;
+}): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      scopedKey(CUSTOM_META_KEY),
+      JSON.stringify({
+        customName: meta.customName || "",
+        customEndpoint: meta.customEndpoint || "",
+        model: meta.model || "",
+      }),
+    );
+  } catch {}
+}
+
 export function getLastSelectedProvider(): RevisionProvider {
   if (typeof window === "undefined") return "gemini";
   try {
-    const saved = localStorage.getItem(LAST_PROVIDER_KEY);
+    const saved =
+      localStorage.getItem(scopedKey(LAST_PROVIDER_KEY)) ||
+      (!activeAiUserId ? localStorage.getItem(LAST_PROVIDER_KEY) : null);
     if (
       saved === "gemini" ||
       saved === "groq" ||
@@ -158,7 +230,7 @@ export function getLastSelectedProvider(): RevisionProvider {
 function setLastSelectedProvider(provider: RevisionProvider): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(LAST_PROVIDER_KEY, provider);
+    localStorage.setItem(scopedKey(LAST_PROVIDER_KEY), provider);
   } catch {}
 }
 
@@ -179,16 +251,359 @@ function buildConfigForProvider(
   return { provider, apiKey };
 }
 
+function readLocalLegacyAiSettings(): {
+  activeProvider: RevisionProvider;
+  keys: Record<string, string>;
+  customName?: string;
+  customEndpoint?: string;
+  customModel?: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const keys: Record<string, string> = {};
+    const legacyVaultRaw = localStorage.getItem(REVISION_VAULT_KEY);
+    if (legacyVaultRaw) {
+      const decoded =
+        deobfuscatePayload<Record<string, string>>(legacyVaultRaw);
+      if (decoded.value && typeof decoded.value === "object") {
+        for (const [k, v] of Object.entries(decoded.value)) {
+          if (typeof v === "string" && v.trim()) keys[k] = v.trim();
+        }
+      }
+    }
+    const legacyCfgRaw = localStorage.getItem(REVISION_CONFIG_KEY);
+    let activeProvider: RevisionProvider = "gemini";
+    let customName: string | undefined;
+    let customEndpoint: string | undefined;
+    let customModel: string | undefined;
+    if (legacyCfgRaw) {
+      const decoded =
+        deobfuscatePayload<RevisionProviderConfig>(legacyCfgRaw);
+      if (decoded.value?.provider) {
+        activeProvider = decoded.value.provider;
+        if (decoded.value.apiKey?.trim()) {
+          keys[decoded.value.provider] = decoded.value.apiKey.trim();
+        }
+        if (decoded.value.provider === "custom") {
+          customName = decoded.value.customName;
+          customEndpoint = decoded.value.customEndpoint;
+          customModel = decoded.value.model;
+        }
+      }
+    }
+    const lastProv = localStorage.getItem(LAST_PROVIDER_KEY);
+    if (
+      lastProv === "gemini" ||
+      lastProv === "groq" ||
+      lastProv === "openai" ||
+      lastProv === "anthropic" ||
+      lastProv === "custom"
+    ) {
+      activeProvider = lastProv;
+    }
+    const legacyMetaRaw = localStorage.getItem(CUSTOM_META_KEY);
+    if (legacyMetaRaw) {
+      const parsed = JSON.parse(legacyMetaRaw);
+      customName = customName || parsed?.customName || undefined;
+      customEndpoint = customEndpoint || parsed?.customEndpoint || undefined;
+      customModel = customModel || parsed?.model || undefined;
+    }
+    if (Object.keys(keys).length === 0) return null;
+    return {
+      activeProvider,
+      keys,
+      customName,
+      customEndpoint,
+      customModel,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function applyAiSettingsToLocalCache(
+  userId: string | null,
+  settings: SyncedAiSettings | null,
+): void {
+  if (typeof window === "undefined") return;
+  const cfgKey = scopedKey(REVISION_CONFIG_KEY, userId);
+  const vaultKey = scopedKey(REVISION_VAULT_KEY, userId);
+  const lastProvKey = scopedKey(LAST_PROVIDER_KEY, userId);
+  const metaKey = scopedKey(CUSTOM_META_KEY, userId);
+
+  if (!settings) {
+    localStorage.removeItem(cfgKey);
+    localStorage.removeItem(vaultKey);
+    localStorage.removeItem(lastProvKey);
+    localStorage.removeItem(metaKey);
+    return;
+  }
+
+  const keys = settings.keys || {};
+  localStorage.setItem(vaultKey, obfuscatePayload(keys));
+  localStorage.setItem(lastProvKey, settings.activeProvider || "gemini");
+  localStorage.setItem(
+    metaKey,
+    JSON.stringify({
+      customName: settings.customName || "",
+      customEndpoint: settings.customEndpoint || "",
+      model: settings.customModel || "",
+    }),
+  );
+
+  const preferred = settings.activeProvider || "gemini";
+  const activeKey = keys[preferred]?.trim();
+  if (activeKey) {
+    const cfg: RevisionProviderConfig =
+      preferred === "custom"
+        ? {
+            provider: "custom",
+            apiKey: activeKey,
+            customName: settings.customName || "Custom",
+            customEndpoint: settings.customEndpoint,
+            model: settings.customModel,
+          }
+        : { provider: preferred, apiKey: activeKey };
+    localStorage.setItem(cfgKey, obfuscatePayload(cfg));
+  } else {
+    const fallbackOrder: RevisionProvider[] = [
+      "gemini",
+      "groq",
+      "openai",
+      "anthropic",
+      "custom",
+    ];
+    let hydrated = false;
+    for (const p of fallbackOrder) {
+      const k = keys[p]?.trim();
+      if (k) {
+        const cfg: RevisionProviderConfig =
+          p === "custom"
+            ? {
+                provider: "custom",
+                apiKey: k,
+                customName: settings.customName || "Custom",
+                customEndpoint: settings.customEndpoint,
+                model: settings.customModel,
+              }
+            : { provider: p, apiKey: k };
+        localStorage.setItem(cfgKey, obfuscatePayload(cfg));
+        localStorage.setItem(lastProvKey, p);
+        hydrated = true;
+        break;
+      }
+    }
+    if (!hydrated) {
+      localStorage.removeItem(cfgKey);
+    }
+  }
+}
+
+function clearLegacyUnscopedAiKeys(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(REVISION_CONFIG_KEY);
+    localStorage.removeItem(REVISION_VAULT_KEY);
+    localStorage.removeItem(LAST_PROVIDER_KEY);
+    localStorage.removeItem(CUSTOM_META_KEY);
+  } catch {}
+}
+
+export async function pushAiSettingsToCloud(
+  payload: {
+    activeProvider?: RevisionProvider;
+    keys?: Record<string, string>;
+    removedProviders?: RevisionProvider[];
+    customName?: string;
+    customEndpoint?: string;
+    customModel?: string;
+  },
+  userId?: string | null,
+): Promise<boolean> {
+  const uid = userId !== undefined ? userId : activeAiUserId;
+  if (typeof window === "undefined" || !uid) return false;
+  emitAiSyncStatus("syncing");
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) {
+      emitAiSyncStatus("error", "Not authenticated");
+      return false;
+    }
+    const res = await fetch("/api/ai-settings", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      emitAiSyncStatus(
+        "error",
+        data.error || `Failed to sync AI settings (${res.status})`,
+      );
+      return false;
+    }
+    if (data.settings) {
+      applyAiSettingsToLocalCache(uid, data.settings);
+      if (uid === activeAiUserId) {
+        window.dispatchEvent(
+          new CustomEvent("upsc-ai-config-changed", {
+            detail: getRevisionConfig(),
+          }),
+        );
+      }
+    }
+    emitAiSyncStatus("synced");
+    return true;
+  } catch (err: any) {
+    emitAiSyncStatus("error", err?.message || "AI settings sync failed");
+    return false;
+  }
+}
+
+export async function deleteAiSettingFromCloud(
+  providerToClear?: string,
+  userId?: string | null,
+): Promise<boolean> {
+  const uid = userId !== undefined ? userId : activeAiUserId;
+  if (typeof window === "undefined" || !uid) return false;
+  emitAiSyncStatus("syncing");
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) {
+      emitAiSyncStatus("error", "Not authenticated");
+      return false;
+    }
+    const qs = providerToClear
+      ? `?provider=${encodeURIComponent(providerToClear)}`
+      : "";
+    const res = await fetch(`/api/ai-settings${qs}`, {
+      method: "DELETE",
+      headers: authHeaders,
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      emitAiSyncStatus(
+        "error",
+        data.error || `Failed to remove AI key from cloud (${res.status})`,
+      );
+      return false;
+    }
+    applyAiSettingsToLocalCache(uid, data.settings || null);
+    if (uid === activeAiUserId) {
+      window.dispatchEvent(
+        new CustomEvent("upsc-ai-config-changed", {
+          detail: getRevisionConfig(),
+        }),
+      );
+    }
+    emitAiSyncStatus("synced");
+    return true;
+  } catch (err: any) {
+    emitAiSyncStatus("error", err?.message || "Failed to remove AI key");
+    return false;
+  }
+}
+
+/**
+ * Pulls authoritative AI provider settings & encrypted API keys from Supabase.
+ * If the user has never synced before and has local keys, backfills them once.
+ */
+export async function syncAiSettingsWithCloud(
+  userId: string,
+): Promise<RevisionProviderConfig | null> {
+  if (typeof window === "undefined" || !userId) return getRevisionConfig();
+  activeAiUserId = userId;
+  emitAiSyncStatus("syncing");
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) {
+      emitAiSyncStatus("error", "Not authenticated");
+      return getRevisionConfig();
+    }
+    const res = await fetch("/api/ai-settings", {
+      method: "GET",
+      headers: authHeaders,
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      emitAiSyncStatus(
+        "error",
+        data.error || `Failed to load cloud AI settings (${res.status})`,
+      );
+      return getRevisionConfig();
+    }
+
+    const remoteSettings = data.settings as SyncedAiSettings | null;
+    if (remoteSettings) {
+      // Cloud is the authoritative source of truth for the account
+      applyAiSettingsToLocalCache(userId, remoteSettings);
+      // Remove legacy unscoped keys so switching accounts never leaks keys
+      clearLegacyUnscopedAiKeys();
+      emitAiSyncStatus("synced");
+      const hydrated = getRevisionConfig();
+      window.dispatchEvent(
+        new CustomEvent("upsc-ai-config-changed", { detail: hydrated }),
+      );
+      return hydrated;
+    }
+
+    // First-time cloud backfill if this account has local keys (scoped or legacy)
+    const scopedVault = getProviderVault();
+    const scopedMeta = getCustomMetaFromStorage();
+    const scopedKeys = Object.keys(scopedVault);
+    if (scopedKeys.length > 0) {
+      const ok = await pushAiSettingsToCloud(
+        {
+          activeProvider: getLastSelectedProvider(),
+          keys: scopedVault,
+          customName: scopedMeta.customName,
+          customEndpoint: scopedMeta.customEndpoint,
+          customModel: scopedMeta.model,
+        },
+        userId,
+      );
+      if (ok) clearLegacyUnscopedAiKeys();
+      return getRevisionConfig();
+    }
+
+    const legacy = readLocalLegacyAiSettings();
+    if (legacy) {
+      const ok = await pushAiSettingsToCloud(legacy, userId);
+      if (ok) clearLegacyUnscopedAiKeys();
+      return getRevisionConfig();
+    }
+
+    emitAiSyncStatus("synced");
+    const current = getRevisionConfig();
+    window.dispatchEvent(
+      new CustomEvent("upsc-ai-config-changed", { detail: current }),
+    );
+    return current;
+  } catch (err: any) {
+    emitAiSyncStatus("error", err?.message || "Failed to sync AI settings");
+    return getRevisionConfig();
+  }
+}
+
 export function getRevisionConfig(): RevisionProviderConfig | null {
   if (typeof window === "undefined") return null;
   try {
+    const cfgKey = scopedKey(REVISION_CONFIG_KEY);
     let config: RevisionProviderConfig | null = null;
-    const raw = localStorage.getItem(REVISION_CONFIG_KEY);
+    const raw =
+      localStorage.getItem(cfgKey) ||
+      (!activeAiUserId ? localStorage.getItem(REVISION_CONFIG_KEY) : null);
     if (raw) {
       const decoded = deobfuscatePayload<RevisionProviderConfig>(raw);
       config = decoded.value;
       if (config && decoded.wasLegacy) {
-        localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(config));
+        localStorage.setItem(cfgKey, obfuscatePayload(config));
       }
     }
 
@@ -206,7 +621,7 @@ export function getRevisionConfig(): RevisionProviderConfig | null {
         preferred,
         vault[preferred].trim(),
       );
-      localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(hydrated));
+      localStorage.setItem(cfgKey, obfuscatePayload(hydrated));
       return hydrated;
     }
 
@@ -220,7 +635,7 @@ export function getRevisionConfig(): RevisionProviderConfig | null {
     for (const p of fallbackOrder) {
       if (vault[p]?.trim()) {
         const hydrated = buildConfigForProvider(p, vault[p].trim());
-        localStorage.setItem(REVISION_CONFIG_KEY, obfuscatePayload(hydrated));
+        localStorage.setItem(cfgKey, obfuscatePayload(hydrated));
         setLastSelectedProvider(p);
         return hydrated;
       }
@@ -235,7 +650,11 @@ export function getRevisionConfig(): RevisionProviderConfig | null {
 export function getProviderVault(): Record<string, string> {
   if (typeof window === "undefined") return {};
   try {
-    const raw = localStorage.getItem(REVISION_VAULT_KEY);
+    const vaultKey = scopedKey(REVISION_VAULT_KEY);
+    const cfgKey = scopedKey(REVISION_CONFIG_KEY);
+    const raw =
+      localStorage.getItem(vaultKey) ||
+      (!activeAiUserId ? localStorage.getItem(REVISION_VAULT_KEY) : null);
     const vault: Record<string, string> = {};
     let needsMigration = false;
     if (raw) {
@@ -245,7 +664,9 @@ export function getProviderVault(): Record<string, string> {
         needsMigration = decoded.wasLegacy;
       }
     }
-    const rawConfig = localStorage.getItem(REVISION_CONFIG_KEY);
+    const rawConfig =
+      localStorage.getItem(cfgKey) ||
+      (!activeAiUserId ? localStorage.getItem(REVISION_CONFIG_KEY) : null);
     if (rawConfig) {
       const decodedConfig =
         deobfuscatePayload<RevisionProviderConfig>(rawConfig);
@@ -255,7 +676,7 @@ export function getProviderVault(): Record<string, string> {
       }
     }
     if (needsMigration && Object.keys(vault).length > 0) {
-      localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
+      localStorage.setItem(vaultKey, obfuscatePayload(vault));
     }
     return vault;
   } catch {
@@ -268,18 +689,30 @@ export function saveProviderKey(provider: string, apiKey: string): void {
   try {
     const vault = getProviderVault();
     vault[provider] = apiKey;
-    localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
+    localStorage.setItem(
+      scopedKey(REVISION_VAULT_KEY),
+      obfuscatePayload(vault),
+    );
   } catch (e) {
     console.warn("Failed to save provider key to vault:", e);
   }
 }
 
-export function removeProviderKey(provider: string): void {
+export function removeProviderKey(
+  provider: string,
+  options?: { syncCloud?: boolean },
+): void {
   if (typeof window === "undefined") return;
   try {
     const vault = getProviderVault();
     delete vault[provider];
-    localStorage.setItem(REVISION_VAULT_KEY, obfuscatePayload(vault));
+    localStorage.setItem(
+      scopedKey(REVISION_VAULT_KEY),
+      obfuscatePayload(vault),
+    );
+    if (options?.syncCloud !== false && activeAiUserId) {
+      void deleteAiSettingFromCloud(provider, activeAiUserId);
+    }
   } catch (e) {
     console.warn("Failed to remove provider key from vault:", e);
   }
@@ -303,12 +736,35 @@ export function saveRevisionConfig(config: RevisionProviderConfig): void {
   if (typeof window === "undefined") return;
   try {
     const secured = obfuscatePayload(config);
-    localStorage.setItem(REVISION_CONFIG_KEY, secured);
+    localStorage.setItem(scopedKey(REVISION_CONFIG_KEY), secured);
     setLastSelectedProvider(config.provider);
     saveProviderKey(config.provider, config.apiKey);
+    if (config.provider === "custom") {
+      saveCustomMetaToStorage({
+        customName: config.customName,
+        customEndpoint: config.customEndpoint,
+        model: config.model,
+      });
+    }
     window.dispatchEvent(
       new CustomEvent("upsc-ai-config-changed", { detail: config }),
     );
+    if (activeAiUserId) {
+      void pushAiSettingsToCloud(
+        {
+          activeProvider: config.provider,
+          keys: { [config.provider]: config.apiKey },
+          ...(config.provider === "custom"
+            ? {
+                customName: config.customName,
+                customEndpoint: config.customEndpoint,
+                customModel: config.model,
+              }
+            : {}),
+        },
+        activeAiUserId,
+      );
+    }
   } catch (e) {
     console.warn("Failed to securely store revision config:", e);
   }
@@ -316,17 +772,22 @@ export function saveRevisionConfig(config: RevisionProviderConfig): void {
 
 export function clearRevisionConfig(providerToClear?: string): void {
   if (typeof window === "undefined") return;
+  const cfgKey = scopedKey(REVISION_CONFIG_KEY);
   if (providerToClear) {
-    removeProviderKey(providerToClear);
-    const raw = localStorage.getItem(REVISION_CONFIG_KEY);
+    removeProviderKey(providerToClear, { syncCloud: false });
+    const raw = localStorage.getItem(cfgKey);
     if (raw) {
       const current = deobfuscatePayload<RevisionProviderConfig>(raw).value;
       if (current?.provider === providerToClear) {
-        localStorage.removeItem(REVISION_CONFIG_KEY);
+        localStorage.removeItem(cfgKey);
       }
     }
   } else {
-    localStorage.removeItem(REVISION_CONFIG_KEY);
+    localStorage.removeItem(cfgKey);
+    localStorage.removeItem(scopedKey(REVISION_VAULT_KEY));
+  }
+  if (activeAiUserId) {
+    void deleteAiSettingFromCloud(providerToClear, activeAiUserId);
   }
   window.dispatchEvent(
     new CustomEvent("upsc-ai-config-changed", { detail: getRevisionConfig() }),

@@ -32,8 +32,8 @@ import {
 } from "../../lib/revisionAi";
 import {
   deleteRevisionSession,
-  loadRevisionSessions,
-  saveRevisionSessions,
+  loadRevisionSessionsWithStatus,
+  saveSingleRevisionSession,
 } from "../../lib/revisionStorage";
 import {
   ParsedQuestion,
@@ -148,6 +148,10 @@ export function RevisionView() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [syncState, setSyncState] = useState<
+    "local" | "syncing" | "synced" | "error"
+  >("local");
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Stage & Format Selectors
   const [stage, setStage] = useState<PrepStage>("prelims");
@@ -206,82 +210,206 @@ export function RevisionView() {
     }
   };
 
-  // Load config on mount
+  // Load config on mount and stay in sync when cloud AI settings or account changes
   useEffect(() => {
     setConfig(getRevisionConfig());
+    const handleAiConfigChanged = () => {
+      setConfig(getRevisionConfig());
+    };
+    window.addEventListener("upsc-ai-config-changed", handleAiConfigChanged);
+    return () => {
+      window.removeEventListener(
+        "upsc-ai-config-changed",
+        handleAiConfigChanged,
+      );
+    };
   }, []);
 
   const hasHydratedSessionsRef = useRef(false);
+  const isLoadingRef = useRef(false);
+  const currentSessionIdRef = useRef(currentSessionId);
+  const messagesRef = useRef(messages);
+  const sessionsRef = useRef(sessions);
+  const currentUserIdRef = useRef(currentUser?.id);
 
-  // Restore saved sessions (Cloud synced with local cache fallback)
   useEffect(() => {
-    let isMounted = true;
-    hasHydratedSessionsRef.current = false;
-    const initSessions = async () => {
-      setIsCloudSyncing(true);
-      try {
-        const loaded = await loadRevisionSessions(currentUser?.id);
-        if (!isMounted) return;
-        if (Array.isArray(loaded) && loaded.length > 0) {
-          setSessions(loaded);
+    isLoadingRef.current = isLoading;
+  }, [isLoading]);
+  useEffect(() => {
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+  useEffect(() => {
+    currentUserIdRef.current = currentUser?.id;
+  }, [currentUser?.id]);
+
+  const applyLoadedSessions = useCallback(
+    (
+      loaded: StoredSession[],
+      options?: { isInitial?: boolean; userId?: string },
+    ) => {
+      setSessions(loaded);
+      if (loaded.length === 0) {
+        if (options?.isInitial || messagesRef.current.length === 0) {
+          setCurrentSessionId(`sess_${Date.now()}`);
+          setMessages([]);
+          setActiveTopic("");
+          setActivePaperId("");
+          setActiveQuestionNo(null);
+        }
+        return;
+      }
+
+      if (options?.isInitial) {
+        const first = loaded[0];
+        setCurrentSessionId(first.id);
+        setMessages(first.messages || []);
+        if (first.stage) setStage(first.stage);
+        if (first.format) setFormat(first.format);
+        if (first.optionalSubject) setOptionalSubject(first.optionalSubject);
+        setActiveTopic(first.topic || "");
+        setActivePaperId(first.paperId || "");
+        setActiveQuestionNo(
+          first.questionNo !== undefined ? first.questionNo : null,
+        );
+        return;
+      }
+
+      // On background refresh, update the currently open session if remote is newer
+      if (!isLoadingRef.current) {
+        const activeId = currentSessionIdRef.current;
+        const match = loaded.find((s) => s.id === activeId);
+        if (match) {
+          const prevSession = sessionsRef.current.find((s) => s.id === activeId);
+          const prevTime = new Date(prevSession?.updatedAt || 0).getTime();
+          const remoteTime = new Date(match.updatedAt || 0).getTime();
+          if (
+            remoteTime > prevTime ||
+            (match.messages?.length || 0) !== (messagesRef.current?.length || 0)
+          ) {
+            setMessages(match.messages || []);
+            if (match.stage) setStage(match.stage);
+            if (match.format) setFormat(match.format);
+            if (match.optionalSubject)
+              setOptionalSubject(match.optionalSubject);
+            setActiveTopic(match.topic || "");
+            setActivePaperId(match.paperId || "");
+            setActiveQuestionNo(
+              match.questionNo !== undefined ? match.questionNo : null,
+            );
+          }
+        } else if (messagesRef.current.length > 0) {
+          // Active session was deleted on another device
           const first = loaded[0];
           setCurrentSessionId(first.id);
           setMessages(first.messages || []);
           if (first.stage) setStage(first.stage);
           if (first.format) setFormat(first.format);
           if (first.optionalSubject) setOptionalSubject(first.optionalSubject);
-          if (first.topic) setActiveTopic(first.topic);
-          if (first.paperId) setActivePaperId(first.paperId);
-          if (first.questionNo !== undefined)
-            setActiveQuestionNo(first.questionNo);
-        }
-      } catch (e) {
-        console.warn("Failed to load revision sessions:", e);
-      } finally {
-        if (isMounted) {
-          hasHydratedSessionsRef.current = true;
-          setIsCloudSyncing(false);
+          setActiveTopic(first.topic || "");
+          setActivePaperId(first.paperId || "");
+          setActiveQuestionNo(
+            first.questionNo !== undefined ? first.questionNo : null,
+          );
         }
       }
-    };
+    },
+    [],
+  );
 
-    initSessions();
+  const refreshSessionsFromCloud = useCallback(
+    async (userId: string | undefined, isInitial: boolean) => {
+      setIsCloudSyncing(true);
+      setSyncState(userId ? "syncing" : "local");
+      try {
+        const res = await loadRevisionSessionsWithStatus(userId);
+        if (currentUserIdRef.current !== userId) return;
+        applyLoadedSessions(res.sessions, { isInitial, userId });
+        if (!userId) {
+          setSyncState("local");
+          setSyncError(null);
+        } else if (res.synced) {
+          setSyncState("synced");
+          setSyncError(null);
+        } else {
+          setSyncState("error");
+          setSyncError(res.error || "Unable to sync with cloud");
+        }
+      } catch (e: any) {
+        console.warn("Failed to load revision sessions:", e);
+        if (userId) {
+          setSyncState("error");
+          setSyncError(e?.message || "Unable to sync with cloud");
+        }
+      } finally {
+        hasHydratedSessionsRef.current = true;
+        setIsCloudSyncing(false);
+      }
+    },
+    [applyLoadedSessions],
+  );
+
+  // Restore saved sessions (Cloud is authoritative for signed-in accounts)
+  useEffect(() => {
+    hasHydratedSessionsRef.current = false;
+    void refreshSessionsFromCloud(currentUser?.id, true);
 
     const handleVisibilityOrFocus = () => {
       if (
         document.visibilityState === "visible" &&
         currentUser?.id &&
-        hasHydratedSessionsRef.current
+        hasHydratedSessionsRef.current &&
+        !isLoadingRef.current
       ) {
-        loadRevisionSessions(currentUser.id)
-          .then((loaded) => {
-            if (isMounted && Array.isArray(loaded) && loaded.length > 0) {
-              setSessions(loaded);
-            }
-          })
-          .catch(() => {});
+        void refreshSessionsFromCloud(currentUser.id, false);
       }
     };
     window.addEventListener("focus", handleVisibilityOrFocus);
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 
     return () => {
-      isMounted = false;
       window.removeEventListener("focus", handleVisibilityOrFocus);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, refreshSessionsFromCloud]);
 
-  // Auto-update active session in state
-  useEffect(() => {
-    if (!hasHydratedSessionsRef.current || messages.length === 0) return;
+  // Helper: persist an explicitly mutated session (never bumps updatedAt just from viewing)
+  const commitSessionMessages = useCallback(
+    (
+      sessionId: string,
+      nextMessages: RevisionMessage[],
+      meta?: {
+        stage?: PrepStage;
+        format?: ResponseFormat;
+        optionalSubject?: string;
+        topic?: string;
+        paperId?: string;
+        questionNo?: number | null;
+      },
+    ) => {
+      if (nextMessages.length === 0) return;
+      const now = new Date().toISOString();
+      const prev = sessionsRef.current;
+      const existing = prev.find((s) => s.id === sessionId);
+      const effStage = meta?.stage ?? stage;
+      const effFormat = meta?.format ?? format;
+      const effOptional = meta?.optionalSubject ?? optionalSubject;
+      const effTopic = meta?.topic !== undefined ? meta.topic : activeTopic;
+      const effPaperId =
+        meta?.paperId !== undefined ? meta.paperId : activePaperId;
+      const effQuestionNo =
+        meta?.questionNo !== undefined ? meta.questionNo : activeQuestionNo;
 
-    setSessions((prev) => {
-      const existing = prev.find((s) => s.id === currentSessionId);
       const firstUser =
-        messages.find((m) => m.role === "user")?.content || "Revision Notes";
+        nextMessages.find((m) => m.role === "user")?.content ||
+        "Revision Notes";
       const autoTitle =
-        activeTopic ||
+        effTopic ||
         firstUser
           .replace(
             /^(help me revise|revise|explain|what is|tell me about)\s+/i,
@@ -291,43 +419,55 @@ export function RevisionView() {
           .slice(0, 36)
           .trim();
 
-      const activeSession: StoredSession = {
-        id: currentSessionId,
+      const updatedSession: StoredSession = {
+        id: sessionId,
         title: existing?.title || autoTitle || "Revision Session",
-        stage,
-        format,
-        optionalSubject: stage === "optional" ? optionalSubject : undefined,
-        messages,
-        updatedAt: new Date().toISOString(),
-        topic: activeTopic || undefined,
-        paperId: activePaperId || undefined,
-        questionNo: activeQuestionNo || undefined,
+        stage: effStage,
+        format: effFormat,
+        optionalSubject: effStage === "optional" ? effOptional : undefined,
+        messages: nextMessages,
+        updatedAt: now,
+        topic: effTopic || undefined,
+        paperId: effPaperId || undefined,
+        questionNo: effQuestionNo || undefined,
       };
 
-      const remaining = prev.filter((s) => s.id !== currentSessionId);
-      return [activeSession, ...remaining].slice(0, MAX_SAVED_SESSIONS);
-    });
-  }, [
-    messages,
-    currentSessionId,
-    stage,
-    format,
-    optionalSubject,
-    activeTopic,
-    activePaperId,
-    activeQuestionNo,
-  ]);
-
-  // Persist sessions to Cloud & Local cleanly outside state updater
-  useEffect(() => {
-    if (!hasHydratedSessionsRef.current || sessions.length === 0) return;
-    const timer = setTimeout(() => {
-      saveRevisionSessions(sessions, currentUser?.id).catch((e) =>
-        console.warn("Failed saving revision sessions:", e),
+      const remaining = prev.filter((s) => s.id !== sessionId);
+      const nextSessions = [updatedSession, ...remaining].slice(
+        0,
+        MAX_SAVED_SESSIONS,
       );
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [sessions, currentUser?.id]);
+      setSessions(nextSessions);
+
+      if (currentUser?.id) setSyncState("syncing");
+      void saveSingleRevisionSession(
+        updatedSession,
+        nextSessions,
+        currentUser?.id,
+      ).then((res) => {
+        if (!currentUser?.id) {
+          setSyncState("local");
+          return;
+        }
+        if (res.ok) {
+          setSyncState("synced");
+          setSyncError(null);
+        } else {
+          setSyncState("error");
+          setSyncError(res.error || "Failed saving revision session to cloud");
+        }
+      });
+    },
+    [
+      activePaperId,
+      activeQuestionNo,
+      activeTopic,
+      currentUser?.id,
+      format,
+      optionalSubject,
+      stage,
+    ],
+  );
 
   // URL search params linking
   const lastParamsRef = useRef("");
@@ -489,15 +629,27 @@ export function RevisionView() {
     }
     const trimmed = editingTitle.trim();
     if (trimmed) {
-      setSessions((prev) => {
-        const updated = prev.map((s) =>
-          s.id === id ? { ...s, title: trimmed } : s,
+      const now = new Date().toISOString();
+      const updated = sessionsRef.current.map((s) =>
+        s.id === id ? { ...s, title: trimmed, updatedAt: now } : s,
+      );
+      const target = updated.find((s) => s.id === id);
+      setSessions(updated);
+      if (target) {
+        if (currentUser?.id) setSyncState("syncing");
+        void saveSingleRevisionSession(target, updated, currentUser?.id).then(
+          (res) => {
+            if (!currentUser?.id) return;
+            if (res.ok) {
+              setSyncState("synced");
+              setSyncError(null);
+            } else {
+              setSyncState("error");
+              setSyncError(res.error || "Failed renaming session in cloud");
+            }
+          },
         );
-        saveRevisionSessions(updated, currentUser?.id).catch((err) =>
-          console.warn("Failed saving after session rename:", err),
-        );
-        return updated;
-      });
+      }
     }
     setEditingSessionId(null);
     setEditingTitle("");
@@ -546,7 +698,9 @@ export function RevisionView() {
 
     const base = options?.baseMessages ?? messages;
     const nextMessages = [...base, userMessage];
+    const targetSessionId = currentSessionId;
     setMessages(nextMessages);
+    commitSessionMessages(targetSessionId, nextMessages);
     if (!customPrompt) {
       setInputPrompt("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
@@ -567,7 +721,9 @@ export function RevisionView() {
         content: res.text,
         timestamp: new Date().toISOString(),
       };
-      setMessages([...nextMessages, assistantMessage]);
+      const withReply = [...nextMessages, assistantMessage];
+      setMessages(withReply);
+      commitSessionMessages(targetSessionId, withReply);
     } catch (err: any) {
       if (err?.name === "AbortError") {
         return;
@@ -579,7 +735,9 @@ export function RevisionView() {
         timestamp: new Date().toISOString(),
         isError: true,
       };
-      setMessages([...nextMessages, errorMsg]);
+      const withErr = [...nextMessages, errorMsg];
+      setMessages(withErr);
+      commitSessionMessages(targetSessionId, withErr);
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
@@ -904,29 +1062,47 @@ export function RevisionView() {
               </button>
             )}
             {/* Cloud Sync Status Indicator */}
-            <div
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300"
+            <button
+              type="button"
+              onClick={() => {
+                if (currentUser?.id && !isCloudSyncing) {
+                  void refreshSessionsFromCloud(currentUser.id, false);
+                }
+              }}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                syncState === "error"
+                  ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 cursor-pointer hover:bg-rose-100 dark:hover:bg-rose-950/60"
+                  : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
               title={
-                currentUser
-                  ? "Chats and revision notes are automatically synced to your cloud account."
-                  : "Chats are cached locally. Sign in to sync across devices."
+                syncState === "error"
+                  ? `Sync failed: ${syncError || "Click to retry"}`
+                  : currentUser
+                    ? "Chats and revision notes are synced to your cloud account. Click to refresh."
+                    : "Chats are cached locally. Sign in to sync across devices."
               }
             >
               <Cloud
                 className={`h-3.5 w-3.5 ${
-                  isCloudSyncing
+                  isCloudSyncing || syncState === "syncing"
                     ? "text-indigo-500 animate-pulse"
-                    : "text-emerald-500"
+                    : syncState === "error"
+                      ? "text-rose-500"
+                      : syncState === "synced"
+                        ? "text-emerald-500"
+                        : "text-slate-400"
                 }`}
               />
               <span>
-                {isCloudSyncing
+                {isCloudSyncing || syncState === "syncing"
                   ? "Syncing..."
-                  : currentUser
-                    ? "Cloud Synced"
-                    : "Local"}
+                  : syncState === "error"
+                    ? "Sync Error"
+                    : currentUser && syncState === "synced"
+                      ? "Cloud Synced"
+                      : "Local"}
               </span>
-            </div>
+            </button>
 
             <button
               type="button"

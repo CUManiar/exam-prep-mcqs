@@ -65,6 +65,10 @@ import {
   getDeletedPaperIds,
   recordDeletedPaperId,
 } from "../lib/storage";
+import {
+  setActiveAiConfigUserId,
+  syncAiSettingsWithCloud,
+} from "../lib/revisionAi";
 import { isEphemeralPracticePaper } from "../lib/retestUtils";
 import {
   hydratePaperParsedQuestions,
@@ -176,6 +180,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isStartingExam, setIsStartingExam] = useState(false);
   const startExamLockRef = useRef(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  useEffect(() => {
+    const user = currentUser?.id;
+    if (!user || isLoading) return;
+    const syncAi = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        void syncAiSettingsWithCloud(user);
+      }
+    };
+    window.addEventListener("focus", syncAi);
+    document.addEventListener("visibilitychange", syncAi);
+    return () => {
+      window.removeEventListener("focus", syncAi);
+      document.removeEventListener("visibilitychange", syncAi);
+    };
+  }, [currentUser?.id, isLoading]);
+
   useEffect(() => {
     const user = currentUser?.id;
     if (!user || isLoading) return;
@@ -373,6 +393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUserPro(false);
       setIsPro(false);
       setActiveStorageUserId(null);
+      setActiveAiConfigUserId(null);
       clearPapersCache();
       await loadAllData({ forceLoading: true });
       router.replace("/");
@@ -414,6 +435,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const user = await getCurrentUser();
           lastAuthUserIdRef.current = user?.id ?? null;
           setActiveStorageUserId(user?.id ?? null);
+          setActiveAiConfigUserId(user?.id ?? null);
+          if (user?.id) {
+            void syncAiSettingsWithCloud(user.id);
+          }
           setCurrentUser(user);
 
           if (user) {
@@ -761,6 +786,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const user = session?.user || null;
       setActiveStorageUserId(newUserId);
+      setActiveAiConfigUserId(newUserId);
+      if (newUserId) {
+        void syncAiSettingsWithCloud(newUserId);
+      }
       clearPapersCache();
       setCurrentUser(user);
       if (!user) {

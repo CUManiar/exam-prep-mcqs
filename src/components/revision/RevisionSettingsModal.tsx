@@ -22,7 +22,7 @@ import {
   getLastSelectedProvider,
   getProviderVault,
   getRevisionConfig,
-  removeProviderKey,
+  saveCustomMetaToStorage,
   saveProviderKey,
   saveRevisionConfig,
   switchActiveProvider,
@@ -186,6 +186,11 @@ export function RevisionSettingsModal({
       return;
     }
     if (provider === "custom") {
+      saveCustomMetaToStorage({
+        customName: customName.trim(),
+        customEndpoint: customEndpoint.trim(),
+        model: customModel.trim(),
+      });
       saveCustomMeta({
         customName: customName.trim(),
         customEndpoint: customEndpoint.trim(),
@@ -211,7 +216,6 @@ export function RevisionSettingsModal({
 
   const handleRemove = () => {
     clearRevisionConfig(provider);
-    removeProviderKey(provider);
     setVault((prev) => {
       const next = { ...prev };
       delete next[provider];
@@ -481,8 +485,8 @@ export function RevisionSettingsModal({
             <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                Keys are obfuscated in local browser storage (never stored in
-                plain text) and never sent elsewhere.
+                When signed in, keys are encrypted (AES-256-GCM) and synced
+                across your devices for this account.
               </span>
             </div>
           </div>

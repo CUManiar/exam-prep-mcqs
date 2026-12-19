@@ -2,18 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser, unauthorizedResponse } from "@/lib/apiSecurity";
 import {
   saveUserRevisionSessionsToSupabase,
-  fetchUserRevisionSessionsFromSupabase,
+  fetchUserRevisionSessionsResult,
 } from "@/lib/supabase";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
     const user = await getAuthenticatedUser(req);
     if (!user) return unauthorizedResponse();
 
-    const sessions = await fetchUserRevisionSessionsFromSupabase(user.id);
-    return NextResponse.json({ ok: true, sessions });
+    const result = await fetchUserRevisionSessionsResult(user.id);
+    if (!result.ok) {
+      return NextResponse.json(
+        { ok: false, error: result.error || "Failed to fetch revision sessions" },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({ ok: true, sessions: result.sessions });
   } catch (err: any) {
     return NextResponse.json(
       { ok: false, error: err.message || "Failed to fetch revision sessions" },

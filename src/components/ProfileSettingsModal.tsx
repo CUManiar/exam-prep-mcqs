@@ -111,6 +111,11 @@ export function ProfileSettingsModal({
     setShowDeleteConfirm(false);
     setError("");
     setAiConfig(getRevisionConfig());
+    const handleAiChanged = () => setAiConfig(getRevisionConfig());
+    window.addEventListener("upsc-ai-config-changed", handleAiChanged);
+    return () => {
+      window.removeEventListener("upsc-ai-config-changed", handleAiChanged);
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
