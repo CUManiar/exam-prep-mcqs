@@ -1,4 +1,5 @@
 import { reviewMarks, signedMarks } from "../src/lib/markDisplay.ts";
+import { mergeAttemptPreserveNewerNotes } from "../src/lib/attemptMerge.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -1167,4 +1168,55 @@ test("Prior paper per-question marks schedules, section headings, and legacy hyd
   );
   assert.equal(tagParsed[0].maxMarks, 1);
   assert.equal(tagParsed[0].wordLimit, 20);
+});
+
+test("Stale tab save merges without wiping newer LLM comments or strategy notes", () => {
+  const existing = {
+    id: "att_1",
+    generalNotes: "Overall test comment from LLM",
+    userSubmissionPdfUrl: "https://example.com/booklet.pdf",
+    answers: {
+      1: {
+        questionNo: 1,
+        selected: "attempted",
+        evaluationComment: "Great definition",
+        evaluationSource: "mcp",
+        evaluationUpdatedAt: "2026-12-19T12:00:00.000Z",
+        note: "Student scratchpad",
+      },
+      2: {
+        questionNo: 2,
+        selected: "attempted",
+        evaluationComment: "Old comment",
+        evaluationSource: "mcp",
+        evaluationUpdatedAt: "2026-12-19T10:00:00.000Z",
+      },
+    },
+  };
+  const staleIncoming = {
+    id: "att_1",
+    generalNotes: "",
+    answers: {
+      1: {
+        questionNo: 1,
+        selected: "attempted",
+        reviewed: true,
+      },
+      2: {
+        questionNo: 2,
+        selected: "attempted",
+        evaluationComment: "Newer manual comment",
+        evaluationSource: "manual",
+        evaluationUpdatedAt: "2026-12-19T13:00:00.000Z",
+      },
+    },
+  };
+
+  const merged = mergeAttemptPreserveNewerNotes(staleIncoming, existing);
+  assert.equal(merged.generalNotes, "Overall test comment from LLM");
+  assert.equal(merged.userSubmissionPdfUrl, "https://example.com/booklet.pdf");
+  assert.equal(merged.answers[1].reviewed, true);
+  assert.equal(merged.answers[1].evaluationComment, "Great definition");
+  assert.equal(merged.answers[1].note, "Student scratchpad");
+  assert.equal(merged.answers[2].evaluationComment, "Newer manual comment");
 });
