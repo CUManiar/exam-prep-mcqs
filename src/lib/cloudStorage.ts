@@ -87,12 +87,25 @@ export async function uploadFile(
         buffer = Buffer.from(ab);
       }
 
-      const { error } = await supabase.storage
+      let { error } = await supabase.storage
         .from("papers")
         .upload(cleanPath, buffer, {
           contentType,
           upsert: true,
         });
+
+      if (error && /bucket.*not\s*found/i.test(error.message || "")) {
+        await supabase.storage
+          .createBucket("papers", { public: true })
+          .catch(() => {});
+        const retry = await supabase.storage
+          .from("papers")
+          .upload(cleanPath, buffer, {
+            contentType,
+            upsert: true,
+          });
+        error = retry.error;
+      }
 
       if (!error) {
         const { data } = supabase.storage

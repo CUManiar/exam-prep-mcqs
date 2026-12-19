@@ -523,6 +523,7 @@ export function PdfViewer({
       {viewMode === "canvas" ? (
         <div
           ref={containerRef}
+          data-review-scroll-canvas={enableScrollShortcuts ? "" : undefined}
           className="relative flex-1 w-full h-full min-h-0 overflow-auto bg-slate-200/70 p-2 sm:p-4 flex flex-col items-center select-none"
           style={{ WebkitOverflowScrolling: "touch" }}
         >

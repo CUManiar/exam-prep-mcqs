@@ -1,6 +1,14 @@
 "use client";
 
+import { signedMarks } from "../lib/markDisplay";
+
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  separatePractice,
+  readPractice,
+  savePractice,
+  clearPractice,
+} from "../lib/parallelPractice";
 import { useRouter } from "next/navigation";
 import {
   QuestionPaper,
@@ -16,7 +24,6 @@ import {
   getStandardTimeMinutes,
   getPaperDisplayTitle,
   getAttemptPercentage,
-  getSubjectiveAssessmentFraction,
   SUBJECTIVE_ASSESSMENT_META,
   isCsatPaper,
 } from "../lib/defaults";
@@ -27,14 +34,27 @@ import {
   getCustomPapers,
 } from "../lib/storage";
 import {
-  parseQuestionnaireMarkdown,
+  hydratePaperParsedQuestions,
   parseMarkdownHeader,
 } from "../lib/markdownPaperParser";
+import {
+  computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionScoredMarks,
+  getSubjectiveScopeLabel,
+  inferSubjectiveTestScope,
+  isAttemptIncludedInSubjectiveDashboard,
+  isSubjectiveQuestionAttempted,
+  SUBJECTIVE_SUBMISSION_RULES,
+} from "../lib/subjective";
+import { uploadSubmissionFiles } from "../lib/submissionUpload";
 import { saveUserDraftToSupabase } from "../lib/supabase";
 import { useApp } from "../context/AppContext";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { ConfirmationModal } from "./ConfirmationModal";
 import { PdfViewer } from "./PdfViewer";
+import { ConfidencePicker } from "./ConfidencePicker";
 import { InteractiveQuestionCard } from "./InteractiveQuestionCard";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
@@ -51,7 +71,6 @@ import {
   XCircle,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   BookOpen,
   Edit3,
   UploadCloud,
@@ -98,6 +117,13 @@ export function ExamSessionView({
   const router = useRouter();
   const { currentUser } = useApp();
 
+  const isolated = separatePractice(paper.id);
+  const owner = currentUser?.id || "guest";
+  const closing = useRef(false);
+  const clearExamDraft = () => {
+    if (isolated) clearPractice(owner, paper.id);
+    else clearActiveDraft();
+  };
   const effectiveDraft = useMemo(() => {
     if (
       initialDraft &&
@@ -106,33 +132,37 @@ export function ExamSessionView({
     ) {
       return initialDraft;
     }
+    if (isolated) return readPractice(owner, paper.id);
     const local = typeof window !== "undefined" ? getActiveDraft() : null;
     if (local && local.paperId === paper.id && local.mode === mode) {
       return local;
     }
     return null;
-  }, [initialDraft, paper.id, mode]);
+  }, [initialDraft, paper.id, mode, isolated, owner]);
 
   const effectivePaper = useMemo<QuestionPaper>(() => {
     let p = { ...paper };
-    if (!p.parsedQuestions || p.parsedQuestions.length === 0) {
-      if (p.markdownContent) {
-        p.parsedQuestions = parseQuestionnaireMarkdown(p.markdownContent);
-      } else if (
-        p.qpUrl?.startsWith("local://") ||
-        p.id.startsWith("custom_md_")
-      ) {
-        const local = getCustomPapers().find((cp) => cp.id === p.id);
-        if (local?.parsedQuestions?.length) {
-          p = { ...local, ...p, parsedQuestions: local.parsedQuestions };
-        } else if (local?.markdownContent) {
-          p = {
-            ...local,
-            ...p,
-            parsedQuestions: parseQuestionnaireMarkdown(local.markdownContent),
-          };
-        }
+    if (
+      (!p.parsedQuestions || p.parsedQuestions.length === 0) &&
+      !p.markdownContent &&
+      (p.qpUrl?.startsWith("local://") || p.id.startsWith("custom_md_"))
+    ) {
+      const local = getCustomPapers().find((cp) => cp.id === p.id);
+      if (local) {
+        p = {
+          ...local,
+          ...p,
+          parsedQuestions:
+            p.parsedQuestions && p.parsedQuestions.length > 0
+              ? p.parsedQuestions
+              : local.parsedQuestions,
+          markdownContent: p.markdownContent || local.markdownContent,
+        };
       }
+    }
+    const hydratedQs = hydratePaperParsedQuestions(p);
+    if (hydratedQs !== p.parsedQuestions) {
+      p = { ...p, parsedQuestions: hydratedQs };
     }
     if ((!p.instructions || p.instructions.length === 0) && p.markdownContent) {
       p.instructions = parseMarkdownHeader(p.markdownContent).instructions;
@@ -164,9 +194,10 @@ export function ExamSessionView({
   const [filterMode, setFilterMode] = useState<
     "all" | "attempted" | "unattempted" | "flagged"
   >("all");
-  const [showNoteBox, setShowNoteBox] = useState<boolean>(true);
+  const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState<boolean>(false);
   const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
+  const handleFinishExamRef = useRef<() => void>(() => {});
   const [solutionModalOpen, setSolutionModalOpen] = useState<boolean>(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [paletteViewMode, setPaletteViewMode] = useState<"grid" | "omr">(
@@ -253,6 +284,10 @@ export function ExamSessionView({
   // Subjective (Mains) handwritten scan & upload state
   const [showSubjectiveIntroModal, setShowSubjectiveIntroModal] =
     useState<boolean>(() => paper.examType === "subjective");
+  const [includeInSubjectiveDashboard, setIncludeInSubjectiveDashboard] =
+    useState<boolean>(() =>
+      isAttemptIncludedInSubjectiveDashboard(undefined, paper),
+    );
   const [isScanUploadPhase, setIsScanUploadPhase] = useState<boolean>(false);
   const [userSubmissionFile, setUserSubmissionFile] = useState<File | null>(
     null,
@@ -262,6 +297,7 @@ export function ExamSessionView({
     useState<boolean>(false);
   const [bookletEvalError, setBookletEvalError] = useState<string | null>(null);
   const evalAbortControllerRef = useRef<AbortController | null>(null);
+  const timeUpUploadTriggeredRef = useRef<boolean>(false);
 
   const handleAbortBookletEvaluation = useCallback(() => {
     if (evalAbortControllerRef.current) {
@@ -306,13 +342,10 @@ export function ExamSessionView({
       }
     }
   }, [isScanUploadPhase, submissionFiles, aiEvalProvider]);
-  const [isUploadingScan, setIsUploadingScan] = useState<boolean>(false);
   const [fullBookletUrl, setFullBookletUrl] = useState<string | undefined>(
     undefined,
   );
-  const [fullBookletName, setFullBookletName] = useState<string | undefined>(
-    undefined,
-  );
+  const [fullBookletPageUrls, setFullBookletPageUrls] = useState<string[]>([]);
 
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -533,12 +566,13 @@ export function ExamSessionView({
     }
   };
 
-  const handleConfirmExit = () => {
+  const handleConfirmExit = useCallback(() => {
     setShowExitConfirm(false);
     // When user exits mock test midway, it is NOT counted in attempts
-    clearActiveDraft();
+    closing.current = true;
+    clearExamDraft();
     onExit();
-  };
+  }, [clearExamDraft, onExit]);
 
   const timeLimitMinutes =
     paper.timeMinutes || getStandardTimeMinutes(paper.category, paper.examType);
@@ -549,6 +583,12 @@ export function ExamSessionView({
     effectivePaper.markdownContent ||
     effectivePaper.qpUrl?.startsWith("local://") ||
     effectivePaper.parsedQuestions?.length,
+  );
+  const interactiveVisible = Boolean(
+    effectivePaper.parsedQuestions?.length &&
+    (leftViewMode === "interactive" ||
+      !effectivePaper.qpUrl ||
+      effectivePaper.qpUrl.startsWith("local://")),
   );
   const isSubjectiveScanPaper = isSubjective && !isMarkdownPaper;
 
@@ -758,8 +798,12 @@ export function ExamSessionView({
       !isScanUploadPhase &&
       !isPaused
     ) {
-      if (isSubjectiveScanPaper) {
-        setIsScanUploadPhase(true);
+      if (isSubjective || isSubjectiveScanPaper) {
+        if (!timeUpUploadTriggeredRef.current) {
+          timeUpUploadTriggeredRef.current = true;
+          setIsPaused(true);
+          setIsScanUploadPhase(true);
+        }
       } else {
         handleFinishExam();
       }
@@ -770,6 +814,7 @@ export function ExamSessionView({
     totalTimeSeconds,
     isScanUploadPhase,
     isPaused,
+    isSubjective,
     isSubjectiveScanPaper,
   ]);
 
@@ -1003,6 +1048,26 @@ export function ExamSessionView({
           setShowShortcutsModal(false);
           return;
         }
+        if (showFinishConfirm && !isSubmittingExam) {
+          setShowFinishConfirm(false);
+          return;
+        }
+      }
+
+      // Quit exam without saving - cmd/ctrl + q
+      // Note: macOS browsers may reserve Cmd+Q at the OS/app level unless running as a PWA or Ctrl+Q.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "q"
+      ) {
+        if (!isSubmittingExam) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleConfirmExit();
+        }
+        return;
       }
 
       const target = e.target as HTMLElement | null;
@@ -1024,6 +1089,29 @@ export function ExamSessionView({
           target.blur();
           return;
         }
+        // Submit / finish exam: cmd/ctrl + enter even while focused in a text box
+        if (
+          (e.metaKey || e.ctrlKey) &&
+          (e.key === "Enter" || e.key === "Return") &&
+          !isPaused &&
+          !showFinishConfirm &&
+          !showShortcutsModal &&
+          !solutionModalOpen &&
+          !isScanUploadPhase &&
+          !(isSubjective && showSubjectiveIntroModal)
+        ) {
+          e.preventDefault();
+          target.blur();
+          if (currentQuestion !== null) {
+            flushNoteDraftForQ(currentQuestion);
+          }
+          if (isSubjective || isSubjectiveScanPaper) {
+            setIsScanUploadPhase(true);
+          } else {
+            setShowFinishConfirm(true);
+          }
+          return;
+        }
         // Do not intercept regular typing
         return;
       }
@@ -1037,6 +1125,32 @@ export function ExamSessionView({
           e.preventDefault();
           setExamPaused(false);
           return;
+        }
+        return;
+      }
+
+      // Submit / finish exam - cmd/ctrl + enter (opens review / scan upload phase)
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key === "Enter" || e.key === "Return")
+      ) {
+        if (
+          !showFinishConfirm &&
+          !showShortcutsModal &&
+          !solutionModalOpen &&
+          !isScanUploadPhase &&
+          !(isSubjective && showSubjectiveIntroModal) &&
+          !isSubmittingExam
+        ) {
+          e.preventDefault();
+          if (currentQuestion !== null) {
+            flushNoteDraftForQ(currentQuestion);
+          }
+          if (isSubjective || isSubjectiveScanPaper) {
+            setIsScanUploadPhase(true);
+          } else {
+            setShowFinishConfirm(true);
+          }
         }
         return;
       }
@@ -1060,9 +1174,23 @@ export function ExamSessionView({
         return;
       }
 
+      // Allow finalizing the submission review screen via Enter/Return
+      if (showFinishConfirm) {
+        if (
+          (e.key === "Enter" || e.key === "Return") &&
+          !e.altKey &&
+          !e.shiftKey &&
+          !isSubmittingExam &&
+          !(target && target.closest("button, a, select, input, textarea"))
+        ) {
+          e.preventDefault();
+          handleFinishExamRef.current();
+        }
+        return;
+      }
+
       if (
         showShortcutsModal ||
-        showFinishConfirm ||
         solutionModalOpen ||
         (isSubjective && showSubjectiveIntroModal)
       ) {
@@ -1183,8 +1311,11 @@ export function ExamSessionView({
     isPaused,
     showShortcutsModal,
     showFinishConfirm,
+    isSubmittingExam,
+    isScanUploadPhase,
     solutionModalOpen,
     isSubjective,
+    isSubjectiveScanPaper,
     showSubjectiveIntroModal,
     isClozeQuestion,
     handleSelectOption,
@@ -1193,6 +1324,7 @@ export function ExamSessionView({
     handleToggleFlag,
     handleSetConfidence,
     flushNoteDraftForQ,
+    handleConfirmExit,
   ]);
 
   // Real-time automatic persistence to localStorage, Supabase & server
@@ -1222,6 +1354,12 @@ export function ExamSessionView({
       };
       // Local storage keeps the current tab resilient. Authenticated users
       // sync the cross-device draft through Supabase below.
+      if (closing.current) return;
+      if (isolated) {
+        if (!savePractice(owner, draft))
+          console.warn("Could not save local practice progress");
+        return;
+      }
       saveActiveDraft(draft);
 
       if (currentUser?.id) {
@@ -1233,6 +1371,8 @@ export function ExamSessionView({
     [
       paper.id,
       paper.label,
+      isolated,
+      owner,
       mode,
       currentQuestion,
       answers,
@@ -1343,28 +1483,6 @@ export function ExamSessionView({
     }));
   };
 
-  // Upload complete exam handwritten answer booklet (Single PDF for entire mock)
-  const handleUploadFullBooklet = async (file: File) => {
-    setIsUploadingScan(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/upload-submission", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (data.ok) {
-        setFullBookletUrl(data.url);
-        setFullBookletName(data.fileName);
-      }
-    } catch (err) {
-      console.error("Failed to upload full booklet:", err);
-    } finally {
-      setIsUploadingScan(false);
-    }
-  };
-
   // Computed counts & status
   const isQuestionAnswered = (q?: QuestionAnswer) => {
     if (!q) return false;
@@ -1373,7 +1491,10 @@ export function ExamSessionView({
     }
     if (!isSubjective)
       return Boolean(q.selected && q.selected.trim().length > 0);
-    return q.selected === "attempted";
+    return isSubjectiveQuestionAttempted(
+      q,
+      Boolean(fullBookletUrl || submissionFiles.length > 0),
+    );
   };
 
   const allAnswerValues = Object.values(answers);
@@ -1393,17 +1514,6 @@ export function ExamSessionView({
   const guessCount = allAnswerValues.filter(
     (a) => a.confidence === "guess",
   ).length;
-
-  const confidenceCounts = useMemo(
-    () => ({
-      sure: sureCount,
-      fiftyFifty: fiftyFiftyCount,
-      elimination: eliminationCount,
-      guess: guessCount,
-      flagged: flaggedCount,
-    }),
-    [sureCount, fiftyFiftyCount, eliminationCount, guessCount, flaggedCount],
-  );
 
   const unattemptedCount = paper.totalQuestions - attemptedCount;
   const alteredCount = allAnswerValues.filter(
@@ -1428,14 +1538,27 @@ export function ExamSessionView({
     aiResult?: {
       answersOverride?: Record<number, QuestionAnswer>;
       overallFeedback?: string;
+      pageUrls?: string[];
     },
   ) => {
     if (isSubmittingExam) return;
     setIsSubmittingExam(true);
 
     try {
-      clearActiveDraft();
+      closing.current = true;
+      if (!isolated) clearExamDraft();
       const sourceAnswers = aiResult?.answersOverride || answers;
+      const resolvedPageUrls =
+        aiResult?.pageUrls && aiResult.pageUrls.length > 0
+          ? aiResult.pageUrls
+          : fullBookletPageUrls.length > 0
+            ? fullBookletPageUrls
+            : undefined;
+      const resolvedSubmissionUrl = submissionPdfBlobUrl || fullBookletUrl;
+      const hasAnySubmission = Boolean(
+        resolvedSubmissionUrl ||
+        (resolvedPageUrls && resolvedPageUrls.length > 0),
+      );
 
       let correctCount = 0;
       let incorrectCount = 0;
@@ -1443,8 +1566,6 @@ export function ExamSessionView({
       let alteredHarmCount = 0;
       let alteredBenefitCount = 0;
       let partialCount = 0;
-      let subjectiveScore = 0;
-      let subjectiveAssessmentPoints = 0;
       const subjectiveMarksPerQuestion =
         isSubjective && paper.totalQuestions > 0
           ? paper.totalMarks / paper.totalQuestions
@@ -1464,7 +1585,7 @@ export function ExamSessionView({
         const spentSecs = mode === "mock" ? qTimeSpent[i] || 0 : 0;
 
         let isCorrect: boolean | null = null;
-        let subjectiveAssessment = a.subjectiveAssessment;
+        const subjectiveAssessment = a.subjectiveAssessment;
         let subjectiveMarks = a.subjectiveMarks;
         const isCloze = isClozeQuestion(i);
         const qMeta = effectivePaper.parsedQuestions?.find(
@@ -1475,30 +1596,28 @@ export function ExamSessionView({
           paper.explanations?.[i] ||
           qMeta?.explanation;
 
+        const explicitQMax = isSubjective
+          ? getExplicitSubjectiveQuestionMaxMarks(i, effectivePaper)
+          : undefined;
+        const qMaxMarks = isSubjective
+          ? getSubjectiveQuestionMaxMarks(
+              i,
+              effectivePaper,
+              subjectiveMarksPerQuestion,
+              explicitQMax,
+            )
+          : subjectiveMarksPerQuestion;
+
         if (isCloze) {
-          // Cloze questions are subjective free-text responses.
-          // They are not auto-evaluated with heuristics; they remain Pending Evaluation (isCorrect: null)
-          // unless already graded or assessed by evaluator, teacher, or AI.
+          // Cloze questions are free-text responses; keep Pending unless graded.
           if (a.selected && a.selected.trim()) {
             if (a.subjectiveAssessment === "strong") {
               correctCount++;
               isCorrect = true;
-              if (isSubjective) {
-                subjectiveMarks =
-                  a.subjectiveMarks ?? subjectiveMarksPerQuestion;
-                subjectiveScore += subjectiveMarks;
-                subjectiveAssessmentPoints += 1;
-              }
               timeCorrectSum += spentSecs;
             } else if (a.subjectiveAssessment === "partial") {
               partialCount++;
               isCorrect = null;
-              if (isSubjective) {
-                subjectiveMarks =
-                  a.subjectiveMarks ?? subjectiveMarksPerQuestion * 0.5;
-                subjectiveScore += subjectiveMarks;
-                subjectiveAssessmentPoints += 0.5;
-              }
             } else if (a.subjectiveAssessment === "needs-work") {
               incorrectCount++;
               isCorrect = false;
@@ -1509,38 +1628,24 @@ export function ExamSessionView({
             }
           }
         } else if (isSubjective) {
+          // Subjective answers use assessment tags + numeric marks only (never isCorrect right/wrong flags)
+          isCorrect = null;
+          const qAttempted = isSubjectiveQuestionAttempted(a, hasAnySubmission);
           if (a.subjectiveMarks !== undefined) {
-            subjectiveScore += a.subjectiveMarks;
-            const maxQ =
-              subjectiveMarksPerQuestion > 0 ? subjectiveMarksPerQuestion : 10;
-            subjectiveAssessmentPoints += Math.min(
-              1,
-              Math.max(0, a.subjectiveMarks / maxQ),
-            );
-            if (a.subjectiveAssessment === "strong") {
-              correctCount++;
-              isCorrect = true;
-            } else if (a.subjectiveAssessment === "partial") {
-              partialCount++;
-            } else if (a.subjectiveAssessment === "needs-work") {
-              incorrectCount++;
-              isCorrect = false;
-            }
-          } else if (a.selected === "attempted") {
-            const fraction = getSubjectiveAssessmentFraction(
-              a.subjectiveAssessment,
-            );
-            subjectiveScore += subjectiveMarksPerQuestion * fraction;
-            subjectiveAssessmentPoints += fraction;
-            if (a.subjectiveAssessment === "strong") {
-              correctCount++;
-              isCorrect = true;
-            } else if (a.subjectiveAssessment === "partial") {
-              partialCount++;
-            } else if (a.subjectiveAssessment === "needs-work") {
-              incorrectCount++;
-              isCorrect = false;
-            }
+            subjectiveMarks = getSubjectiveQuestionScoredMarks({
+              maxMarks: qMaxMarks,
+              explicitMaxMarks: explicitQMax,
+              assessment: a.subjectiveAssessment,
+              subjectiveMarks: a.subjectiveMarks,
+              isAttempted: qAttempted,
+            });
+          } else if (qAttempted && a.subjectiveAssessment) {
+            subjectiveMarks = getSubjectiveQuestionScoredMarks({
+              maxMarks: qMaxMarks,
+              explicitMaxMarks: explicitQMax,
+              assessment: a.subjectiveAssessment,
+              isAttempted: true,
+            });
           }
         } else if (a.selected) {
           if (correctAns && a.selected.toUpperCase().trim() === correctAns) {
@@ -1554,9 +1659,10 @@ export function ExamSessionView({
           }
         }
 
-        // Check alteration nuance in Mock mode (exclude cloze free-text questions)
+        // Check alteration nuance in Mock mode (exclude cloze & subjective questions)
         if (
           mode === "mock" &&
+          !isSubjective &&
           !isCloze &&
           a.changesCount &&
           a.changesCount > 0
@@ -1577,7 +1683,9 @@ export function ExamSessionView({
 
         const effectiveCorrectAnswer = isCloze
           ? rawCorrect || qMeta?.answer || undefined
-          : correctAns;
+          : isSubjective
+            ? undefined
+            : correctAns;
 
         const isEphemeralPaper =
           paper.id.startsWith("retest-") || paper.qpUrl?.startsWith("local://");
@@ -1587,7 +1695,7 @@ export function ExamSessionView({
           confidence: a.selected ? a.confidence : undefined,
           correctAnswer: effectiveCorrectAnswer,
           explanation: explanation || undefined,
-          ...(isEphemeralPaper && qMeta
+          ...((isEphemeralPaper || isCorrect === false) && qMeta
             ? {
                 questionText: a.questionText || qMeta.text,
                 options: a.options || qMeta.options,
@@ -1596,15 +1704,21 @@ export function ExamSessionView({
           isCorrect,
           subjectiveAssessment,
           subjectiveMarks,
+          ...(isSubjective && explicitQMax !== undefined
+            ? { maxMarks: explicitQMax }
+            : {}),
           timeSpentSeconds: spentSecs,
+          citation: qMeta?.citation ?? a.citation,
           subject: a.subject || qMeta?.subject || undefined,
+          chapter: a.chapter || qMeta?.chapter,
           topic: a.topic || qMeta?.topic || undefined,
           previousYears: a.previousYears || qMeta?.previousYears || undefined,
         };
       }
 
-      const effectiveCorrectMarks =
-        Number(paper.correctMarks) > 0
+      const effectiveCorrectMarks = isSubjective
+        ? 0
+        : Number(paper.correctMarks) > 0
           ? Number(paper.correctMarks)
           : paper.totalQuestions > 0 && Number(paper.totalMarks) > 0
             ? Math.round(
@@ -1614,27 +1728,54 @@ export function ExamSessionView({
               ? 2.5
               : 2.0;
 
-      const effectiveIncorrectMarks =
-        paper.incorrectMarks !== undefined && Number(paper.incorrectMarks) >= 0
+      const effectiveIncorrectMarks = isSubjective
+        ? 0
+        : paper.incorrectMarks !== undefined &&
+            Number(paper.incorrectMarks) >= 0
           ? Number(paper.incorrectMarks)
           : isCsatPaper(paper)
             ? 0.833
             : 0.667;
 
-      const calculatedScore = isSubjective
-        ? subjectiveScore
+      const subjMetrics = isSubjective
+        ? computeSubjectiveAttemptMetrics(
+            {
+              answers: finalAnswers,
+              totalQuestions: paper.totalQuestions,
+              totalMarks: effectivePaper.totalMarks,
+              maxScore: effectivePaper.totalMarks,
+              userSubmissionPdfUrl: resolvedSubmissionUrl,
+              userSubmissionPageUrls: resolvedPageUrls,
+            },
+            effectivePaper,
+          )
+        : null;
+
+      const calculatedScore = subjMetrics
+        ? subjMetrics.score
         : correctCount * effectiveCorrectMarks +
           partialCount * (effectiveCorrectMarks * 0.5) -
           incorrectCount * effectiveIncorrectMarks;
-      const maxScore =
-        Number(paper.totalMarks) > 0
+      const maxScore = subjMetrics
+        ? subjMetrics.maxScore
+        : Number(paper.totalMarks) > 0
           ? Number(paper.totalMarks)
           : paper.totalQuestions * effectiveCorrectMarks;
-      const accuracyPct =
-        attemptedCount > 0
-          ? (isSubjective
-              ? subjectiveAssessmentPoints / attemptedCount
-              : correctCount / attemptedCount) * 100
+      const finalAnswered = subjMetrics ? subjMetrics.answered : attemptedCount;
+      const finalUnattempted = subjMetrics
+        ? subjMetrics.unattempted
+        : unattemptedCount;
+      const finalCorrect = subjMetrics ? subjMetrics.strongCount : correctCount;
+      const finalPartial = subjMetrics
+        ? subjMetrics.partialCount
+        : partialCount;
+      const finalIncorrect = subjMetrics
+        ? subjMetrics.needsWorkCount
+        : incorrectCount;
+      const accuracyPct = subjMetrics
+        ? subjMetrics.attemptYieldPct
+        : finalAnswered > 0
+          ? (finalCorrect / finalAnswered) * 100
           : 0;
 
       const activeQuestionSeconds = Math.max(
@@ -1642,13 +1783,13 @@ export function ExamSessionView({
         elapsedSeconds - idleTimeSeconds,
       );
       const avgTimePerQuestion =
-        attemptedCount > 0
-          ? Math.round(activeQuestionSeconds / attemptedCount)
+        finalAnswered > 0
+          ? Math.round(activeQuestionSeconds / finalAnswered)
           : 0;
       const avgTimeCorrect =
-        correctCount > 0 ? Math.round(timeCorrectSum / correctCount) : 0;
+        finalCorrect > 0 ? Math.round(timeCorrectSum / finalCorrect) : 0;
       const avgTimeIncorrect =
-        incorrectCount > 0 ? Math.round(timeIncorrectSum / incorrectCount) : 0;
+        finalIncorrect > 0 ? Math.round(timeIncorrectSum / finalIncorrect) : 0;
 
       const attempt: Attempt = {
         id: `attempt_${Date.now()}`,
@@ -1667,11 +1808,11 @@ export function ExamSessionView({
         durationSeconds: elapsedSeconds,
         idleTimeSeconds,
         overtimeSeconds: isOvertime ? overtimeSeconds : 0,
-        answered: attemptedCount,
-        correct: correctCount,
-        partial: partialCount,
-        incorrect: incorrectCount,
-        unattempted: unattemptedCount,
+        answered: finalAnswered,
+        correct: finalCorrect,
+        partial: finalPartial,
+        incorrect: finalIncorrect,
+        unattempted: finalUnattempted,
         score: Math.round(calculatedScore * 100) / 100,
         maxScore: Math.round(maxScore * 100) / 100,
         percentagePct: getAttemptPercentage({
@@ -1690,15 +1831,26 @@ export function ExamSessionView({
         alteredBenefitCount,
         answers: finalAnswers,
         generalNotes: aiResult?.overallFeedback || undefined,
-        userSubmissionPdfUrl: submissionPdfBlobUrl || fullBookletUrl,
+        userSubmissionPdfUrl: resolvedSubmissionUrl,
+        ...(resolvedPageUrls && resolvedPageUrls.length > 0
+          ? { userSubmissionPageUrls: resolvedPageUrls }
+          : {}),
+        ...(isSubjective ? { includeInSubjectiveDashboard } : {}),
       };
 
       await Promise.resolve(onFinish(attempt));
     } catch (err) {
+      closing.current = false;
       console.error("Failed to finish exam session:", err);
       setIsSubmittingExam(false);
     }
   };
+
+  useEffect(() => {
+    handleFinishExamRef.current = () => {
+      void handleFinishExam();
+    };
+  });
 
   const currentQObj = (currentQuestion !== null
     ? answers[currentQuestion]
@@ -1739,7 +1891,7 @@ export function ExamSessionView({
   return (
     <div className="exam-session-shell bg-slate-50 text-slate-800 font-sans">
       {/* Top Session Bar - Highly Responsive 2-Row Layout */}
-      <div className="flex flex-col border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 gap-2 shrink-0 shadow-2xs">
+      <div className="session-controls flex flex-col border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 gap-2 shrink-0 shadow-2xs">
         {/* Top Row: Exit, Pause, Solution Key, Title & Mode, Continuous Timer, Finish Exam */}
         <div className="flex items-center justify-between gap-2">
           {/* Exit, Pause & Title */}
@@ -1789,8 +1941,7 @@ export function ExamSessionView({
               </span>
               {paper.id.startsWith("retest-ca-") && (
                 <span className="block text-[10px] font-semibold text-amber-700 truncate">
-                  AI Generated · Session-only (not stored in DB). Leaving
-                  discards this quiz.
+                  AI quiz · Discarded on exit
                 </span>
               )}
             </div>
@@ -1889,12 +2040,19 @@ export function ExamSessionView({
 
             <button
               disabled={isSubmittingExam}
+              title={
+                isSubjective
+                  ? "Submit exam (⌘+Enter / Ctrl+Enter)"
+                  : "Finish & review exam (⌘+Enter / Ctrl+Enter)"
+              }
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               onClick={() => {
                 if (isSubmittingExam) return;
+                if (currentQuestion !== null) {
+                  flushNoteDraftForQ(currentQuestion);
+                }
                 if (isSubjective || isSubjectiveScanPaper) {
                   setIsScanUploadPhase(true);
-                } else if (isSubjective) {
-                  handleFinishExam();
                 } else {
                   setShowFinishConfirm(true);
                 }
@@ -1909,6 +2067,9 @@ export function ExamSessionView({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
               <span>{isSubjective ? "Submit" : "Finish"}</span>
+              <kbd className="hidden sm:inline-flex items-center rounded border border-white/30 bg-white/15 px-1 py-0.2 font-mono text-[10px] font-semibold leading-none text-white/95">
+                ⌘↵
+              </kbd>
             </button>
           </div>
         </div>
@@ -1916,25 +2077,47 @@ export function ExamSessionView({
         {/* Second Row: Counters & Mobile/Tablet View Switcher */}
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
           {/* Status Counters */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-[11px] font-medium sm:gap-3 sm:text-xs">
-            <div className="flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              <span>Answered: {attemptedCount}</span>
+          <div className="exam-counts flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-xs font-semibold tabular-nums sm:gap-2.5">
+            <div className="flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-emerald-900 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-emerald-600" />
+              <span>
+                Answered:{" "}
+                <strong className="font-mono font-bold text-emerald-950">
+                  {attemptedCount}
+                </strong>
+              </span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-              <span>Unanswered: {unattemptedCount}</span>
+            <div className="flex items-center gap-1.5 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-slate-800 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-slate-500" />
+              <span>
+                <span className="hidden lg:inline">Unanswered</span>
+                <span className="lg:hidden">Left</span>:{" "}
+                <strong className="font-mono font-bold text-slate-950">
+                  {unattemptedCount}
+                </strong>
+              </span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              <span>Flagged: {flaggedCount}</span>
+            <div className="flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-amber-900 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              <span>
+                Flagged:{" "}
+                <strong className="font-mono font-bold text-amber-950">
+                  {flaggedCount}
+                </strong>
+              </span>
             </div>
           </div>
 
           {/* Mobile/Tablet Controls (< lg) */}
-          <div className="flex lg:hidden items-center gap-1 shrink-0 text-[11px]">
+          <div
+            className={
+              interactiveVisible && currentQuestion !== null
+                ? "hidden"
+                : "flex lg:hidden items-center gap-1 shrink-0 text-[11px]"
+            }
+          >
             {isMarkdownPaper ? (
               <button
                 type="button"
@@ -2033,9 +2216,7 @@ export function ExamSessionView({
                   </div>
                 )}
 
-              {leftViewMode === "interactive" ||
-              !effectivePaper.qpUrl ||
-              effectivePaper.qpUrl.startsWith("local://") ? (
+              {interactiveVisible ? (
                 <InteractiveQuestionCard
                   paper={effectivePaper}
                   currentQuestion={currentQuestion}
@@ -2047,7 +2228,6 @@ export function ExamSessionView({
                   mode={mode}
                   idleTimeSeconds={idleTimeSeconds}
                   fontScale={fontScale}
-                  confidenceCounts={confidenceCounts}
                   onSelectOption={handleSelectOption}
                   onUpdateAnswer={handleUpdateAnswer}
                   onClearOption={handleClearSelection}
@@ -2057,9 +2237,7 @@ export function ExamSessionView({
                     currentQuestion !== null &&
                     handleToggleFlag(currentQuestion)
                   }
-                  onSetConfidence={(qNo, conf) =>
-                    handleSetConfidence(qNo, conf)
-                  }
+                  onSetConfidence={handleSetConfidence}
                   onOpenPalette={() => setIsMobilePaletteOpen(true)}
                   onOpenScratchpad={() => setIsMobileScratchpadOpen(true)}
                   hasScratchpadNote={
@@ -2106,131 +2284,148 @@ export function ExamSessionView({
           )}
 
           {/* Quick-Answer Sticky Bar when viewing full-screen Paper on Mobile/Tablet */}
-          {mobileTab === "paper" && (
-            <div className="lg:hidden sticky bottom-0 z-30 flex items-center justify-between bg-white/95 backdrop-blur-md border-t border-slate-200 p-2 gap-2 shadow-lg shrink-0">
-              {currentQuestion === null ? (
-                <div className="flex items-center justify-between w-full gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[11px] sm:text-xs text-slate-700 font-medium truncate">
-                      📖 Instructions / Reading Buffer
-                    </span>
-                    <span className="text-[10px] font-mono text-indigo-700 shrink-0 font-bold">
-                      ⏱ {formatTimeSeconds(idleTimeSeconds)}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => navigateToQuestion(1)}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs hover:bg-indigo-700 shrink-0"
-                  >
-                    <span>Begin</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+          {mobileTab === "paper" && !interactiveVisible && (
+            <div className="lg:hidden shrink-0 bg-white">
+              {currentQuestion !== null && currentQuestionHasOptions && (
+                <div className="px-2 pt-2">
+                  <ConfidencePicker
+                    value={currentQObj.confidence}
+                    onSelect={(level) =>
+                      handleSetConfidence(currentQuestion, level)
+                    }
+                  />
                 </div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-1 shrink-0">
+              )}
+              <div className="exam-quick-bar lg:hidden sticky bottom-0 z-30 flex items-center justify-between bg-white/95 backdrop-blur-md border-t border-slate-200 p-2 gap-2 shadow-lg shrink-0">
+                {currentQuestion === null ? (
+                  <div className="flex items-center justify-between w-full gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[11px] sm:text-xs text-slate-700 font-medium truncate">
+                        📖 Instructions / Reading Buffer
+                      </span>
+                      <span className="text-[10px] font-mono text-indigo-700 shrink-0 font-bold">
+                        ⏱ {formatTimeSeconds(idleTimeSeconds)}
+                      </span>
+                    </div>
                     <button
-                      disabled={currentQuestion <= 1}
-                      onClick={() =>
-                        navigateToQuestion((prev) =>
-                          Math.max(1, (prev || 1) - 1),
-                        )
-                      }
-                      className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      onClick={() => navigateToQuestion(1)}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs hover:bg-indigo-700 shrink-0"
                     >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <span className="text-xs font-bold text-slate-900 px-1">
-                      Q{currentQuestion}
-                    </span>
-                    <button
-                      disabled={currentQuestion >= paper.totalQuestions}
-                      onClick={() =>
-                        navigateToQuestion((prev) =>
-                          Math.min(paper.totalQuestions, (prev || 1) + 1),
-                        )
-                      }
-                      className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
-                    >
-                      <ChevronRight className="h-4 w-4" />
+                      <span>Begin</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        aria-label="Previous question"
+                        disabled={currentQuestion <= 1}
+                        onClick={() =>
+                          navigateToQuestion((prev) =>
+                            Math.max(1, (prev || 1) - 1),
+                          )
+                        }
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="text-xs font-bold text-slate-900 px-1">
+                        Q{currentQuestion}
+                      </span>
+                      <button
+                        aria-label="Next question"
+                        disabled={currentQuestion >= paper.totalQuestions}
+                        onClick={() =>
+                          navigateToQuestion((prev) =>
+                            Math.min(paper.totalQuestions, (prev || 1) + 1),
+                          )
+                        }
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
 
-                  {/* Quick Options A, B, C, D */}
-                  {currentQuestionHasOptions ? (
-                    <div className="grid grid-cols-4 gap-1 flex-1 max-w-[200px] xs:max-w-[240px]">
-                      {["A", "B", "C", "D"].map((opt) => {
-                        const isSelected =
-                          currentQObj.selected?.toUpperCase() === opt;
-                        const correctAns =
-                          getCorrectAnswerForQ(currentQuestion);
-                        const isRevealed = revealedAnswers[currentQuestion];
-                        const isCorrectChoice =
-                          correctAns && opt === correctAns;
+                    {/* Quick Options A, B, C, D */}
+                    {currentQuestionHasOptions ? (
+                      <div className="quick-options grid grid-cols-4 gap-2 flex-1">
+                        {["A", "B", "C", "D"].map((opt) => {
+                          const isSelected =
+                            currentQObj.selected?.toUpperCase() === opt;
+                          const correctAns =
+                            getCorrectAnswerForQ(currentQuestion);
+                          const isRevealed = revealedAnswers[currentQuestion];
+                          const isCorrectChoice =
+                            correctAns && opt === correctAns;
 
-                        let s =
-                          "bg-white border-slate-200 text-slate-800 hover:border-slate-400";
-                        if (isSelected)
-                          s =
-                            "bg-indigo-600 border-indigo-600 text-white font-bold shadow-xs";
+                          let s =
+                            "bg-white border-slate-200 text-slate-800 hover:border-slate-400";
+                          if (isSelected)
+                            s =
+                              "bg-indigo-600 border-indigo-600 text-white font-bold shadow-xs";
 
-                        // Practice mode live feedback: red for wrong, green for correct!
-                        if (isPractice) {
-                          if (currentQObj.selected && correctAns) {
-                            if (isSelected) {
-                              s = isCorrectChoice
-                                ? "bg-emerald-600 border-emerald-600 text-white font-bold"
-                                : "bg-rose-600 border-rose-600 text-white font-bold";
-                            } else if (isCorrectChoice) {
+                          // Practice mode live feedback: red for wrong, green for correct!
+                          if (isPractice) {
+                            if (currentQObj.selected && correctAns) {
+                              if (isSelected) {
+                                s = isCorrectChoice
+                                  ? "bg-emerald-600 border-emerald-600 text-white font-bold"
+                                  : "bg-rose-600 border-rose-600 text-white font-bold";
+                              } else if (isCorrectChoice) {
+                                s =
+                                  "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
+                              }
+                            } else if (isRevealed && isCorrectChoice) {
                               s =
                                 "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
                             }
-                          } else if (isRevealed && isCorrectChoice) {
-                            s =
-                              "bg-emerald-50 border-emerald-500 text-emerald-800 font-bold ring-1 ring-emerald-500";
                           }
-                        }
-                        return (
-                          <button
-                            key={opt}
-                            onClick={() =>
-                              handleSelectOption(currentQuestion, opt)
-                            }
-                            className={`h-9 rounded-lg border text-xs font-bold flex items-center justify-center transition-all ${s}`}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-indigo-700 font-medium truncate">
-                      Mains question
-                    </span>
-                  )}
+                          return (
+                            <button
+                              key={opt}
+                              aria-pressed={isSelected}
+                              onClick={() =>
+                                handleSelectOption(currentQuestion, opt)
+                              }
+                              className={`h-9 rounded-lg border text-xs font-bold flex items-center justify-center transition-all ${s}`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-indigo-700 font-medium truncate">
+                        {isSubjective ? "Mains" : "Text"}
+                      </span>
+                    )}
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleToggleFlag(currentQuestion)}
-                      className={`p-1.5 rounded-lg border text-xs ${
-                        currentQObj.flagged
-                          ? "bg-amber-50 text-amber-800 border-amber-300"
-                          : "bg-white border-slate-200 text-slate-600"
-                      }`}
-                    >
-                      <Bookmark
-                        className={`h-4 w-4 ${currentQObj.flagged ? "fill-amber-400" : ""}`}
-                      />
-                    </button>
-                    <button
-                      onClick={() => setMobileTab("questions")}
-                      className="px-2 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold whitespace-nowrap"
-                    >
-                      Questions →
-                    </button>
-                  </div>
-                </>
-              )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        aria-label="Flag question"
+                        aria-pressed={!!currentQObj.flagged}
+                        onClick={() => handleToggleFlag(currentQuestion)}
+                        className={`p-1.5 rounded-lg border text-xs ${
+                          currentQObj.flagged
+                            ? "bg-amber-50 text-amber-800 border-amber-300"
+                            : "bg-white border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Bookmark
+                          className={`h-4 w-4 ${currentQObj.flagged ? "fill-amber-400" : ""}`}
+                        />
+                      </button>
+                      <button
+                        onClick={() => setMobileTab("questions")}
+                        className="px-2 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold whitespace-nowrap"
+                      >
+                        Questions →
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -2331,72 +2526,11 @@ export function ExamSessionView({
               <>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 sm:gap-2">
-                    <span className="text-base sm:text-xl font-bold text-slate-900">
-                      Question {currentQuestion}
-                    </span>
-                    {currentQObj.selected && currentQuestionHasOptions && (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-2xs">
-                        <span className="text-[10px] uppercase font-bold text-indigo-200">
-                          Selected:
-                        </span>
-                        <span className="font-black text-white">
-                          Option {currentQObj.selected.toUpperCase()}
-                        </span>
+                    {!interactiveVisible && (
+                      <span className="text-sm font-semibold text-slate-900">
+                        Question {currentQuestion} of {paper.totalQuestions}
                       </span>
                     )}
-
-                    {/* Counts of Sure, 50:50, Eliminated, Guess and Flagged beside options selected */}
-                    <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-emerald-800"
-                        title={`${sureCount} questions marked Sure`}
-                      >
-                        <span>🎯 Sure</span>
-                        <span className="font-bold font-mono">
-                          ({sureCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800"
-                        title={`${fiftyFiftyCount} questions marked 50:50`}
-                      >
-                        <span>⚖️ 50:50</span>
-                        <span className="font-bold font-mono">
-                          ({fiftyFiftyCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-sky-800"
-                        title={`${eliminationCount} questions marked Eliminated`}
-                      >
-                        <span>✂️ Elim</span>
-                        <span className="font-bold font-mono">
-                          ({eliminationCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-purple-50 border border-purple-200/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-purple-800"
-                        title={`${guessCount} questions marked Guess`}
-                      >
-                        <span>🎲 Guess</span>
-                        <span className="font-bold font-mono">
-                          ({guessCount})
-                        </span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-100/70 border border-amber-300 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-900"
-                        title={`${flaggedCount} questions Flagged`}
-                      >
-                        <Bookmark className="h-3 w-3 fill-amber-600 text-amber-600" />
-                        <span>Flagged</span>
-                        <span className="font-bold font-mono">
-                          ({flaggedCount})
-                        </span>
-                      </span>
-                    </div>
-                    <span className="text-xs text-slate-500 font-medium">
-                      of {paper.totalQuestions}
-                    </span>
                     {mode === "mock" && !isSubjective && (
                       <span className="rounded bg-slate-100 border border-slate-200 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-mono font-semibold text-indigo-700">
                         ⏱ {qTimeSpent[currentQuestion] || 0}s
@@ -2508,10 +2642,10 @@ export function ExamSessionView({
                       <span>{currentQObj.flagged ? "Flagged" : "Flag"}</span>
                       {flaggedCount > 0 && (
                         <span
-                          className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
+                          className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.2 text-xs font-mono font-bold tabular-nums ${
                             currentQObj.flagged
                               ? "bg-amber-600 text-white"
-                              : "bg-amber-100 text-amber-800"
+                              : "bg-amber-100 text-amber-900"
                           }`}
                         >
                           {flaggedCount}
@@ -2581,101 +2715,14 @@ export function ExamSessionView({
 
                 {/* Elimination Certainty & Option Selection Section */}
                 {currentQuestionHasOptions ? (
-                  mode === "mock" || !isMarkdownPaper ? (
-                    <div className="mt-3 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3 sm:p-3.5 space-y-3 shadow-2xs">
-                      {/* Elimination Certainty Bar */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-800 tracking-tight">
-                            Elimination Certainty:
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">
-                            (Confidence level)
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/90 shadow-2xs">
-                          {(
-                            [
-                              {
-                                id: "sure",
-                                label: "Sure",
-                                count: sureCount,
-                                icon: "🎯",
-                                activeClass:
-                                  "bg-emerald-600 text-white shadow-xs font-bold ring-2 ring-emerald-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/60",
-                              },
-                              {
-                                id: "50-50",
-                                label: "50:50",
-                                count: fiftyFiftyCount,
-                                icon: "⚖️",
-                                activeClass:
-                                  "bg-amber-500 text-white shadow-xs font-bold ring-2 ring-amber-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-amber-700 hover:bg-amber-50/60",
-                              },
-                              {
-                                id: "elimination",
-                                label: "Elimination",
-                                count: eliminationCount,
-                                icon: "✂️",
-                                activeClass:
-                                  "bg-sky-600 text-white shadow-xs font-bold ring-2 ring-sky-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-sky-700 hover:bg-sky-50/60",
-                              },
-                              {
-                                id: "guess",
-                                label: "Guess",
-                                count: guessCount,
-                                icon: "🎲",
-                                activeClass:
-                                  "bg-purple-600 text-white shadow-xs font-bold ring-2 ring-purple-500/25",
-                                inactiveClass:
-                                  "text-slate-600 hover:text-purple-700 hover:bg-purple-50/60",
-                              },
-                            ] as const
-                          ).map((conf) => {
-                            const isConfSelected =
-                              currentQObj.confidence === conf.id;
-                            return (
-                              <button
-                                key={conf.id}
-                                type="button"
-                                onClick={() =>
-                                  handleSetConfidence(currentQuestion, conf.id)
-                                }
-                                title={
-                                  isConfSelected
-                                    ? `Certainty: ${conf.label} (${conf.count}) (Click to remove)`
-                                    : `Mark certainty: ${conf.label} (${conf.count})`
-                                }
-                                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                                  isConfSelected
-                                    ? `${conf.activeClass}`
-                                    : `${conf.inactiveClass}`
-                                }`}
-                              >
-                                <span className="text-xs">{conf.icon}</span>
-                                <span>{conf.label}</span>
-                                <span
-                                  className={`text-[10px] font-mono font-bold ${
-                                    isConfSelected
-                                      ? "opacity-90"
-                                      : "text-slate-400"
-                                  }`}
-                                >
-                                  ({conf.count})
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
+                  !interactiveVisible ? (
+                    <div className="mt-3 space-y-3">
+                      <ConfidencePicker
+                        value={currentQObj.confidence}
+                        onSelect={(level) =>
+                          handleSetConfidence(currentQuestion, level)
+                        }
+                      />
                       {/* Answer Options A, B, C, D (hidden for Markdown papers; answer there is selected on the paper) */}
                       {!isMarkdownPaper && (
                         <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5 pt-0.5">
@@ -3151,7 +3198,7 @@ export function ExamSessionView({
             )}
           </div>
 
-          {currentQuestion !== null && (
+          {currentQuestion !== null && !interactiveVisible && (
             <div className="exam-question-footer flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-3.5 py-2.5 sm:px-5">
               <button
                 type="button"
@@ -3205,22 +3252,22 @@ export function ExamSessionView({
 
           {/* Question Palette Section - Responsive Grid with Correct Red/Green State in Practice */}
           <div className="exam-question-palette overflow-y-auto p-3 sm:p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+            <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-900 text-xs shrink-0">
+                <span className="font-bold text-slate-900 text-sm shrink-0">
                   {paletteViewMode === "omr"
                     ? "OMR Bubble Sheet"
                     : "Question Palette"}
                 </span>
                 {!isSubjective && (
-                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px]">
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setPaletteViewMode("grid")}
-                      className={`px-1.5 py-0.5 rounded font-bold transition-all ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all ${
                         paletteViewMode === "grid"
                           ? "bg-white text-indigo-700 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       Grid
@@ -3228,36 +3275,50 @@ export function ExamSessionView({
                     <button
                       type="button"
                       onClick={() => setPaletteViewMode("omr")}
-                      className={`px-1.5 py-0.5 rounded font-bold transition-all ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all ${
                         paletteViewMode === "omr"
                           ? "bg-white text-indigo-700 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       OMR
                     </button>
                   </div>
                 )}
-                <span className="text-[11px] text-slate-500 sm:hidden">
+                <span className="text-xs font-semibold text-slate-600 sm:hidden tabular-nums">
                   {filteredQuestionNumbers.length} Qs
                 </span>
               </div>
               <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto max-w-full">
-                {(["all", "attempted", "unattempted", "flagged"] as const).map(
-                  (tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setFilterMode(tab)}
-                      className={`rounded-md px-2 py-0.5 capitalize transition-all text-[11px] shrink-0 ${
-                        filterMode === tab
-                          ? "bg-indigo-600 text-white font-semibold shadow-2xs"
-                          : "text-slate-600 hover:text-slate-900"
+                {(
+                  [
+                    { id: "all", count: paper.totalQuestions },
+                    { id: "attempted", count: attemptedCount },
+                    { id: "unattempted", count: unattemptedCount },
+                    { id: "flagged", count: flaggedCount },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setFilterMode(tab.id)}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 capitalize transition-all text-xs shrink-0 tabular-nums ${
+                      filterMode === tab.id
+                        ? "bg-indigo-600 text-white font-semibold shadow-2xs"
+                        : "text-slate-700 font-medium hover:text-slate-950"
+                    }`}
+                  >
+                    <span>{tab.id}</span>
+                    <span
+                      className={`rounded px-1 font-mono text-[11px] font-bold ${
+                        filterMode === tab.id
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-200/80 text-slate-800"
                       }`}
                     >
-                      {tab}
-                    </button>
-                  ),
-                )}
+                      {tab.count}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -3391,42 +3452,60 @@ export function ExamSessionView({
               <>
                 {/* Color Legend */}
                 {mode === "mock" && !isSubjective && (
-                  <div className="flex items-center gap-2.5 flex-wrap text-[10px] font-medium text-slate-500 mb-2.5 px-0.5">
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block shadow-2xs" />{" "}
-                      Sure ({sureCount})
+                  <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-slate-800 mb-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-emerald-950">
+                      <span className="h-3 w-3 rounded-sm bg-emerald-600 inline-block shadow-2xs shrink-0" />
+                      <span>Sure</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-emerald-900 border border-emerald-200/80">
+                        {sureCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-500 inline-block shadow-2xs" />{" "}
-                      50:50 ({fiftyFiftyCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-500 inline-block shadow-2xs shrink-0" />
+                      <span>50:50</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-900 border border-amber-200/80">
+                        {fiftyFiftyCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-sky-600 inline-block shadow-2xs" />{" "}
-                      Elimination ({eliminationCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50/70 px-2 py-0.5 text-sky-950">
+                      <span className="h-3 w-3 rounded-sm bg-sky-600 inline-block shadow-2xs shrink-0" />
+                      <span>Elimination</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-sky-900 border border-sky-200/80">
+                        {eliminationCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-purple-600 inline-block shadow-2xs" />{" "}
-                      Guess ({guessCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-purple-200 bg-purple-50/70 px-2 py-0.5 text-purple-950">
+                      <span className="h-3 w-3 rounded-sm bg-purple-600 inline-block shadow-2xs shrink-0" />
+                      <span>Guess</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-purple-900 border border-purple-200/80">
+                        {guessCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block" />{" "}
-                      Flagged ({flaggedCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-100/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-200 border border-amber-400 inline-block shrink-0" />
+                      <span>Flagged</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-950 border border-amber-300/80">
+                        {flaggedCount}
+                      </span>
                     </span>
                   </div>
                 )}
                 {isPractice && !isSubjective && (
-                  <div className="flex items-center gap-2.5 flex-wrap text-[10px] font-medium text-slate-500 mb-2.5 px-0.5">
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block shadow-2xs" />{" "}
-                      Correct
+                  <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-slate-800 mb-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-emerald-950">
+                      <span className="h-3 w-3 rounded-sm bg-emerald-600 inline-block shadow-2xs shrink-0" />
+                      <span>Correct</span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-rose-600 inline-block shadow-2xs" />{" "}
-                      Incorrect
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50/70 px-2 py-0.5 text-rose-950">
+                      <span className="h-3 w-3 rounded-sm bg-rose-600 inline-block shadow-2xs shrink-0" />
+                      <span>Incorrect</span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block" />{" "}
-                      Flagged ({flaggedCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-100/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-200 border border-amber-400 inline-block shrink-0" />
+                      <span>Flagged</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-950 border border-amber-300/80">
+                        {flaggedCount}
+                      </span>
                     </span>
                   </div>
                 )}
@@ -3518,7 +3597,7 @@ export function ExamSessionView({
                             currentQuestion === qNo ? null : qNo,
                           )
                         }
-                        className={`relative flex h-9 sm:h-10 items-center justify-center rounded-xl border text-xs transition-all gap-1.5 px-1.5 ${badgeColor}`}
+                        className={`relative flex h-9 sm:h-10 items-center justify-center rounded-xl border text-xs sm:text-sm transition-all gap-1.5 px-1.5 ${badgeColor}`}
                         title={
                           q?.selected
                             ? paletteQuestionHasOptions
@@ -3627,7 +3706,12 @@ export function ExamSessionView({
 
       {/* Objective Exam Assessment & Submission Review Screen */}
       {showFinishConfirm && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-sm text-slate-800 flex flex-col font-sans animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="finish-confirm-title"
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-sm text-slate-800 flex flex-col font-sans animate-in fade-in duration-200"
+        >
           {/* Top Bar */}
           <div className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3 sm:px-6 shadow-2xs">
             <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
@@ -3644,7 +3728,10 @@ export function ExamSessionView({
                   <ArrowLeft className="h-4 w-4" /> Return to Exam
                 </button>
                 <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  <h2
+                    id="finish-confirm-title"
+                    className="text-base sm:text-lg font-bold text-slate-900 truncate"
+                  >
                     Exam Assessment & Submission Review
                   </h2>
                   <p className="text-xs text-slate-500 truncate">
@@ -3660,11 +3747,14 @@ export function ExamSessionView({
                   <span>Time: {formatTimeSeconds(elapsedSeconds)}</span>
                 </div>
                 <button
+                  type="button"
+                  autoFocus
+                  aria-keyshortcuts="Enter"
                   disabled={isSubmittingExam}
                   onClick={() => {
                     handleFinishExam();
                   }}
-                  className={`rounded-xl bg-indigo-600 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 transition-all flex items-center gap-2 ${
+                  className={`rounded-xl bg-indigo-600 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 transition-all flex items-center gap-2 ${
                     isSubmittingExam
                       ? "opacity-75 cursor-not-allowed pointer-events-none"
                       : "cursor-pointer"
@@ -3678,6 +3768,9 @@ export function ExamSessionView({
                   ) : (
                     <>
                       <span>Finalize & Submit Exam</span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-white/30 bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-white/95">
+                        ↵
+                      </kbd>
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
@@ -3892,9 +3985,8 @@ export function ExamSessionView({
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
                       Your answers will be evaluated against the answer key.
-                      Correct answers: +{paper.correctMarks}m, Incorrect: -
-                      {paper.incorrectMarks}m. Full scorecard, pace nuances, and
-                      explanations will be shown next.
+                      Correct {signedMarks(paper.correctMarks)} · Wrong{" "}
+                      {signedMarks(-paper.incorrectMarks)} · Skipped 0
                     </p>
                   </div>
                 </div>
@@ -3967,15 +4059,25 @@ export function ExamSessionView({
             </div>
 
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs text-slate-700 space-y-2 leading-relaxed">
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                <span className="inline-flex items-center rounded-md bg-white border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                  {getSubjectiveScopeLabel(
+                    inferSubjectiveTestScope(effectivePaper),
+                  )}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {paper.totalQuestions} Qs · {paper.totalMarks} Marks
+                </span>
+              </div>
               <p>
-                Write your answers on your physical answer sheets as you
-                normally would. Use the confidence tags and flags here to track
-                each question.
+                Write your answers on physical or digital paper and mark written
+                or flagged questions here to keep track of time.
               </p>
               <p className="font-semibold text-indigo-950">
-                When you finish, click <span className="underline">Submit</span>{" "}
-                to upload a single PDF or photos of your full answer booklet for
-                AI evaluation.
+                Label every answer clearly (Q1, Q2...) matching the paper&apos;s
+                numbering. When finished, click{" "}
+                <span className="underline">Submit &amp; Evaluate with AI</span>{" "}
+                to upload one PDF or photos of your pages.
               </p>
             </div>
 
@@ -4061,12 +4163,56 @@ export function ExamSessionView({
                     ⏱ Writing time:{" "}
                     <strong>{formatTimeSeconds(elapsedSeconds)}</strong>
                   </span>
-                  <span>
-                    Paper:{" "}
-                    <strong>{getPaperDisplayTitle(effectivePaper)}</strong> (
-                    {paper.totalQuestions} Qs · {paper.totalMarks} Marks)
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 text-[11px] font-bold text-violet-800">
+                      {getSubjectiveScopeLabel(
+                        inferSubjectiveTestScope(effectivePaper),
+                      )}
+                    </span>
+                    <span>
+                      Paper:{" "}
+                      <strong>{getPaperDisplayTitle(effectivePaper)}</strong> (
+                      {paper.totalQuestions} Qs · {paper.totalMarks} Marks)
+                    </span>
                   </span>
                 </div>
+
+                {/* Submission & AI Evaluation Rules */}
+                <div className="rounded-xl border border-amber-200/90 bg-amber-50/60 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      Submission Rules (Follow to avoid mis-evaluation)
+                    </span>
+                  </div>
+                  <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-900/90 leading-relaxed">
+                    {SUBJECTIVE_SUBMISSION_RULES.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Dashboard Inclusion Flag */}
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs cursor-pointer hover:border-indigo-200 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeInSubjectiveDashboard}
+                    onChange={(e) =>
+                      setIncludeInSubjectiveDashboard(e.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 block">
+                      Count marks in Overall Subjective Evaluation Dashboard
+                    </span>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
+                      Uncheck for topic drills or mini unit tests you still want
+                      saved &amp; reviewed in History without affecting overall
+                      Mains averages (toggle anytime later in Review).
+                    </span>
+                  </div>
+                </label>
 
                 {/* Single Upload Dropzone (PDF or Multiple Images) */}
                 <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/50 p-7 text-center cursor-pointer hover:border-violet-500 hover:bg-violet-50/20 transition-all">
@@ -4211,25 +4357,30 @@ export function ExamSessionView({
                     disabled={isSubmittingExam || isEvaluatingBooklet}
                     onClick={async () => {
                       if (isSubmittingExam || isEvaluatingBooklet) return;
+                      setBookletEvalError(null);
                       let uploadedUrl: string | undefined = fullBookletUrl;
-                      if (!uploadedUrl && submissionFiles[0]) {
+                      let uploadedPages = fullBookletPageUrls;
+                      if (!uploadedUrl && submissionFiles.length > 0) {
                         try {
-                          const fd = new FormData();
-                          fd.append("file", submissionFiles[0]);
-                          const upRes = await fetch("/api/upload-submission", {
-                            method: "POST",
-                            body: fd,
-                          });
-                          const upData = await upRes.json().catch(() => null);
-                          if (upRes.ok && upData?.ok && upData?.url) {
-                            uploadedUrl = upData.url;
+                          const uploaded =
+                            await uploadSubmissionFiles(submissionFiles);
+                          uploadedUrl = uploaded.primaryUrl;
+                          uploadedPages = uploaded.pageUrls;
+                          if (uploadedUrl) setFullBookletUrl(uploadedUrl);
+                          if (uploadedPages.length > 0) {
+                            setFullBookletPageUrls(uploadedPages);
                           }
-                        } catch {}
-                        if (!uploadedUrl) {
-                          uploadedUrl = URL.createObjectURL(submissionFiles[0]);
+                        } catch (upErr: any) {
+                          setBookletEvalError(
+                            upErr?.message ||
+                              "Answer booklet upload failed. Please retry or clear the file to finish without attachment.",
+                          );
+                          return;
                         }
                       }
-                      await handleFinishExam(uploadedUrl);
+                      await handleFinishExam(uploadedUrl, {
+                        pageUrls: uploadedPages,
+                      });
                     }}
                     className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                   >
@@ -4292,43 +4443,42 @@ export function ExamSessionView({
                               reader.readAsDataURL(file);
                             });
 
-                          const uploadAnswerCopy = async (): Promise<
-                            string | undefined
-                          > => {
-                            if (fullBookletUrl) return fullBookletUrl;
-                            const firstFile = submissionFiles[0];
-                            if (!firstFile) return undefined;
-                            try {
-                              const fd = new FormData();
-                              fd.append("file", firstFile);
-                              const upRes = await fetch(
-                                "/api/upload-submission",
-                                {
-                                  method: "POST",
-                                  body: fd,
-                                  signal: controller.signal,
-                                },
-                              );
-                              const upData = await upRes
-                                .json()
-                                .catch(() => null);
-                              if (upRes.ok && upData?.ok && upData?.url) {
-                                setFullBookletUrl(upData.url);
-                                setFullBookletName(upData.fileName);
-                                return upData.url as string;
-                              }
-                            } catch (upErr: any) {
-                              if (upErr?.name === "AbortError") throw upErr;
+                          const uploadAnswerCopy = async (): Promise<{
+                            primaryUrl?: string;
+                            pageUrls: string[];
+                          }> => {
+                            if (fullBookletUrl) {
+                              return {
+                                primaryUrl: fullBookletUrl,
+                                pageUrls:
+                                  fullBookletPageUrls.length > 0
+                                    ? fullBookletPageUrls
+                                    : [fullBookletUrl],
+                              };
                             }
-                            return URL.createObjectURL(firstFile);
+                            if (submissionFiles.length === 0) {
+                              return { pageUrls: [] };
+                            }
+                            const uploaded = await uploadSubmissionFiles(
+                              submissionFiles,
+                              controller.signal,
+                            );
+                            if (uploaded.primaryUrl) {
+                              setFullBookletUrl(uploaded.primaryUrl);
+                            }
+                            if (uploaded.pageUrls.length > 0) {
+                              setFullBookletPageUrls(uploaded.pageUrls);
+                            }
+                            return uploaded;
                           };
 
-                          const [attachments, persistedUrl] = await Promise.all(
+                          const [attachments, uploadedCopy] = await Promise.all(
                             [
                               Promise.all(submissionFiles.map(toAttachment)),
                               uploadAnswerCopy(),
                             ],
                           );
+                          const persistedUrl = uploadedCopy.primaryUrl;
 
                           const res = await fetch("/api/mains/evaluate-paper", {
                             method: "POST",
@@ -4338,11 +4488,34 @@ export function ExamSessionView({
                               paperTitle: getPaperDisplayTitle(effectivePaper),
                               totalQuestions: effectivePaper.totalQuestions,
                               totalMarks: effectivePaper.totalMarks,
+                              subjectiveScope:
+                                inferSubjectiveTestScope(effectivePaper),
                               qpUrl: effectivePaper.qpUrl,
                               parsedQuestions:
                                 effectivePaper.parsedQuestions?.map((q) => ({
                                   questionNo: q.questionNo,
                                   text: q.text,
+                                  maxMarks:
+                                    q.maxMarks ??
+                                    getSubjectiveQuestionMaxMarks(
+                                      q.questionNo,
+                                      effectivePaper,
+                                    ),
+                                  ...(q.wordLimit
+                                    ? { wordLimit: q.wordLimit }
+                                    : {}),
+                                  ...((sessionExplanations[q.questionNo] ||
+                                    effectivePaper.explanations?.[
+                                      q.questionNo
+                                    ] ||
+                                    q.explanation) && {
+                                    referenceAnswer:
+                                      sessionExplanations[q.questionNo] ||
+                                      effectivePaper.explanations?.[
+                                        q.questionNo
+                                      ] ||
+                                      q.explanation,
+                                  }),
                                 })),
                               markdownContent: effectivePaper.markdownContent,
                               attachments,
@@ -4406,6 +4579,7 @@ export function ExamSessionView({
                           await handleFinishExam(persistedUrl, {
                             answersOverride: updatedAnswers,
                             overallFeedback: data.overallFeedback,
+                            pageUrls: uploadedCopy.pageUrls,
                           });
                         } catch (err: any) {
                           if (err?.name === "AbortError") {
@@ -4493,22 +4667,36 @@ export function ExamSessionView({
 
             {/* Filter Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-4 py-2 text-xs">
-              {(["all", "attempted", "unattempted", "flagged"] as const).map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setFilterMode(tab)}
-                    className={`rounded-lg px-2.5 py-1 capitalize font-medium shrink-0 transition-all ${
-                      filterMode === tab
-                        ? "bg-indigo-600 text-white font-bold shadow-2xs"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              {(
+                [
+                  { id: "all", count: paper.totalQuestions },
+                  { id: "attempted", count: attemptedCount },
+                  { id: "unattempted", count: unattemptedCount },
+                  { id: "flagged", count: flaggedCount },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterMode(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 capitalize font-medium shrink-0 transition-all tabular-nums ${
+                    filterMode === tab.id
+                      ? "bg-indigo-600 text-white font-bold shadow-2xs"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  <span>{tab.id}</span>
+                  <span
+                    className={`rounded px-1 font-mono text-[11px] font-bold ${
+                      filterMode === tab.id
+                        ? "bg-white/20 text-white"
+                        : "bg-white text-slate-900"
                     }`}
                   >
-                    {tab}
-                  </button>
-                ),
-              )}
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
             </div>
 
             {/* Question Grid */}
@@ -4620,15 +4808,24 @@ export function ExamSessionView({
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 bg-slate-50 rounded-b-3xl">
-              <div className="flex items-center gap-2.5 text-[11px] text-slate-600 font-medium">
+              <div className="flex items-center gap-3 text-xs text-slate-700 font-semibold tabular-nums">
                 <span>
-                  Ans: <strong>{attemptedCount}</strong>
+                  Ans:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {attemptedCount}
+                  </strong>
                 </span>
                 <span>
-                  Unans: <strong>{unattemptedCount}</strong>
+                  Unans:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {unattemptedCount}
+                  </strong>
                 </span>
                 <span>
-                  Flag: <strong>{flaggedCount}</strong>
+                  Flag:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {flaggedCount}
+                  </strong>
                 </span>
               </div>
               <button

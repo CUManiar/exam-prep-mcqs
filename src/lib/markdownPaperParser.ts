@@ -1,4 +1,4 @@
-import { ParsedQuestion } from "./types";
+import type { ParsedQuestion } from "./types";
 
 /**
  * Parsed header from the optional exam info block.
@@ -16,6 +16,9 @@ export interface ParsedMarkdownHeader {
   cutoffEnabled?: boolean;
   cutoffType?: "percentage" | "marks";
   cutoffValue?: number;
+  subjectiveScope?: "full" | "sectional" | "unit";
+  includeInSubjectiveDashboard?: boolean;
+  questionMarksSchedule?: Record<number, number>;
 }
 
 const OPTION_REGEX =
@@ -41,18 +44,19 @@ interface QuestionMarker {
   questionNo: number;
   text: string;
   explicit: boolean;
+  inlineMarks?: number;
 }
 
 /**
  * Recognises Markdown question headings such as `**1.**`, `Question 1:`,
- * `Q1.` and plain `1.` markers. Plain numbered lines are only used as
+ * `Q1.`, `Q1 (1 mark):` and plain `1.` markers. Plain numbered lines are only used as
  * boundaries after a question's options have started, so numbered statements
  * inside a question remain part of the prompt.
  */
 function parseQuestionMarker(line: string): QuestionMarker | null {
   const withoutHeading = line.replace(/^\s*#{1,6}\s*/, "");
   const match = withoutHeading.match(
-    /^\s*(?:(?:\*\*|__)\s*)?(?:(?:question|q)\s*)?(\d+)\s*[\.\):](?:(?:\*\*|__)\s*)?(.*)$/i,
+    /^\s*(?:(?:\*\*|__)\s*)?(?:(?:question|q)\s*)?(\d+)(?:\s*([\(\[][^\]\)]*(?:marks?|m|pts?|points?)[^\]\)]*[\)\]]))?\s*[\.\):](?:(?:\*\*|__)\s*)?(.*)$/i,
   );
   if (!match) return null;
 
@@ -61,8 +65,10 @@ function parseQuestionMarker(line: string): QuestionMarker | null {
     return null;
   }
 
+  const inlineMarks = match[2] ? extractQuestionMaxMarks(match[2]) : undefined;
+
   const explicit =
-    /^\s*(?:#{1,6}\s*)?(?:(?:\*\*|__)\s*)?(?:(?:question|q)\s*)?\d+\s*[\.\):]/i.test(
+    /^\s*(?:#{1,6}\s*)?(?:(?:\*\*|__)\s*)?(?:(?:question|q)\s*)?\d+(?:\s*[\(\[][^\]\)]*(?:marks?|m|pts?|points?)[^\]\)]*[\)\]])?\s*[\.\):]/i.test(
       line,
     ) &&
     (/^\s*(?:#{1,6}\s*)?(?:\*\*|__)/.test(line) ||
@@ -70,8 +76,9 @@ function parseQuestionMarker(line: string): QuestionMarker | null {
 
   return {
     questionNo,
-    text: match[2].trim(),
+    text: match[3].trim(),
     explicit,
+    ...(inlineMarks !== undefined ? { inlineMarks } : {}),
   };
 }
 
@@ -221,11 +228,11 @@ export function parseTopicHierarchy(rawTopic: string): {
 export function extractWordLimit(prompt: string): number | undefined {
   if (!prompt) return undefined;
   const explicitWordMatch =
-    prompt.match(/\b(\d{2,4})\s*words?\b/i) ||
-    prompt.match(/\bword\s*limit\s*[:=]?\s*(\d{2,4})\b/i);
+    prompt.match(/\b(\d{1,4})\s*words?\b/i) ||
+    prompt.match(/\bword\s*limit\s*[:=]?\s*(\d{1,4})\b/i);
   if (explicitWordMatch) {
     const limit = parseInt(explicitWordMatch[1], 10);
-    if (limit >= 20 && limit <= 5000) return limit;
+    if (limit >= 1 && limit <= 5000) return limit;
   }
 
   const marksMatch = prompt.match(/\b(10|15|20)\s*marks?\b/i);
@@ -236,6 +243,102 @@ export function extractWordLimit(prompt: string): number | undefined {
   }
 
   return undefined;
+}
+
+/**
+ * Extracts per-question maximum marks declared by a paper setter in tags,
+ * parenthetical markers, or trailing marks annotations (e.g. "[2 marks]", "(1m)",
+ * "Marks: 5", "(10 Marks, 150 Words)", "— 2.5 marks").
+ */
+export function extractQuestionMaxMarks(prompt: string): number | undefined {
+  if (!prompt) return undefined;
+
+  const parseNum = (raw?: string): number | undefined => {
+    if (!raw) return undefined;
+    const val = parseFloat(raw);
+    if (!Number.isFinite(val) || val <= 0 || val > 250) return undefined;
+    return Math.round(val * 100) / 100;
+  };
+
+  const explicitKv = prompt.match(
+    /\b(?:max(?:imum)?\s*marks?|marks?)\s*[:=]\s*(\d+(?:\.\d+)?)\b/i,
+  );
+  if (explicitKv) return parseNum(explicitKv[1]);
+
+  const bracketed = prompt.match(
+    /[\[(][^\]\)]*?\b(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?|m)\b[^\]\)]*[\])]/i,
+  );
+  if (bracketed) return parseNum(bracketed[1]);
+
+  const trailingMarks = prompt.match(
+    /(?:^|[—\-|:]|\s)(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?|M)\b\.?\s*$/im,
+  );
+  if (trailingMarks) return parseNum(trailingMarks[1]);
+
+  return undefined;
+}
+
+function extractSectionHeadingMarks(rawBlock: string): number | undefined {
+  const trimmed = stripMarkdownFormatting(rawBlock).trim();
+  if (!trimmed) return undefined;
+  if (
+    !/^(?:#{1,6}\s*)?(?:section|part|group|module|unit|category|type)\b/i.test(
+      trimmed,
+    ) &&
+    !/^#{1,6}\s*/.test(rawBlock.trim())
+  ) {
+    return undefined;
+  }
+  const match = trimmed.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?|m)\b(?:\s*(?:each|per\s*question|questions?|apiece))?/i,
+  );
+  if (!match) return undefined;
+  const val = parseFloat(match[1]);
+  if (!Number.isFinite(val) || val <= 0 || val > 250) return undefined;
+  return Math.round(val * 100) / 100;
+}
+
+/**
+ * Parses question-range marks schedules such as:
+ * "Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20"
+ * or "1–7 (1 mark), 8–11 (2 marks), 15: 10M".
+ */
+export function parseQuestionMarksSchedule(
+  raw: string,
+): Record<number, number> {
+  const schedule: Record<number, number> = {};
+  if (!raw) return schedule;
+
+  const normalized = stripMarkdownFormatting(raw).replace(
+    /[\u2013\u2014\u2212]/g,
+    "-",
+  );
+  const entryRegex =
+    /(?:Q(?:uestion)?s?\.?\s*)?(\d{1,3})(?:\s*(?:-|to)\s*(?:Q(?:uestion)?\.?\s*)?(\d{1,3}))?\s*(?:carry|carries|are|=|:|\()\s*(\d+(?:\.\d+)?)\s*(?:marks?|m|pts?)?\)?/gi;
+
+  for (const match of normalized.matchAll(entryRegex)) {
+    const start = parseInt(match[1], 10);
+    const end = match[2] ? parseInt(match[2], 10) : start;
+    const val = parseFloat(match[3]);
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start <= 0 ||
+      end < start ||
+      end - start > 250 ||
+      !Number.isFinite(val) ||
+      val <= 0 ||
+      val > 250
+    ) {
+      continue;
+    }
+    const cleanMarks = Math.round(val * 100) / 100;
+    for (let q = start; q <= end; q++) {
+      schedule[q] = cleanMarks;
+    }
+  }
+
+  return schedule;
 }
 
 /**
@@ -299,9 +402,32 @@ function parseHeaderKeyValue(
       result.totalQuestions = parseInt(value, 10) || undefined;
       break;
     case "TOTAL_MARKS":
-    case "MARKS":
       result.totalMarks = parseFloat(value) || undefined;
       break;
+    case "MARKS": {
+      const parsedSchedule = parseQuestionMarksSchedule(value);
+      if (Object.keys(parsedSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...parsedSchedule,
+        };
+      } else {
+        result.totalMarks = parseFloat(value) || undefined;
+      }
+      break;
+    }
+    case "QUESTION_MARKS":
+    case "MARKS_DISTRIBUTION":
+    case "MARKS_BREAKDOWN": {
+      const parsedSchedule = parseQuestionMarksSchedule(value);
+      if (Object.keys(parsedSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...parsedSchedule,
+        };
+      }
+      break;
+    }
     case "TIME":
     case "DURATION":
     case "TIME_LIMIT":
@@ -337,11 +463,38 @@ function parseHeaderKeyValue(
       }
       break;
     }
+    case "TEST_SCOPE":
+    case "SUBJECTIVE_SCOPE":
+    case "TEST_TYPE":
+    case "PAPER_SCOPE": {
+      const lower = value.toLowerCase();
+      if (/\b(unit|mini|topic|drill|clarification)\b/.test(lower)) {
+        result.subjectiveScope = "unit";
+      } else if (/\b(sectional|slt|half)\b/.test(lower)) {
+        result.subjectiveScope = "sectional";
+      } else if (/\b(full|flt)\b/.test(lower)) {
+        result.subjectiveScope = "full";
+      }
+      break;
+    }
+    case "OVERALL_DASHBOARD":
+    case "INCLUDE_IN_DASHBOARD":
+    case "INCLUDE_IN_SUBJECTIVE_DASHBOARD":
+    case "SUBJECTIVE_DASHBOARD":
+    case "COUNT_IN_OVERALL": {
+      const lower = value.toLowerCase();
+      if (/\b(false|no|exclude|excluded|off|0)\b/.test(lower)) {
+        result.includeInSubjectiveDashboard = false;
+      } else if (/\b(true|yes|include|included|on|1)\b/.test(lower)) {
+        result.includeInSubjectiveDashboard = true;
+      }
+      break;
+    }
   }
 }
 
 const INLINE_METADATA_KEYS =
-  "total questions|total marks|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks";
+  "total questions|total marks|question marks|marks distribution|marks breakdown|positive marks|negative marking|time limit|time|duration|questions|marks|penalty|correct marks|correct answer|correct|positive|cutoff|cut off|qualifying marks|qualifying score|qualifying|passing marks|test scope|subjective scope|test type|paper scope|overall dashboard|include in dashboard|include in subjective dashboard|subjective dashboard|count in overall";
 
 function parseHeaderLine(line: string, result: ParsedMarkdownHeader): boolean {
   let matchedMetadata = false;
@@ -424,6 +577,15 @@ export function parseMarkdownHeader(
 
     if (parseHeaderLine(trimmed, result)) {
       hasHeaderContent = true;
+    } else if (/^\s*(?:Q(?:uestion)?s?\.?\s*\d)/i.test(trimmed)) {
+      const lineSchedule = parseQuestionMarksSchedule(trimmed);
+      if (Object.keys(lineSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...lineSchedule,
+        };
+        hasHeaderContent = true;
+      }
     }
 
     const bulletMatch = trimmed.match(/^[-•*+]\s+(.+)$/);
@@ -453,6 +615,13 @@ export function parseMarkdownHeader(
       }
       if (!result.negativeMarking && negativeMatch) {
         result.negativeMarking = `${negativeMatch[1]} marks deducted per wrong answer`;
+      }
+      const bulletSchedule = parseQuestionMarksSchedule(instruction);
+      if (Object.keys(bulletSchedule).length > 0) {
+        result.questionMarksSchedule = {
+          ...(result.questionMarksSchedule || {}),
+          ...bulletSchedule,
+        };
       }
       hasHeaderContent = true;
     }
@@ -491,6 +660,8 @@ function parseQuestionBlock(
   let questionChapter: string | undefined;
   let questionTopic: string | undefined;
   let questionPreviousYears: string | undefined;
+  let questionMaxMarks: number | undefined = marker?.inlineMarks;
+  let questionWordLimit: number | undefined;
 
   for (const line of lines) {
     const normalizedLine = stripMarkdownFormatting(line).trim();
@@ -566,21 +737,38 @@ function parseQuestionBlock(
         continue;
       }
 
+      const inlineMarksMatch = line.match(
+        /^\s*(?:\*\*|__)?(?:Max(?:imum)?\s*Marks?|Marks?)(?:\*\*|__)?\s*:\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*$/i,
+      );
+      if (inlineMarksMatch) {
+        const val = parseFloat(inlineMarksMatch[1]);
+        if (Number.isFinite(val) && val > 0) questionMaxMarks = val;
+        continue;
+      }
+
+      const inlineWordsMatch = line.match(
+        /^\s*(?:\*\*|__)?(?:Word\s*Limit|Words?)(?:\*\*|__)?\s*:\s*(\d{1,4})\s*(?:words?)?\s*$/i,
+      );
+      if (inlineWordsMatch) {
+        const val = parseInt(inlineWordsMatch[1], 10);
+        if (val >= 1 && val <= 5000) questionWordLimit = val;
+        continue;
+      }
+
       let lineText = line;
       // Multi-part bracket tags:
-      // [Subject: History | Chapter: Modern India | Topic: 1857 Revolt | Year: 2017, 2021]
-      // or [Subject: History, Chapter: Modern India, Topic: 1857 Revolt, PYQ: 2017, 2021]
+      // [Subject: History | Chapter: Modern India | Topic: 1857 Revolt | Marks: 10 | Words: 150 | Year: 2017, 2021]
       const fullTagMatch = lineText.match(
-        /\[\s*([^\]]*(?:Subject|Chapter|Topic|Year|PYQ|Previously|Repeated)\s*:[^\]]*)\]/i,
+        /\[\s*([^\]]*(?:Subject|Chapter|Topic|Year|PYQ|Previously|Repeated|Marks?|Max\s*Marks?|Words?|Word\s*Limit)\s*:[^\]]*)\]/i,
       );
       if (fullTagMatch) {
         const inside = fullTagMatch[1];
         const parts = inside.split(
-          /\s*\|\s*|\s*;\s*|,\s*(?=(?:Subject|Chapter|Topic|Previous|Years?|PYQ|Repeated)\s*:)/i,
+          /\s*\|\s*|\s*;\s*|,\s*(?=(?:Subject|Chapter|Topic|Previous|Years?|PYQ|Repeated|Marks?|Max\s*Marks?|Words?|Word\s*Limit)\s*:)/i,
         );
         for (const part of parts) {
           const kv = part.match(
-            /^\s*(Subject|Chapter|Topic|Previous\s*Years?|Previously\s*Asked|Years?|PYQ|Repeated)\s*:\s*(.+)$/i,
+            /^\s*(Subject|Chapter|Topic|Previous\s*Years?|Previously\s*Asked|Years?|PYQ|Repeated|Max(?:imum)?\s*Marks?|Marks?|Word\s*Limit|Words?)\s*:\s*(.+)$/i,
           );
           if (kv) {
             const k = kv[1].toLowerCase().replace(/\s+/g, "");
@@ -588,6 +776,27 @@ function parseQuestionBlock(
             if (k === "subject" && !questionSubject) questionSubject = v;
             if (k === "chapter" && !questionChapter) questionChapter = v;
             if (k === "topic" && !questionTopic) questionTopic = v;
+            if (
+              (k === "marks" ||
+                k === "mark" ||
+                k === "maxmarks" ||
+                k === "maximummarks") &&
+              !questionMaxMarks
+            ) {
+              const numMatch = v.match(/(\d+(?:\.\d+)?)/);
+              const val = numMatch ? parseFloat(numMatch[1]) : NaN;
+              if (Number.isFinite(val) && val > 0) questionMaxMarks = val;
+            }
+            if (
+              (k === "words" || k === "word" || k === "wordlimit") &&
+              !questionWordLimit
+            ) {
+              const numMatch = v.match(/(\d{1,4})/);
+              const val = numMatch ? parseInt(numMatch[1], 10) : NaN;
+              if (Number.isFinite(val) && val >= 1 && val <= 5000) {
+                questionWordLimit = val;
+              }
+            }
             if (
               (k === "year" ||
                 k === "years" ||
@@ -600,6 +809,9 @@ function parseQuestionBlock(
             ) {
               questionPreviousYears = cleanPreviousYears(kv[2]);
             }
+          } else if (!questionMaxMarks) {
+            const partMarks = extractQuestionMaxMarks(part);
+            if (partMarks !== undefined) questionMaxMarks = partMarks;
           }
         }
         lineText = lineText.replace(fullTagMatch[0], "").trim();
@@ -683,7 +895,8 @@ function parseQuestionBlock(
     if (hierarchy.topic) questionTopic = hierarchy.topic;
   }
 
-  const wordLimit = extractWordLimit(fullPrompt);
+  const wordLimit = questionWordLimit ?? extractWordLimit(fullPrompt);
+  const maxMarks = questionMaxMarks ?? extractQuestionMaxMarks(fullPrompt);
 
   return {
     questionNo,
@@ -695,6 +908,7 @@ function parseQuestionBlock(
     ...(questionChapter ? { chapter: questionChapter } : {}),
     ...(questionTopic ? { topic: questionTopic } : {}),
     ...(wordLimit ? { wordLimit } : {}),
+    ...(maxMarks ? { maxMarks } : {}),
     ...(questionPreviousYears ? { previousYears: questionPreviousYears } : {}),
   };
 }
@@ -733,31 +947,74 @@ export function parseQuestionnaireMarkdown(
   const hasSeparator = lines.some((line) => SEPARATOR_REGEX.test(line));
   const parsedQuestions: ParsedQuestion[] = [];
 
+  const bodySectionSchedule: Record<number, number> = {};
+
   if (!hasExplicitQuestionMarker && hasSeparator) {
     const blocks = raw.split(/^\s*-{3,}\s*$/m);
     const firstBlockIsHeader = Boolean(
       parseMarkdownHeader(blocks[0] || "").rawLines,
     );
     let fallbackQuestionNo = 1;
+    let activeSectionMarks: number | undefined;
     for (const [index, block] of blocks.entries()) {
       if (index === 0 && firstBlockIsHeader) continue;
-      const parsed = parseQuestionBlock(block.trim(), fallbackQuestionNo);
+      const trimmedBlock = block.trim();
+      const nonEmptyLines = trimmedBlock
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const secMarks =
+        nonEmptyLines.length === 1
+          ? extractSectionHeadingMarks(nonEmptyLines[0])
+          : undefined;
+      if (secMarks !== undefined) {
+        activeSectionMarks = secMarks;
+        const secSched = parseQuestionMarksSchedule(nonEmptyLines[0]);
+        Object.assign(bodySectionSchedule, secSched);
+        continue;
+      }
+      const leadingHeadingMarks =
+        nonEmptyLines.length > 1
+          ? extractSectionHeadingMarks(nonEmptyLines[0])
+          : undefined;
+      if (leadingHeadingMarks !== undefined) {
+        activeSectionMarks = leadingHeadingMarks;
+        Object.assign(
+          bodySectionSchedule,
+          parseQuestionMarksSchedule(nonEmptyLines[0]),
+        );
+      }
+      const parsed = parseQuestionBlock(trimmedBlock, fallbackQuestionNo);
       if (!parsed) continue;
+      if (!parsed.maxMarks && activeSectionMarks !== undefined) {
+        parsed.maxMarks = activeSectionMarks;
+      }
       parsedQuestions.push(parsed);
       fallbackQuestionNo += 1;
     }
   } else {
-    const blocks: Array<{ text: string; marker: QuestionMarker | null }> = [];
+    const blocks: Array<{
+      text: string;
+      marker: QuestionMarker | null;
+      sectionMarks?: number;
+    }> = [];
     let currentLines: string[] = [];
     let currentMarker: QuestionMarker | null = null;
     let questionStarted = false;
+    let activeSectionMarks: number | undefined;
+    let currentBlockSectionMarks: number | undefined;
 
     const flush = () => {
       if (currentLines.some((line) => line.trim())) {
-        blocks.push({ text: currentLines.join("\n"), marker: currentMarker });
+        blocks.push({
+          text: currentLines.join("\n"),
+          marker: currentMarker,
+          sectionMarks: currentBlockSectionMarks,
+        });
       }
       currentLines = [];
       currentMarker = null;
+      currentBlockSectionMarks = activeSectionMarks;
     };
 
     for (const line of lines) {
@@ -768,6 +1025,17 @@ export function parseQuestionnaireMarkdown(
       }
 
       const marker = parseQuestionMarker(line);
+      if (!marker) {
+        const headingMarks = extractSectionHeadingMarks(line);
+        if (headingMarks !== undefined) {
+          flush();
+          questionStarted = false;
+          activeSectionMarks = headingMarks;
+          currentBlockSectionMarks = headingMarks;
+          Object.assign(bodySectionSchedule, parseQuestionMarksSchedule(line));
+          continue;
+        }
+      }
       const isSequential =
         Boolean(marker) &&
         Boolean(currentMarker) &&
@@ -793,6 +1061,7 @@ export function parseQuestionnaireMarkdown(
       if (startsQuestion) {
         flush();
         currentMarker = marker;
+        currentBlockSectionMarks = activeSectionMarks;
         currentLines = marker?.text ? [marker.text] : [];
         questionStarted = true;
       } else {
@@ -812,6 +1081,9 @@ export function parseQuestionnaireMarkdown(
         block.marker,
       );
       if (!parsed) continue;
+      if (!parsed.maxMarks && block.sectionMarks !== undefined) {
+        parsed.maxMarks = block.sectionMarks;
+      }
       parsedQuestions.push(parsed);
       fallbackQuestionNo = Math.max(
         fallbackQuestionNo + 1,
@@ -821,6 +1093,19 @@ export function parseQuestionnaireMarkdown(
   }
 
   parsedQuestions.sort((a, b) => a.questionNo - b.questionNo);
+
+  const mergedSchedule = {
+    ...(parsedHeader.questionMarksSchedule || {}),
+    ...bodySectionSchedule,
+  };
+  if (Object.keys(mergedSchedule).length > 0) {
+    for (const q of parsedQuestions) {
+      const scheduled = mergedSchedule[q.questionNo];
+      if (!q.maxMarks && scheduled && scheduled > 0) {
+        q.maxMarks = scheduled;
+      }
+    }
+  }
 
   if (enforceSingleSubject && resolvedPaperSubject) {
     // If a specific single subject is declared on top, mix-up is not allowed:
@@ -838,6 +1123,121 @@ export function parseQuestionnaireMarkdown(
   }
 
   return parsedQuestions;
+}
+
+/**
+ * Format per-question maxMarks into a compact range schedule string,
+ * e.g. "Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20".
+ */
+export function formatQuestionMarksSchedule(
+  parsedQuestions?: ParsedQuestion[] | null,
+): string {
+  const marked = (parsedQuestions || [])
+    .filter(
+      (q) =>
+        q.questionNo > 0 &&
+        q.maxMarks !== undefined &&
+        Number.isFinite(Number(q.maxMarks)) &&
+        Number(q.maxMarks) > 0,
+    )
+    .sort((a, b) => a.questionNo - b.questionNo);
+  if (marked.length === 0) return "";
+
+  const ranges: string[] = [];
+  let start = marked[0].questionNo;
+  let end = start;
+  let marks = Number(marked[0].maxMarks);
+
+  const pushRange = () => {
+    ranges.push(
+      start === end ? `Q${start}: ${marks}` : `Q${start}-${end}: ${marks}`,
+    );
+  };
+
+  for (let i = 1; i < marked.length; i++) {
+    const qNo = marked[i].questionNo;
+    const m = Number(marked[i].maxMarks);
+    if (qNo === end + 1 && Math.abs(m - marks) < 1e-6) {
+      end = qNo;
+    } else {
+      pushRange();
+      start = qNo;
+      end = qNo;
+      marks = m;
+    }
+  }
+  pushRange();
+  return ranges.join(", ");
+}
+
+/**
+ * Enrich a paper's parsedQuestions with missing per-question metadata
+ * (especially paper-setter maxMarks, wordLimit, previousYears) extracted
+ * from markdownContent, instructions schedule, or question prompt text.
+ */
+export function hydratePaperParsedQuestions(paper: {
+  parsedQuestions?: ParsedQuestion[];
+  markdownContent?: string;
+  instructions?: string[];
+  subject?: string;
+}): ParsedQuestion[] | undefined {
+  const existing = paper.parsedQuestions;
+  const instrSchedule =
+    paper.instructions && paper.instructions.length > 0
+      ? parseQuestionMarksSchedule(paper.instructions.join("\n"))
+      : {};
+  const fromMd = paper.markdownContent
+    ? parseQuestionnaireMarkdown(paper.markdownContent, paper.subject)
+    : [];
+  const mdHeader = paper.markdownContent
+    ? parseMarkdownHeader(paper.markdownContent)
+    : undefined;
+  const mdHeaderSchedule = mdHeader?.questionMarksSchedule || {};
+
+  if (!existing || existing.length === 0) {
+    if (fromMd.length > 0) return fromMd;
+    return existing;
+  }
+
+  const mdByNo = new Map<number, ParsedQuestion>(
+    fromMd.map((q) => [q.questionNo, q]),
+  );
+
+  let changed = false;
+  const hydrated = existing.map((q) => {
+    const mdQ = mdByNo.get(q.questionNo);
+    const resolvedMaxMarks =
+      q.maxMarks !== undefined && Number(q.maxMarks) > 0
+        ? Number(q.maxMarks)
+        : (mdQ?.maxMarks ??
+          extractQuestionMaxMarks(q.text) ??
+          mdHeaderSchedule[q.questionNo] ??
+          instrSchedule[q.questionNo]);
+    const resolvedWordLimit =
+      q.wordLimit ?? mdQ?.wordLimit ?? extractWordLimit(q.text);
+    const resolvedPyq = q.previousYears || mdQ?.previousYears;
+
+    if (
+      resolvedMaxMarks !== q.maxMarks ||
+      resolvedWordLimit !== q.wordLimit ||
+      resolvedPyq !== q.previousYears
+    ) {
+      changed = true;
+      return {
+        ...q,
+        ...(resolvedMaxMarks !== undefined
+          ? { maxMarks: resolvedMaxMarks }
+          : {}),
+        ...(resolvedWordLimit !== undefined
+          ? { wordLimit: resolvedWordLimit }
+          : {}),
+        ...(resolvedPyq ? { previousYears: resolvedPyq } : {}),
+      };
+    }
+    return q;
+  });
+
+  return changed ? hydrated : existing;
 }
 
 /**

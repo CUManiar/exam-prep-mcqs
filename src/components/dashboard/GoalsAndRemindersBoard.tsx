@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -24,17 +25,7 @@ function formatCompletionDate(iso: string): string {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return "Recently";
-    const now = new Date();
-    const isToday =
-      d.getDate() === now.getDate() &&
-      d.getMonth() === now.getMonth() &&
-      d.getFullYear() === now.getFullYear();
-    if (isToday) return "Today";
-    return d.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return formatDateTime(d);
   } catch {
     return "Recently";
   }

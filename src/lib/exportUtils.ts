@@ -463,7 +463,7 @@ export function generateAttemptReportMarkdown(attempt: Attempt): string {
   lines.push(
     ``,
     `---`,
-    `*Generated on ${new Date().toLocaleString()} for **${attempt.paperLabel}** from UPSC CSE Practice System.*`,
+    `*Generated on ${formatDateTime(new Date())} for **${attempt.paperLabel}** from UPSC CSE Practice System.*`,
   );
 
   return lines.join("\n");
@@ -1524,11 +1524,7 @@ export function exportSyllabusAsPDF(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.slateMuted);
-  const formattedDate = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date());
+  const formattedDate = formatDateTime(new Date());
   doc.text(
     `Generated on ${formattedDate}  ·  ${progress.total} leaf topics  ·  ${progress.completed} completed  ·  ${remainingTopics} remaining`,
     margin,
@@ -2045,11 +2041,7 @@ export function exportSyllabusAsPrintPDF(
 
   const treeRows = rootItems.map((root) => renderTreeHtml(root, 0)).join("");
 
-  const formattedDate = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date());
+  const formattedDate = formatDateTime(new Date());
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -2402,11 +2394,7 @@ export function exportRevisionNotesToMarkdown(
   if (typeof window === "undefined" || !sessions.length) return;
 
   const docTitle = options?.title || "UPSC AI Revision Dossier - All Notes";
-  const dateStr = new Date().toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const dateStr = formatDateTime(new Date());
 
   let md = `# 🏛️ ${docTitle}\n\n`;
   md += `> **Generated on**: ${dateStr} • **Total Topics**: ${sessions.length}\n\n`;
@@ -2420,7 +2408,7 @@ export function exportRevisionNotesToMarkdown(
     md += `### ${idx + 1}. ${s.title}\n\n`;
     md += `**Stage**: \`${s.stage.toUpperCase()}\``;
     if (s.optionalSubject) md += ` | **Subject**: \`${s.optionalSubject}\``;
-    md += ` | **Updated**: ${new Date(s.updatedAt).toLocaleDateString("en-IN")}\n\n`;
+    md += ` | **Updated**: ${formatDateTime(s.updatedAt)}\n\n`;
 
     s.messages.forEach((msg) => {
       if (msg.role === "user") {
@@ -2484,7 +2472,7 @@ export function exportRevisionNotesToPdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.text(
-    `Consolidated Revision Dossier · ${sessions.length} Topics Compiled · ${new Date().toLocaleDateString("en-IN")}`,
+    `Consolidated Revision Dossier · ${sessions.length} Topics Compiled · ${formatDateTime(new Date())}`,
     margin + 6,
     y + 17,
   );

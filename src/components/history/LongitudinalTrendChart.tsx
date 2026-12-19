@@ -16,15 +16,26 @@ import {
 } from "lucide-react";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { formatDateTime, getAttemptPercentage } from "../../lib/defaults";
+import { inferPaperStream } from "../../lib/paperStream";
 import { PreparationDirectionBreakdown } from "./PreparationDirectionBreakdown";
 
 interface LongitudinalTrendChartProps {
   attempts: Attempt[];
   papers?: QuestionPaper[];
   onSelectAttempt?: (attempt: Attempt) => void;
+  examMode?: "objective" | "subjective";
 }
 
-type SubjectFilter = "all" | "gs1" | "csat" | "mains";
+type SubjectFilter =
+  | "all"
+  | "gs1"
+  | "csat"
+  | "gs2"
+  | "gs3"
+  | "gs4"
+  | "essay"
+  | "optional"
+  | "mains";
 type MetricType = "scorePct" | "accuracy" | "score";
 type HorizonType = "10" | "20" | "all";
 
@@ -73,10 +84,7 @@ function getAttemptDiagnostics(
 
   let shortDate = "";
   try {
-    shortDate = new Date(att.startedAt).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-    });
+    shortDate = formatDateTime(new Date(att.startedAt));
   } catch {
     shortDate = "";
   }
@@ -100,12 +108,51 @@ function buildCauseEffectReasons(
   currDiag: AttemptDiagnostics,
   prevDiag: AttemptDiagnostics | null,
   avgScorePct: number,
+  isSubjectiveMode: boolean,
 ): string[] {
   const reasons: string[] = [];
   const vsPrev = prevDiag
     ? Math.round((currDiag.scorePct - prevDiag.scorePct) * 10) / 10
     : null;
   const vsAvg = Math.round((currDiag.scorePct - avgScorePct) * 10) / 10;
+
+  if (isSubjectiveMode) {
+    const strong = curr.correct || 0;
+    const partial = curr.partial || 0;
+    const needsWork = curr.incorrect || 0;
+    if (prevDiag && vsPrev !== null) {
+      const yieldDelta =
+        Math.round((currDiag.accuracyPct - prevDiag.accuracyPct) * 10) / 10;
+      if (vsPrev <= -5) {
+        reasons.push(
+          `Overall score fell ${Math.abs(vsPrev)}% (${prevDiag.scorePct}% → ${currDiag.scorePct}%), with attempt yield shifting by ${yieldDelta}%.`,
+        );
+      } else if (vsPrev >= 5) {
+        reasons.push(
+          `Score rose +${vsPrev}% (${prevDiag.scorePct}% → ${currDiag.scorePct}%) on stronger attempt yield (${currDiag.accuracyPct}%).`,
+        );
+      }
+    }
+    if (currDiag.attemptRatePct < 80 && curr.totalQuestions > 0) {
+      reasons.push(
+        `Completion rate was ${currDiag.attemptRatePct}% (${curr.answered}/${curr.totalQuestions} Qs attempted); unattempted questions capped total marks.`,
+      );
+    }
+    if (needsWork > strong) {
+      reasons.push(
+        `Quality mix weighted toward Needs Work (${needsWork} vs ${strong} Strong, ${partial} Partial) — deepen structure and examples.`,
+      );
+    } else if (strong > 0) {
+      reasons.push(
+        `Answer mix recorded ${strong} Strong, ${partial} Partial, and ${needsWork} Needs Work responses (${vsAvg >= 0 ? "+" : ""}${vsAvg}% vs window avg).`,
+      );
+    } else if (reasons.length === 0) {
+      reasons.push(
+        `Evaluated at ${currDiag.scorePct}% overall (${curr.score}/${curr.maxScore} marks) across ${curr.answered}/${curr.totalQuestions} questions.`,
+      );
+    }
+    return reasons.slice(0, 3);
+  }
 
   if (prevDiag && vsPrev !== null) {
     const accDelta =
@@ -194,7 +241,9 @@ export function LongitudinalTrendChart({
   attempts,
   papers = [],
   onSelectAttempt,
+  examMode = "objective",
 }: LongitudinalTrendChartProps) {
+  const isSubjective = examMode === "subjective";
   const [isExpanded, setIsExpanded] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>("all");
   const [metric, setMetric] = useState<MetricType>("scorePct");
@@ -221,8 +270,28 @@ export function LongitudinalTrendChart({
 
     return sorted.filter((a) => {
       const label = a.paperLabel.toLowerCase();
-      const p = papers.find((paper) => paper.id === a.paperId);
+      const p = paperMap.get(a.paperId);
       const subject = (p?.subject || "").toLowerCase();
+
+      if (isSubjective) {
+        const stream = inferPaperStream({
+          paperStream: a.paperStream || p?.paperStream,
+          optionalName: a.optionalName || p?.optionalName,
+          category: a.category || p?.category,
+          examType: a.examType || p?.examType,
+          subject: p?.subject,
+          title: p?.title || a.paperLabel,
+          label: a.paperLabel,
+        }).paperStream;
+
+        if (subjectFilter === "gs1") return stream === "GS1";
+        if (subjectFilter === "gs2") return stream === "GS2";
+        if (subjectFilter === "gs3") return stream === "GS3";
+        if (subjectFilter === "gs4") return stream === "GS4";
+        if (subjectFilter === "essay") return stream === "Essay";
+        if (subjectFilter === "optional") return stream === "Optional";
+        return true;
+      }
 
       if (subjectFilter === "gs1") {
         return (
@@ -251,7 +320,7 @@ export function LongitudinalTrendChart({
       }
       return true;
     });
-  }, [attempts, subjectFilter, papers]);
+  }, [attempts, subjectFilter, paperMap, isSubjective]);
 
   // Windowed attempts respecting selected horizon
   const displayedAttempts = useMemo(() => {
@@ -334,12 +403,14 @@ export function LongitudinalTrendChart({
     }
 
     let cutoff: number | null = null;
-    if (metric === "score") {
-      if (subjectFilter === "csat") cutoff = 66.67;
-      else if (subjectFilter === "gs1") cutoff = 90.0;
-    } else if (metric === "scorePct") {
-      if (subjectFilter === "csat") cutoff = 33.3;
-      else if (subjectFilter === "gs1") cutoff = 45.0;
+    if (!isSubjective) {
+      if (metric === "score") {
+        if (subjectFilter === "csat") cutoff = 66.67;
+        else if (subjectFilter === "gs1") cutoff = 100.0;
+      } else if (metric === "scorePct") {
+        if (subjectFilter === "csat") cutoff = 33.3;
+        else if (subjectFilter === "gs1") cutoff = 50.0;
+      }
     }
 
     const dataMin = Math.min(...values);
@@ -361,7 +432,7 @@ export function LongitudinalTrendChart({
     }
 
     return { minVal: min, maxVal: max, cutoffVal: cutoff };
-  }, [values, metric, subjectFilter]);
+  }, [values, metric, subjectFilter, isSubjective]);
 
   // Points mapping for SVG
   const points = useMemo(() => {
@@ -489,6 +560,7 @@ export function LongitudinalTrendChart({
       diag,
       prevDiag,
       windowAvgScorePct,
+      isSubjective,
     );
     const deltaVsPrev = prevDiag
       ? Math.round((diag.scorePct - prevDiag.scorePct) * 10) / 10
@@ -507,6 +579,7 @@ export function LongitudinalTrendChart({
     displayedAttempts,
     diagnosticsList,
     windowAvgScorePct,
+    isSubjective,
   ]);
 
   const overallCauseEffect = useMemo(() => {
@@ -542,20 +615,36 @@ export function LongitudinalTrendChart({
     const maxPct = sorted[sorted.length - 1].diag.scorePct;
     const swingRange = Math.round((maxPct - minPct) * 10) / 10;
 
-    const cutoffPctTarget =
-      subjectFilter === "csat" ? 33.3 : subjectFilter === "gs1" ? 45.0 : 45.0;
-    const clearedCount = paired.filter(
-      (x) => x.diag.scorePct >= cutoffPctTarget,
-    ).length;
+    const cutoffPctTarget = isSubjective
+      ? null
+      : subjectFilter === "csat"
+        ? 33.3
+        : 50.0;
+    const clearedCount =
+      cutoffPctTarget !== null
+        ? paired.filter((x) => x.diag.scorePct >= cutoffPctTarget).length
+        : null;
 
-    let primaryLever = "Accuracy & Negative Marking Control";
-    let prescription = `Bottom mocks lose ${botPen} pts on average to wrong answers vs ${topPen} pts in top mocks. Cap low-confidence guesses.`;
+    let primaryLever = isSubjective
+      ? "Content Depth & Yield Conversion"
+      : "Accuracy & Negative Marking Control";
+    let prescription = isSubjective
+      ? `Top papers convert ${topAcc}% yield on attempted marks vs ${botAcc}% in weaker ones. Expand high-yield structure and examples.`
+      : `Bottom mocks lose ${botPen} pts on average to wrong answers vs ${topPen} pts in top mocks. Cap low-confidence guesses.`;
     if (attGap >= 15 && accGap < 12) {
-      primaryLever = "Attempt Volume & Coverage";
-      prescription = `Top mocks attempt ${topAtt}% vs ${botAtt}% in bottom mocks. Aim for higher first-pass coverage before second-guessing.`;
+      primaryLever = isSubjective
+        ? "Paper Completion & Coverage"
+        : "Attempt Volume & Coverage";
+      prescription = isSubjective
+        ? `Top tests attempt ${topAtt}% vs ${botAtt}% in lower ones. Maintain pacing so final questions aren't left unwritten.`
+        : `Top mocks attempt ${topAtt}% vs ${botAtt}% in bottom mocks. Aim for higher first-pass coverage before second-guessing.`;
     } else if (accGap >= 12) {
-      primaryLever = "Precision & Trap Avoidance";
-      prescription = `Accuracy swings from ${botAcc}% to ${topAcc}% between your bottom and top mocks (costing ${botPen} pts in penalties).`;
+      primaryLever = isSubjective
+        ? "Answer Precision & Directive Fit"
+        : "Precision & Trap Avoidance";
+      prescription = isSubjective
+        ? `Attempt yield swings from ${botAcc}% to ${topAcc}% between lower and upper subjective papers.`
+        : `Accuracy swings from ${botAcc}% to ${topAcc}% between your bottom and top mocks (costing ${botPen} pts in penalties).`;
     }
 
     return {
@@ -572,7 +661,7 @@ export function LongitudinalTrendChart({
       primaryLever,
       prescription,
     };
-  }, [displayedAttempts, diagnosticsList, subjectFilter]);
+  }, [displayedAttempts, diagnosticsList, subjectFilter, isSubjective]);
 
   const activeHoverPoint = hoveredIndex !== null ? points[hoveredIndex] : null;
 
@@ -647,8 +736,8 @@ export function LongitudinalTrendChart({
               </div>
               <p className="text-[11px] text-slate-500">
                 {isExpanded
-                  ? `Showing ${displayedAttempts.length} of ${chronologicalAttempts.length} completed exam mocks`
-                  : `Tap to expand trajectory chart & execution breakdown (${chronologicalAttempts.length} mocks)`}
+                  ? `Showing ${displayedAttempts.length} of ${chronologicalAttempts.length} completed ${isSubjective ? "subjective papers" : "exam mocks"}`
+                  : `Tap to expand trajectory chart & execution breakdown (${chronologicalAttempts.length} ${isSubjective ? "papers" : "mocks"})`}
               </p>
             </div>
           </div>
@@ -706,40 +795,36 @@ export function LongitudinalTrendChart({
             </div>
 
             {/* Subject Scope Filter */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold text-slate-600">
-              <button
-                type="button"
-                onClick={() => setSubjectFilter("all")}
-                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                  subjectFilter === "all"
-                    ? "bg-white text-indigo-700 shadow-2xs"
-                    : "hover:text-slate-900"
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubjectFilter("gs1")}
-                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                  subjectFilter === "gs1"
-                    ? "bg-white text-indigo-700 shadow-2xs"
-                    : "hover:text-slate-900"
-                }`}
-              >
-                GS I
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubjectFilter("csat")}
-                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                  subjectFilter === "csat"
-                    ? "bg-white text-indigo-700 shadow-2xs"
-                    : "hover:text-slate-900"
-                }`}
-              >
-                CSAT
-              </button>
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-0.5 text-xs font-semibold text-slate-600">
+              {(isSubjective
+                ? ([
+                    { id: "all", label: "All" },
+                    { id: "gs1", label: "GS I" },
+                    { id: "gs2", label: "GS II" },
+                    { id: "gs3", label: "GS III" },
+                    { id: "gs4", label: "GS IV" },
+                    { id: "essay", label: "Essay" },
+                    { id: "optional", label: "Optional" },
+                  ] as const)
+                : ([
+                    { id: "all", label: "All" },
+                    { id: "gs1", label: "GS I" },
+                    { id: "csat", label: "CSAT" },
+                  ] as const)
+              ).map((seg) => (
+                <button
+                  key={seg.id}
+                  type="button"
+                  onClick={() => setSubjectFilter(seg.id)}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    subjectFilter === seg.id
+                      ? "bg-white text-indigo-700 shadow-2xs"
+                      : "hover:text-slate-900"
+                  }`}
+                >
+                  {seg.label}
+                </button>
+              ))}
             </div>
 
             {/* Metric Selector Toggle */}
@@ -764,7 +849,7 @@ export function LongitudinalTrendChart({
                     : "hover:text-slate-900"
                 }`}
               >
-                Accuracy %
+                {isSubjective ? "Yield %" : "Accuracy %"}
               </button>
               <button
                 type="button"
@@ -1054,7 +1139,7 @@ export function LongitudinalTrendChart({
                       {getAttemptPercentage(activeHoverPoint.attempt)}%)
                     </span>
                     <span>
-                      Accuracy:{" "}
+                      {isSubjective ? "Yield" : "Accuracy"}:{" "}
                       <strong className="text-teal-600">
                         {activeHoverPoint.attempt.accuracyPct}%
                       </strong>
@@ -1135,20 +1220,26 @@ export function LongitudinalTrendChart({
                     </div>
                     <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
                       <span className="text-[10px] text-slate-400 block">
-                        Accuracy
+                        {isSubjective ? "Attempt Yield" : "Accuracy"}
                       </span>
                       <span className="font-mono font-bold text-teal-700">
                         {inspectedData.diag.accuracyPct}% (
-                        {inspectedData.attempt.correct}✓ /{" "}
-                        {inspectedData.attempt.incorrect}✗)
+                        {isSubjective
+                          ? `${inspectedData.attempt.correct}S · ${inspectedData.attempt.partial ?? 0}P`
+                          : `${inspectedData.attempt.correct}✓ / ${inspectedData.attempt.incorrect}✗`}
+                        )
                       </span>
                     </div>
                     <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
                       <span className="text-[10px] text-slate-400 block">
-                        Negative Penalty
+                        {isSubjective ? "Needs Work" : "Negative Penalty"}
                       </span>
-                      <span className="font-mono font-bold text-rose-600">
-                        -{inspectedData.diag.penaltyLost} pts
+                      <span
+                        className={`font-mono font-bold ${isSubjective ? "text-amber-700" : "text-rose-600"}`}
+                      >
+                        {isSubjective
+                          ? `${inspectedData.attempt.incorrect} Qs`
+                          : `-${inspectedData.diag.penaltyLost} pts`}
                       </span>
                     </div>
                   </div>
@@ -1195,11 +1286,15 @@ export function LongitudinalTrendChart({
                   <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       <Target className="h-3 w-3 text-emerald-600" />
-                      <span>Top vs Bottom Mocks</span>
+                      <span>
+                        {isSubjective
+                          ? "Top vs Bottom Papers"
+                          : "Top vs Bottom Mocks"}
+                      </span>
                     </div>
                     <div className="text-[11px] text-slate-700 space-y-0.5 font-mono">
                       <div>
-                        Accuracy:{" "}
+                        {isSubjective ? "Yield" : "Accuracy"}:{" "}
                         <strong className="text-emerald-700">
                           {overallCauseEffect.topAcc}%
                         </strong>{" "}
@@ -1212,28 +1307,35 @@ export function LongitudinalTrendChart({
                         Attempts: <strong>{overallCauseEffect.topAtt}%</strong>{" "}
                         vs <strong>{overallCauseEffect.botAtt}%</strong>
                       </div>
-                      <div>
-                        Penalty:{" "}
-                        <strong className="text-emerald-700">
-                          -{overallCauseEffect.topPen}
-                        </strong>{" "}
-                        vs{" "}
-                        <strong className="text-rose-600">
-                          -{overallCauseEffect.botPen} pts
-                        </strong>
-                      </div>
+                      {!isSubjective && (
+                        <div>
+                          Penalty:{" "}
+                          <strong className="text-emerald-700">
+                            -{overallCauseEffect.topPen}
+                          </strong>{" "}
+                          vs{" "}
+                          <strong className="text-rose-600">
+                            -{overallCauseEffect.botPen} pts
+                          </strong>
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       <AlertTriangle className="h-3 w-3 text-amber-600" />
-                      <span>Volatility &amp; Cutoff</span>
+                      <span>
+                        {isSubjective
+                          ? "Score Consistency"
+                          : "Volatility & Cutoff"}
+                      </span>
                     </div>
                     <p className="text-xs font-bold text-slate-900 font-mono">
-                      {overallCauseEffect.clearedCount}/
-                      {overallCauseEffect.totalCount} cleared{" "}
-                      {overallCauseEffect.cutoffPctTarget}%
+                      {isSubjective ||
+                      overallCauseEffect.cutoffPctTarget === null
+                        ? `±${overallCauseEffect.swingRange}% spread (${overallCauseEffect.totalCount} papers)`
+                        : `${overallCauseEffect.clearedCount}/${overallCauseEffect.totalCount} cleared ${overallCauseEffect.cutoffPctTarget}%`}
                     </p>
                     <p className="text-[11px] text-slate-600 leading-snug">
                       Score range spans{" "}
@@ -1242,7 +1344,9 @@ export function LongitudinalTrendChart({
                       </strong>{" "}
                       across this window.{" "}
                       {overallCauseEffect.swingRange >= 25
-                        ? "High volatility — standardize your attempt strategy."
+                        ? isSubjective
+                          ? "Wide variance — focus on core structure and completion across tests."
+                          : "High volatility — standardize your attempt strategy."
                         : "Consistent band — focus on raising your floor."}
                     </p>
                   </div>
@@ -1316,11 +1420,76 @@ export function LongitudinalTrendChart({
             </div>
           )}
 
-          {/* Merged Direction & Execution Breakdown */}
-          <PreparationDirectionBreakdown
-            attempts={displayedAttempts}
-            papers={papers}
-          />
+          {/* Merged Direction & Execution Breakdown (Objective only — subjective uses Mains quality bands) */}
+          {!isSubjective ? (
+            <PreparationDirectionBreakdown
+              attempts={displayedAttempts}
+              papers={papers}
+            />
+          ) : (
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  Subjective Answer Quality Mix
+                </span>
+                <span className="text-[11px] font-mono text-slate-500">
+                  {displayedAttempts.reduce((s, a) => s + (a.answered || 0), 0)}{" "}
+                  /{" "}
+                  {displayedAttempts.reduce(
+                    (s, a) => s + (a.totalQuestions || 0),
+                    0,
+                  )}{" "}
+                  attempted
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-2">
+                  <span className="text-[10px] font-semibold text-emerald-700 block">
+                    Strong
+                  </span>
+                  <span className="font-mono font-bold text-emerald-950 text-sm">
+                    {displayedAttempts.reduce(
+                      (s, a) => s + (a.correct || 0),
+                      0,
+                    )}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-2">
+                  <span className="text-[10px] font-semibold text-amber-700 block">
+                    Partial
+                  </span>
+                  <span className="font-mono font-bold text-amber-950 text-sm">
+                    {displayedAttempts.reduce(
+                      (s, a) => s + (a.partial || 0),
+                      0,
+                    )}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-2">
+                  <span className="text-[10px] font-semibold text-rose-700 block">
+                    Needs Work
+                  </span>
+                  <span className="font-mono font-bold text-rose-950 text-sm">
+                    {displayedAttempts.reduce(
+                      (s, a) => s + (a.incorrect || 0),
+                      0,
+                    )}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                  <span className="text-[10px] font-semibold text-slate-500 block">
+                    Skipped
+                  </span>
+                  <span className="font-mono font-bold text-slate-800 text-sm">
+                    {displayedAttempts.reduce(
+                      (s, a) => s + (a.unattempted || 0),
+                      0,
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Mobile-friendly bottom Close control */}
           <div className="pt-2 border-t border-slate-100 flex justify-center sm:justify-end">

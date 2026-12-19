@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, Info, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown } from "lucide-react";
 import { PrepStage } from "../../lib/types";
 import { UPSC_OPTIONAL_SUBJECTS } from "../../lib/optionalSubjects";
 

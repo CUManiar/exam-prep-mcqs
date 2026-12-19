@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Check, X, BookOpen, Layers } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { StoredSession } from "./RevisionView";
 import {
   exportRevisionNotesToMarkdown,

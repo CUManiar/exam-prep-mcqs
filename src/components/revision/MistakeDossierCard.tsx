@@ -1,20 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  Brain,
-  ChevronRight,
-  Flame,
-  Target,
-  X,
-  Zap,
-} from "lucide-react";
+import { AlertCircle, Brain, Flame, X } from "lucide-react";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import {
   extractMistakeDiagnostics,
-  MistakeItem,
   buildRemediationPrompt,
 } from "../../lib/revision/mistakeProfiler";
 

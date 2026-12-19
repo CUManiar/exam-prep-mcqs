@@ -1,16 +1,20 @@
 "use client";
 
+import { SolutionPanel } from "./review/SolutionPanel";
+
+import { signedMarks } from "../lib/markDisplay";
+
+import { formatDateTime } from "../lib/defaults";
 import { useRef, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+
 import { QuestionPaper, ParsedQuestion, QuestionAnswer } from "../lib/types";
 import { ParsedMarkdownHeader } from "../lib/markdownPaperParser";
 import { MatchingItemsTable } from "./MatchingItemsTable";
-import { formatTimeSeconds, getPaperDisplayTitle } from "../lib/defaults";
+import { formatTimeSeconds } from "../lib/defaults";
 import {
   BookOpen,
   CheckCircle2,
   XCircle,
-  Lightbulb,
   Clock,
   Check,
   X,
@@ -27,6 +31,7 @@ import {
   ChevronUp,
   Bookmark,
 } from "lucide-react";
+import { isSubjectiveQuestionAttempted } from "../lib/subjective";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { InlineQuestionAiChat } from "./InlineQuestionAiChat";
 
@@ -38,6 +43,7 @@ interface MarkdownPaperReviewViewerProps {
   instructions?: string[];
   header?: ParsedMarkdownHeader | string[] | null;
   activeQuestionNo?: number | null;
+  onToggleReviewed?: (qNo: number) => void;
   onSelectQuestion?: (qNo: number) => void;
   onClose?: () => void;
   hasActiveFilters?: boolean;
@@ -54,14 +60,13 @@ export function MarkdownPaperReviewViewer({
   instructions = [],
   header,
   activeQuestionNo,
+  onToggleReviewed,
   onSelectQuestion,
-  onClose,
   hasActiveFilters,
   onResetFilters,
   viewMode: propViewMode,
   onViewModeChange,
 }: MarkdownPaperReviewViewerProps) {
-  const router = useRouter();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [internalViewMode, setInternalViewMode] = useState<"all" | "single">(
     "single",
@@ -72,6 +77,7 @@ export function MarkdownPaperReviewViewer({
     onViewModeChange?.(mode);
   };
   const [showPaperDetails, setShowPaperDetails] = useState<boolean>(false);
+  const [marking, setMarking] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [openAiQuestionNo, setOpenAiQuestionNo] = useState<number | null>(null);
   const [expandedEvalMap, setExpandedEvalMap] = useState<
@@ -237,7 +243,9 @@ export function MarkdownPaperReviewViewer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [viewMode, currentIndex, questions, onSelectQuestion]);
 
-  const displayTitle = getPaperDisplayTitle(paper);
+  const hasRules = Boolean(
+    header || instructions.length || paper.instructions?.length,
+  );
   const visibleQuestions =
     viewMode === "single" && activeQuestionNo
       ? questions.filter((q) => q.questionNo === activeQuestionNo)
@@ -247,20 +255,7 @@ export function MarkdownPaperReviewViewer({
     <div className="flex flex-col h-full bg-slate-50 overflow-hidden relative">
       {/* 1. Header Toolbar */}
       <div className="flex items-center justify-between px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white border-b border-slate-200 shrink-0 gap-2">
-        <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-800 min-w-0">
-          <span
-            className="truncate max-w-[150px] sm:max-w-[220px]"
-            title={displayTitle}
-          >
-            {displayTitle}
-          </span>
-          <span className="text-[11px] text-slate-400 font-normal">
-            · {questions.length}{" "}
-            {questions.length === 1 ? "question" : "questions"}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center justify-between w-full gap-1.5 sm:gap-2">
           {/* View mode toggle - Desktop only, mobile defaults to focused single question */}
           <div className="hidden sm:flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             {(
@@ -284,30 +279,32 @@ export function MarkdownPaperReviewViewer({
             ))}
           </div>
 
-          {/* Question Palette Trigger Button */}
-          {questions.length > 0 && (
+          {viewMode === "single" &&
+            activeQuestionNo &&
+            currentIndex >= 0 &&
+            onToggleReviewed && (
+              <button
+                type="button"
+                onClick={() => onToggleReviewed(activeQuestionNo)}
+                aria-pressed={!!answers[activeQuestionNo]?.reviewed}
+                className="min-h-11 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 aria-pressed:bg-emerald-600 aria-pressed:text-white"
+              >
+                {answers[activeQuestionNo]?.reviewed
+                  ? "✓ Reviewed"
+                  : "Mark reviewed"}
+              </button>
+            )}
+          {hasRules && (
             <button
               type="button"
-              onClick={() => setIsPaletteOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all shadow-2xs cursor-pointer"
-              title="Open Visual Question Palette"
+              aria-expanded={showPaperDetails}
+              onClick={() => {
+                setShowPaperDetails(!showPaperDetails);
+                scrollContainerRef.current?.scrollTo({ top: 0 });
+              }}
+              className="text-xs font-semibold text-slate-600 hover:text-indigo-700 px-2 py-2 flex gap-2 items-center"
             >
-              <Grid3X3 className="h-3.5 w-3.5 text-indigo-600" />
-              <span>
-                {activeQuestionNo ? `Q${activeQuestionNo}` : "Palette"} (
-                {questions.length})
-              </span>
-            </button>
-          )}
-
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
-              title="Hide question paper preview"
-            >
-              ✕ Hide
+              <BookOpen size={15} /> {showPaperDetails ? "Hide rules" : "Rules"}
             </button>
           )}
         </div>
@@ -316,32 +313,19 @@ export function MarkdownPaperReviewViewer({
       {/* 2. Scrollable Paper Body with Touch Swipe Listener */}
       <div
         ref={scrollContainerRef}
+        data-review-scroll-canvas=""
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="flex-1 overflow-y-auto overscroll-y-contain p-3.5 sm:p-5 space-y-4 bg-slate-100/60 pb-20 sm:pb-24 touch-pan-y"
+        className="flex-1 overflow-y-auto overscroll-y-contain p-3.5 sm:p-6 space-y-4 bg-white pb-20 sm:pb-24 touch-pan-y"
         style={{
           WebkitOverflowScrolling: "touch",
           touchAction: "pan-y",
         }}
       >
         {/* Exam Header & Rules (Collapsible, collapsed by default to save vertical space) */}
-        {(header || instructions.length > 0 || paper.instructions?.length) && (
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setShowPaperDetails((prev) => !prev)}
-              className="w-full flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Paper details & marking rules</span>
-              </div>
-              <span className="text-[11px] text-indigo-600 font-medium">
-                {showPaperDetails ? "Hide rules ▲" : "Show rules ▼"}
-              </span>
-            </button>
-
-            {showPaperDetails && (
+        {hasRules && showPaperDetails && (
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            {
               <div className="p-3.5 border-t border-slate-200 space-y-3 bg-slate-50/50">
                 {/* Key stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-slate-200 border-y border-slate-200 py-2 text-xs bg-white rounded-lg">
@@ -366,7 +350,7 @@ export function MarkdownPaperReviewViewer({
                       Per Correct
                     </span>
                     <span className="font-mono font-semibold text-emerald-700 mt-0.5 block">
-                      +{paper.correctMarks || 2.0}m
+                      {signedMarks(paper.correctMarks ?? 2)}
                     </span>
                   </div>
                   <div className="px-2 text-center last:pr-0">
@@ -374,7 +358,7 @@ export function MarkdownPaperReviewViewer({
                       Penalty
                     </span>
                     <span className="font-mono font-semibold text-rose-700 mt-0.5 block">
-                      -{paper.incorrectMarks || 0.667}m
+                      {signedMarks(-(paper.incorrectMarks ?? 0.667))}
                     </span>
                   </div>
                 </div>
@@ -403,7 +387,7 @@ export function MarkdownPaperReviewViewer({
                   </div>
                 )}
               </div>
-            )}
+            }
           </div>
         )}
 
@@ -457,24 +441,28 @@ export function MarkdownPaperReviewViewer({
               ans?.correctAnswer?.toUpperCase() ||
               null;
 
-            const isAnswered = Boolean(ans?.selected?.trim());
+            const isSubjPaper = paper.examType === "subjective";
+            const isAnswered = isSubjPaper
+              ? isSubjectiveQuestionAttempted(ans, false)
+              : Boolean(ans?.selected?.trim());
             const isPartial =
               isAnswered &&
               (ans?.subjectiveAssessment === "partial" ||
                 (!isCloze &&
+                  !isSubjPaper &&
                   ans?.isCorrect === null &&
                   ans?.subjectiveMarks !== undefined &&
                   ans.subjectiveMarks > 0));
             const isCorrect =
               isAnswered &&
-              (isCloze
+              (isCloze || isSubjPaper
                 ? ans?.subjectiveAssessment === "strong"
                 : !isPartial &&
                   (ans?.isCorrect === true ||
                     ans?.subjectiveAssessment === "strong"));
             const isWrong =
               isAnswered &&
-              (isCloze
+              (isCloze || isSubjPaper
                 ? ans?.subjectiveAssessment === "needs-work"
                 : !isPartial &&
                   !isCorrect &&
@@ -482,6 +470,7 @@ export function MarkdownPaperReviewViewer({
                     ans?.subjectiveAssessment === "needs-work"));
             const isRegraded =
               !isCloze &&
+              !isSubjPaper &&
               Boolean(
                 ans &&
                 (ans.subjectiveAssessment !== undefined ||
@@ -494,7 +483,17 @@ export function MarkdownPaperReviewViewer({
               );
             const isSelectedActive = activeQuestionNo === q.questionNo;
 
+            const citation = q.citation ?? ans?.citation;
+            const savedSource =
+              !citation && paper.label?.startsWith("[CA]")
+                ? [
+                    paper.explanations?.[q.questionNo],
+                    explanations[q.questionNo],
+                    ans?.explanation,
+                  ].find((html) => html?.includes("<a href="))
+                : undefined;
             const explanationText =
+              savedSource ||
               q.explanation ||
               explanations[q.questionNo] ||
               paper.explanations?.[q.questionNo] ||
@@ -508,20 +507,33 @@ export function MarkdownPaperReviewViewer({
               <div
                 key={q.questionNo}
                 id={`paper-q-${q.questionNo}`}
-                className={`p-3.5 sm:p-4 rounded-xl bg-white border transition-all duration-150 shadow-xs touch-pan-y ${
-                  isSelectedActive
-                    ? "border-slate-900 ring-2 ring-slate-900/10"
-                    : "border-slate-200 hover:border-slate-300"
+                className={`touch-pan-y ${
+                  viewMode === "single"
+                    ? ""
+                    : "p-4 rounded-xl border " +
+                      (isSelectedActive
+                        ? "border-indigo-300"
+                        : "border-slate-200")
                 }`}
                 style={{ touchAction: "pan-y" }}
               >
                 {/* Top Question Status Bar */}
                 <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold text-slate-900">
                       Q{q.questionNo}
                     </span>
 
+                    {viewMode === "all" && onToggleReviewed && (
+                      <button
+                        type="button"
+                        className="min-h-11 px-2 text-xs font-semibold text-indigo-700"
+                        aria-pressed={!!ans?.reviewed}
+                        onClick={() => onToggleReviewed(q.questionNo)}
+                      >
+                        {ans?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
+                      </button>
+                    )}
                     {/* Status Pill */}
                     {isPartial ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shadow-2xs">
@@ -539,7 +551,7 @@ export function MarkdownPaperReviewViewer({
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shadow-2xs">
                         <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                         <span>
-                          Correct · +
+                          {isSubjPaper ? "Strong" : "Correct"} · +
                           {Number(
                             (ans?.subjectiveMarks ?? correctMarksValue).toFixed(
                               2,
@@ -549,20 +561,24 @@ export function MarkdownPaperReviewViewer({
                       </span>
                     ) : isWrong ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full shadow-2xs">
-                        <XCircle className="h-3 w-3 text-rose-600" />
+                        {!isSubjPaper && (
+                          <XCircle className="h-3 w-3 text-rose-600" />
+                        )}
                         <span>
-                          Incorrect ·{" "}
+                          {isSubjPaper ? "Needs Work" : "Incorrect"} ·{" "}
                           {ans?.subjectiveMarks !== undefined
                             ? ans.subjectiveMarks > 0
                               ? `+${Number(ans.subjectiveMarks.toFixed(2))}`
                               : Number(ans.subjectiveMarks.toFixed(2))
-                            : `-${incorrectMarksValue}`}
-                          {userSelected && !isCloze
+                            : isSubjPaper
+                              ? "0"
+                              : signedMarks(-incorrectMarksValue)}
+                          {userSelected && !isCloze && !isSubjPaper
                             ? ` · Picked ${userSelected}`
                             : ""}
                         </span>
                       </span>
-                    ) : isCloze && isAnswered ? (
+                    ) : (isCloze || isSubjPaper) && isAnswered ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full shadow-2xs">
                         <HelpCircle className="h-3 w-3 text-indigo-600" />
                         <span>Pending Evaluation</span>
@@ -622,7 +638,7 @@ export function MarkdownPaperReviewViewer({
                 </div>
 
                 {/* Question Prompt */}
-                <p className="text-sm font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap mt-2.5">
+                <p className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap mt-4">
                   {q.text}
                 </p>
 
@@ -633,12 +649,12 @@ export function MarkdownPaperReviewViewer({
 
                 {/* Cloze / Fill-in-the-blank response strip */}
                 {isCloze && (
-                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div className="mt-4 space-y-3 text-sm">
                     <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Your submitted response
+                        Your answer
                       </span>
-                      <div className="font-mono font-semibold text-slate-900 whitespace-pre-wrap break-words">
+                      <div className="leading-relaxed text-slate-900 whitespace-pre-wrap break-words">
                         {ans?.selected && ans.selected.trim() ? (
                           ans.selected
                         ) : (
@@ -648,14 +664,21 @@ export function MarkdownPaperReviewViewer({
                         )}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 space-y-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                        Expected key / solution
-                      </span>
-                      <div className="font-mono font-bold text-emerald-950 whitespace-pre-wrap break-words">
-                        {correctOpt || "Refer to solution below"}
-                      </div>
-                    </div>
+                    {correctOpt &&
+                      !/^refer to (?:the )?solution(?: below)?[.]?$/i.test(
+                        correctOpt.trim(),
+                      ) && (
+                        <div className="border-l-2 border-emerald-500 px-3 py-1">
+                          <span className="text-xs font-semibold text-emerald-700">
+                            Expected answer
+                          </span>
+                          <p className="whitespace-pre-wrap break-words">
+                            {paper.answerKey?.[q.questionNo] ||
+                              q.answer ||
+                              ans?.correctAnswer}
+                          </p>
+                        </div>
+                      )}
                   </div>
                 )}
 
@@ -759,7 +782,7 @@ export function MarkdownPaperReviewViewer({
 
                 {/* Collapsible Evaluator Feedback (Below Student Note, Markdown papers only) */}
                 {ans?.evaluationComment && ans.evaluationComment.trim() && (
-                  <div className="mt-3 rounded-xl bg-sky-50/70 border border-sky-200/90 shadow-2xs overflow-hidden">
+                  <div className="mt-3 rounded-xl bg-sky-50/70 overflow-hidden">
                     <button
                       type="button"
                       onClick={() =>
@@ -799,7 +822,7 @@ export function MarkdownPaperReviewViewer({
                       <div className="px-3 pb-3 pt-1 border-t border-sky-200/60">
                         <HtmlExplanation
                           text={ans.evaluationComment.trim()}
-                          className="text-xs text-slate-800 leading-relaxed"
+                          className="text-sm text-slate-800 leading-relaxed"
                         />
                       </div>
                     )}
@@ -807,55 +830,76 @@ export function MarkdownPaperReviewViewer({
                 )}
 
                 {/* Explanation Box (Below Student Note, Improvised Typography) */}
-                {explanationText && (
-                  <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200/90 p-3.5 sm:p-4 space-y-2 shadow-2xs">
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      <div className="flex items-center gap-2">
-                        <Lightbulb className="h-4 w-4 text-indigo-600" />
-                        <span>Solution & Explanation</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenAiQuestionNo((prev) =>
-                            prev === q.questionNo ? null : q.questionNo,
-                          )
-                        }
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
-                          openAiQuestionNo === q.questionNo
-                            ? "bg-indigo-800 text-white"
-                            : "bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800"
-                        }`}
-                        title="Ask quick follow-up questions right here"
+                {citation &&
+                  /^https?:\/\//i.test(citation.url) &&
+                  !explanationText?.includes(citation.url) && (
+                    <aside className="mt-3 rounded-lg border border-slate-200 p-3 text-sm">
+                      <a
+                        href={citation.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-blue-700 hover:underline"
                       >
-                        <Sparkles className="h-3 w-3 flex-shrink-0" />
-                        <span>
-                          {openAiQuestionNo === q.questionNo
-                            ? "Hide AI Doubt"
-                            : "Discuss with AI"}
-                        </span>
-                      </button>
-                    </div>
-                    <HtmlExplanation
-                      text={explanationText}
-                      className="text-sm sm:text-[15px] text-slate-900"
-                    />
-                    {openAiQuestionNo === q.questionNo && (
-                      <InlineQuestionAiChat
-                        paperId={paper.id}
-                        paperTitle={paper.title}
-                        questionNo={q.questionNo}
-                        questionText={q.text}
-                        options={Object.entries(q.options || {}).map(
-                          ([id, text]) => ({ id, text }),
-                        )}
-                        userAnswer={userSelected || ans?.selected || null}
-                        correctAnswer={correctOpt || null}
-                        explanation={explanationText}
-                        studentNote={ans?.note}
-                        onClose={() => setOpenAiQuestionNo(null)}
+                        {citation.publisher} · {formatDateTime(citation.date)} —{" "}
+                        {citation.title} ↗
+                      </a>
+                      <blockquote className="mt-1">
+                        “{citation.evidence}”
+                      </blockquote>
+                      <p className="mt-1 text-slate-600">
+                        {citation.relevance}
+                      </p>
+                    </aside>
+                  )}
+                {explanationText && (
+                  <div className="mt-3">
+                    <SolutionPanel
+                      title="Solution"
+                      action={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenAiQuestionNo((prev) =>
+                              prev === q.questionNo ? null : q.questionNo,
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
+                            openAiQuestionNo === q.questionNo
+                              ? "bg-indigo-800 text-white"
+                              : "text-indigo-700 bg-white ring-1 ring-violet-200 hover:bg-indigo-50"
+                          }`}
+                          title="Ask quick follow-up questions right here"
+                        >
+                          <Sparkles className="h-3 w-3 flex-shrink-0" />
+                          <span>
+                            {openAiQuestionNo === q.questionNo
+                              ? "Hide AI Doubt"
+                              : "Discuss with AI"}
+                          </span>
+                        </button>
+                      }
+                    >
+                      <HtmlExplanation
+                        text={explanationText}
+                        className="text-sm sm:text-[15px] text-slate-900"
                       />
-                    )}
+                      {openAiQuestionNo === q.questionNo && (
+                        <InlineQuestionAiChat
+                          paperId={paper.id}
+                          paperTitle={paper.title}
+                          questionNo={q.questionNo}
+                          questionText={q.text}
+                          options={Object.entries(q.options || {}).map(
+                            ([id, text]) => ({ id, text }),
+                          )}
+                          userAnswer={userSelected || ans?.selected || null}
+                          correctAnswer={correctOpt || null}
+                          explanation={explanationText}
+                          studentNote={ans?.note}
+                          onClose={() => setOpenAiQuestionNo(null)}
+                        />
+                      )}
+                    </SolutionPanel>
                   </div>
                 )}
               </div>
@@ -884,12 +928,15 @@ export function MarkdownPaperReviewViewer({
 
           <button
             type="button"
-            onClick={() => setIsPaletteOpen(true)}
+            onClick={() => {
+              setMarking(false);
+              setIsPaletteOpen(true);
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition-colors shadow-2xs cursor-pointer"
           >
             <Grid3X3 className="h-3.5 w-3.5" />
             <span>
-              Q{activeQuestionNo || 1} of {questions.length}
+              {currentIndex + 1} of {questions.length}
             </span>
           </button>
 
@@ -920,13 +967,15 @@ export function MarkdownPaperReviewViewer({
           />
 
           {/* Modal / Sheet Container */}
-          <div className="relative z-10 flex max-h-[85vh] lg:max-h-[80vh] w-full lg:max-w-xl flex-col rounded-t-3xl lg:rounded-3xl bg-white shadow-2xl animate-in slide-in-from-bottom duration-200">
+          <div className="relative z-10 flex max-h-[90dvh] pb-[env(safe-area-inset-bottom)] lg:max-h-[80vh] w-full lg:max-w-xl flex-col rounded-t-3xl lg:rounded-3xl bg-white shadow-2xl animate-in slide-in-from-bottom duration-200">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div className="flex items-center gap-2">
                 <Grid3X3 className="h-4 w-4 text-indigo-600" />
                 <h3 className="text-sm font-bold text-slate-900">
-                  Question Palette ({questions.length} Questions)
+                  {marking
+                    ? "Tap numbers to mark or undo"
+                    : `Questions (${questions.length})`}
                 </h3>
               </div>
               <button
@@ -940,7 +989,7 @@ export function MarkdownPaperReviewViewer({
             </div>
 
             {/* Status Legend */}
-            <div className="flex items-center gap-3 overflow-x-auto border-b border-slate-100 px-4 py-2 text-[11px] font-medium text-slate-600 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-[11px] font-medium text-slate-600 shrink-0">
               <span className="inline-flex items-center gap-1 shrink-0">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
                 Correct ({correctCount})
@@ -1016,12 +1065,26 @@ export function MarkdownPaperReviewViewer({
                       key={q.questionNo}
                       type="button"
                       onClick={() => {
+                        if (marking && onToggleReviewed) {
+                          onToggleReviewed(q.questionNo);
+                          return;
+                        }
                         onSelectQuestion?.(q.questionNo);
                         setIsPaletteOpen(false);
                       }}
+                      aria-label={`Question ${q.questionNo}, ${ans?.reviewed ? "reviewed" : "not reviewed"}`}
+                      aria-pressed={marking ? !!ans?.reviewed : undefined}
                       className={`relative flex h-11 items-center justify-center rounded-xl border text-xs transition-all ${badgeColor}`}
                     >
                       <span>{q.questionNo}</span>
+                      {ans?.reviewed && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -left-1 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-white ring-1 ring-white"
+                        >
+                          ✓
+                        </span>
+                      )}
                       {isFlagged && (
                         <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-amber-400 ring-1 ring-white" />
                       )}
@@ -1033,9 +1096,16 @@ export function MarkdownPaperReviewViewer({
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 bg-slate-50 rounded-b-3xl">
-              <span className="text-xs text-slate-500">
-                Tap any question to review
-              </span>
+              {onToggleReviewed && (
+                <button
+                  type="button"
+                  className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 aria-pressed:bg-indigo-600 aria-pressed:text-white"
+                  aria-pressed={marking}
+                  onClick={() => setMarking(!marking)}
+                >
+                  {marking ? "Done marking" : "Mark reviewed"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(false)}

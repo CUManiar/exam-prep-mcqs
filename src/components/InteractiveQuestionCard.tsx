@@ -1,7 +1,17 @@
 "use client";
 
+import { signedMarks } from "../lib/markDisplay";
+
+import { formatDateTime } from "../lib/defaults";
+import { prelimsSyllabus } from "../lib/caQuiz";
+import { getSubjectiveQuestionMaxMarks } from "../lib/subjective";
+import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { QuestionPaper, QuestionAnswer } from "../lib/types";
+import type {
+  QuestionPaper,
+  QuestionAnswer,
+  ConfidenceLevel,
+} from "../lib/types";
 import { MatchingItemsTable } from "./MatchingItemsTable";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { InlineQuestionAiChat } from "./InlineQuestionAiChat";
@@ -30,24 +40,13 @@ interface InteractiveQuestionCardProps {
   mode: "practice" | "mock";
   idleTimeSeconds: number;
   fontScale?: "normal" | "large" | "xlarge";
-  confidenceCounts?: {
-    sure: number;
-    fiftyFifty: number;
-    elimination: number;
-    guess: number;
-    flagged: number;
-  };
-  onEscapeBlur?: () => void;
   onSelectOption: (qNo: number, option: string) => void;
   onUpdateAnswer: (qNo: number, answer: string) => void;
   onClearOption: (qNo: number) => void;
   onNavigateQuestion: (qNo: number) => void;
   onStartExam: () => void;
   onToggleFlag?: (qNo: number) => void;
-  onSetConfidence?: (
-    qNo: number,
-    conf: "sure" | "50-50" | "elimination" | "guess",
-  ) => void;
+  onSetConfidence?: (qNo: number, conf: ConfidenceLevel) => void;
   onOpenPalette?: () => void;
   onOpenScratchpad?: () => void;
   hasScratchpadNote?: boolean;
@@ -57,14 +56,12 @@ interface ClozeAnswerInputProps {
   questionNo: number;
   initialValue: string;
   onSave: (qNo: number, value: string) => void;
-  onEscapeBlur?: () => void;
 }
 
 function ClozeAnswerInput({
   questionNo,
   initialValue,
   onSave,
-  onEscapeBlur,
 }: ClozeAnswerInputProps) {
   const [draft, setDraft] = useState<string>(initialValue);
   const draftRef = useRef<string>(initialValue);
@@ -107,7 +104,7 @@ function ClozeAnswerInput({
         >
           Your Answer
         </label>
-        <span className="text-[10px] font-mono font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+        <span className="hidden lg:inline text-[10px] font-mono font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
           T to focus • ⌘S to save & exit
         </span>
       </div>
@@ -134,11 +131,10 @@ function ClozeAnswerInput({
         onBlur={handleFlush}
         rows={2}
         placeholder="Type a one- or two-line answer..."
-        className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-800 shadow-2xs outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+        className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-base leading-relaxed text-slate-800 shadow-2xs outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
       />
       <p className="px-1 text-[11px] text-slate-400">
-        This is a free-text cloze question. No options are provided. Answer is
-        saved when switching questions.
+        Saved when you switch questions.
       </p>
     </div>
   );
@@ -151,8 +147,6 @@ export function InteractiveQuestionCard({
   mode,
   idleTimeSeconds,
   fontScale = "normal",
-  confidenceCounts,
-  onEscapeBlur,
   onSelectOption,
   onUpdateAnswer,
   onClearOption,
@@ -168,7 +162,10 @@ export function InteractiveQuestionCard({
     useState<boolean>(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
 
+  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+    setShowExplanationManual(false);
     setIsAiChatOpen(false);
   }, [currentQuestion]);
 
@@ -194,7 +191,7 @@ export function InteractiveQuestionCard({
           </div>
 
           {/* Key Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 tabular-nums [overflow-wrap:anywhere]">
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-center">
               <span className="text-[11px] font-medium text-slate-400 block">
                 Questions
@@ -216,15 +213,15 @@ export function InteractiveQuestionCard({
                 Correct
               </span>
               <span className="text-base font-bold text-emerald-800 font-mono mt-0.5 block">
-                +{paper.correctMarks}m
+                {signedMarks(paper.correctMarks)}
               </span>
             </div>
             <div className="rounded-2xl border border-rose-200/80 bg-rose-50/50 p-3.5 text-center">
               <span className="text-[11px] font-medium text-rose-600 block">
-                Wrong Penalty
+                Wrong answer
               </span>
               <span className="text-base font-bold text-rose-800 font-mono mt-0.5 block">
-                -{paper.incorrectMarks}m
+                {signedMarks(-paper.incorrectMarks)}
               </span>
             </div>
           </div>
@@ -320,6 +317,11 @@ export function InteractiveQuestionCard({
       : null;
   const explanation =
     qData.explanation || paper.explanations?.[currentQuestion];
+  const questionMaxMarks =
+    paper.examType === "subjective"
+      ? qData.maxMarks ||
+        getSubjectiveQuestionMaxMarks(currentQuestion || 1, paper)
+      : qData.maxMarks;
 
   // In Practice mode, show explanation automatically once answered or manually requested
   const shouldShowExplanation =
@@ -329,13 +331,14 @@ export function InteractiveQuestionCard({
 
   return (
     <div
-      className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-6 lg:p-8 bg-slate-50 flex flex-col justify-between touch-pan-y"
+      ref={scroller}
+      className="question-scroll flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5 lg:p-6 bg-slate-50 flex flex-col justify-between touch-pan-y"
       style={{
         WebkitOverflowScrolling: "touch",
         touchAction: "pan-y",
       }}
     >
-      <div className="max-w-3xl w-full mx-auto space-y-5 animate-in fade-in">
+      <div className="max-w-3xl w-full mx-auto space-y-3 animate-in fade-in">
         {/* Top Question Status Bar */}
         <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
@@ -343,7 +346,7 @@ export function InteractiveQuestionCard({
               Q{currentQuestion}
             </span>
             <span className="text-xs font-semibold text-slate-500">
-              of {paper.totalQuestions} Questions
+              of {paper.totalQuestions}
             </span>
             {paper.examType === "subjective" ? (
               <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
@@ -352,10 +355,10 @@ export function InteractiveQuestionCard({
             ) : (
               <>
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                  +{paper.correctMarks}m
+                  {signedMarks(paper.correctMarks)}
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
-                  -{paper.incorrectMarks}m
+                  {signedMarks(-paper.incorrectMarks)}
                 </span>
               </>
             )}
@@ -387,12 +390,14 @@ export function InteractiveQuestionCard({
                   isCorrect === true ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>Correct (+{paper.correctMarks})</span>
+                      <span>Correct ({signedMarks(paper.correctMarks)})</span>
                     </>
                   ) : isCorrect === false ? (
                     <>
                       <XCircle className="h-3.5 w-3.5 text-rose-600" />
-                      <span>Incorrect (-{paper.incorrectMarks})</span>
+                      <span>
+                        Incorrect ({signedMarks(-paper.incorrectMarks)})
+                      </span>
                     </>
                   ) : (
                     <>
@@ -428,8 +433,12 @@ export function InteractiveQuestionCard({
           </div>
         </div>
 
-        {/* 3-Tier Hierarchy & Word Limit */}
-        {(qData.subject || qData.chapter || qData.topic || qData.wordLimit) && (
+        {/* 3-Tier Hierarchy & Marks / Word Limit */}
+        {(qData.subject ||
+          qData.chapter ||
+          qData.topic ||
+          qData.wordLimit ||
+          questionMaxMarks) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             {qData.subject && (
               <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 font-semibold text-indigo-700">
@@ -452,17 +461,50 @@ export function InteractiveQuestionCard({
                 </span>
               </>
             )}
-            {qData.wordLimit && (
-              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                <FileText className="h-3 w-3 text-amber-600" />
-                {qData.wordLimit} words
-              </span>
+            {(questionMaxMarks || qData.wordLimit) && (
+              <div className="ml-auto flex items-center gap-1.5">
+                {questionMaxMarks && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 font-mono font-semibold text-violet-800">
+                    {questionMaxMarks}{" "}
+                    {questionMaxMarks === 1 ? "mark" : "marks"}
+                  </span>
+                )}
+                {qData.wordLimit && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                    <FileText className="h-3 w-3 text-amber-600" />
+                    {qData.wordLimit} words
+                  </span>
+                )}
+              </div>
             )}
+          </div>
+        )}
+        {qData.citation && /^https?:\/\//i.test(qData.citation.url) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-slate-600">
+            <a
+              className="font-semibold text-indigo-700 underline underline-offset-2"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={qData.citation.url}
+              title={qData.citation.title}
+            >
+              {qData.citation.publisher} · {formatDateTime(qData.citation.date)}{" "}
+              ↗
+            </a>
+            <a
+              className="font-semibold text-indigo-700 underline underline-offset-2"
+              href={prelimsSyllabus}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Prelims GS I ↗
+            </a>
+            <span>{qData.citation.relevance}</span>
           </div>
         )}
 
         {/* Question Text Box */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-2xs space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
           <div
             className={`text-slate-900 ${questionTextSize} font-medium leading-relaxed whitespace-pre-wrap select-text`}
           >
@@ -474,14 +516,18 @@ export function InteractiveQuestionCard({
           />
         </div>
 
+        {onSetConfidence && hasOptions && paper.examType !== "subjective" && (
+          <ConfidencePicker
+            value={currentAnswer?.confidence}
+            onSelect={(level) => onSetConfidence(currentQuestion, level)}
+          />
+        )}
         {/* Options List or cloze response */}
         {hasOptions ? (
-          <div className="space-y-2.5 pt-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block px-1">
-              Select Your Answer
-            </span>
-
-            <div className="grid grid-cols-1 gap-2.5">
+          <div role="group" aria-label="Select your answer">
+            <div
+              className={`grid grid-cols-1 gap-2 ${Object.values(qData.options ?? {}).every((text) => text.length <= 42) ? "sm:grid-cols-2" : ""}`}
+            >
               {["A", "B", "C", "D"].map((optKey) => {
                 const optText = qData.options?.[optKey] || `Option ${optKey}`;
                 const isSelected = selectedOpt === optKey;
@@ -516,8 +562,9 @@ export function InteractiveQuestionCard({
                   <button
                     key={optKey}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => onSelectOption(currentQuestion, optKey)}
-                    className={`group w-full rounded-2xl border p-3.5 sm:p-4 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
+                    className={`group w-full rounded-xl border p-2.5 sm:p-3 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
                   >
                     <span
                       className={`inline-flex items-center justify-center h-7 w-7 rounded-xl font-black text-xs shrink-0 border transition-all mt-0.5 ${badgeStyle}`}
@@ -555,83 +602,47 @@ export function InteractiveQuestionCard({
             questionNo={currentQuestion}
             initialValue={selectedText}
             onSave={onUpdateAnswer}
-            onEscapeBlur={onEscapeBlur}
           />
         )}
 
-        {/* Certainty & Mobile Auxiliary Controls */}
-        <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-          {/* Certainty / Confidence Level */}
-          {onSetConfidence && (
-            <div className="flex items-center gap-1 bg-slate-100/80 p-0.5 rounded-xl border border-slate-200 text-xs">
-              {(
-                [
-                  { id: "sure", label: "Sure", icon: "🎯" },
-                  { id: "50-50", label: "50:50", icon: "⚖️" },
-                  { id: "elimination", label: "Elim", icon: "✂️" },
-                  { id: "guess", label: "Guess", icon: "🎲" },
-                ] as const
-              ).map((conf) => {
-                const isSelected = currentAnswer?.confidence === conf.id;
-                return (
-                  <button
-                    key={conf.id}
-                    type="button"
-                    onClick={() => onSetConfidence(currentQuestion, conf.id)}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-slate-900 text-white shadow-2xs font-bold"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-white"
-                    }`}
-                    title={`Mark ${conf.label} certainty`}
-                  >
-                    <span>{conf.icon}</span>
-                    <span className="hidden xs:inline">{conf.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="flex items-center gap-1.5 lg:hidden">
+          {onToggleFlag && (
+            <button
+              type="button"
+              onClick={() => onToggleFlag(currentQuestion)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                currentAnswer?.flagged
+                  ? "bg-amber-500 border-amber-500 text-white shadow-2xs"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              aria-pressed={!!currentAnswer?.flagged}
+              title="Flag for review"
+            >
+              <Bookmark
+                className={`h-3.5 w-3.5 ${currentAnswer?.flagged ? "fill-white text-white" : "text-amber-600"}`}
+              />
+              <span>{currentAnswer?.flagged ? "Flagged" : "Flag"}</span>
+            </button>
           )}
 
-          {/* Mobile Tools: Flag & Scratchpad */}
-          <div className="flex items-center gap-1.5 lg:hidden">
-            {onToggleFlag && (
-              <button
-                type="button"
-                onClick={() => onToggleFlag(currentQuestion)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                  currentAnswer?.flagged
-                    ? "bg-amber-500 border-amber-500 text-white shadow-2xs"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-                title="Flag for review"
-              >
-                <Bookmark
-                  className={`h-3.5 w-3.5 ${currentAnswer?.flagged ? "fill-white text-white" : "text-amber-600"}`}
-                />
-                <span>{currentAnswer?.flagged ? "Flagged" : "Flag"}</span>
-              </button>
-            )}
-
-            {onOpenScratchpad && (
-              <button
-                type="button"
-                onClick={onOpenScratchpad}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                  hasScratchpadNote
-                    ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-                title="Open scratchpad notes"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Notes</span>
-                {hasScratchpadNote && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                )}
-              </button>
-            )}
-          </div>
+          {onOpenScratchpad && (
+            <button
+              type="button"
+              onClick={onOpenScratchpad}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                hasScratchpadNote
+                  ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              title="Open scratchpad notes"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Notes</span>
+              {hasScratchpadNote && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Practice Mode Detailed Explanation Card */}
@@ -645,7 +656,7 @@ export function InteractiveQuestionCard({
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                     <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                      Official Solution & Conceptual Breakdown
+                      Answer explanation
                     </h4>
                     <button
                       type="button"
@@ -682,6 +693,19 @@ export function InteractiveQuestionCard({
             </div>
 
             <HtmlExplanation text={explanation} className="text-slate-700" />
+            {qData.citation && /^https?:\/\//i.test(qData.citation.url) && (
+              <div className="border-l-2 border-indigo-300 pl-3 text-sm text-slate-700">
+                <p>“{qData.citation.evidence}”</p>
+                <a
+                  href={qData.citation.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-medium text-indigo-700 underline"
+                >
+                  {qData.citation.title} ↗
+                </a>
+              </div>
+            )}
             {isAiChatOpen && qData && (
               <InlineQuestionAiChat
                 paperId={paper.id}
@@ -703,7 +727,7 @@ export function InteractiveQuestionCard({
       </div>
 
       {/* Quick Navigation Footer */}
-      <div className="max-w-3xl w-full mx-auto pt-4 sm:pt-6 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
+      <div className="question-navigation sticky bottom-0 z-10 shrink-0 bg-slate-50 max-w-3xl w-full mx-auto pt-2 pb-2 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
         <button
           type="button"
           disabled={currentQuestion <= 1}
@@ -723,13 +747,14 @@ export function InteractiveQuestionCard({
             title="Open question palette"
           >
             <Grid3X3 className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Palette ({paper.totalQuestions})</span>
+            <span>Palette</span>
           </button>
         )}
 
         {hasAnswered && (
           <button
             type="button"
+            aria-label="Clear answer"
             onClick={() => onClearOption(currentQuestion)}
             className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
           >

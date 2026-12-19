@@ -10,6 +10,11 @@ import {
 } from "./defaults";
 import { readJsonStore, writeJsonStore, deleteFile } from "./cloudStorage";
 import { findQuestionsForSyllabusTopic } from "./syllabusQuestionIndex";
+import {
+  hydratePaperParsedQuestions,
+  parseMarkdownHeader,
+} from "./markdownPaperParser";
+import { resolveSubjectivePaperTotalMarks } from "./subjective";
 
 let adminClient: SupabaseClient | null | undefined;
 const memoryHiddenPaperIds = new Map<string, string[]>();
@@ -34,13 +39,33 @@ function getAdminClient(): SupabaseClient | null {
 
 function normalizePaper(row: Record<string, any>): QuestionPaper {
   const label = row.label || row.title || row.subject || "Imported paper";
+  const markdownStr = row.markdown_content || row.markdownContent || undefined;
+  const mdHeader = markdownStr ? parseMarkdownHeader(markdownStr) : undefined;
+  const parsedQs = hydratePaperParsedQuestions({
+    parsedQuestions: row.parsed_questions || row.parsedQuestions || undefined,
+    markdownContent: markdownStr,
+    instructions: row.instructions || mdHeader?.instructions || undefined,
+    subject: row.subject || "",
+  });
+  const examTypeVal = row.exam_type || row.examType || "objective";
   const paper: QuestionPaper = {
     id: row.id,
     userId: row.user_id || row.userId,
     year: String(row.year || new Date().getFullYear()),
     category: row.stage || row.category || "prelims",
-    examType: row.exam_type || row.examType || "objective",
+    examType: examTypeVal,
     subject: row.subject || "",
+    subjectiveScope:
+      row.subjective_scope ||
+      row.subjectiveScope ||
+      mdHeader?.subjectiveScope ||
+      undefined,
+    includeInSubjectiveDashboard:
+      row.include_in_subjective_dashboard !== undefined
+        ? Boolean(row.include_in_subjective_dashboard)
+        : row.includeInSubjectiveDashboard !== undefined
+          ? Boolean(row.includeInSubjectiveDashboard)
+          : mdHeader?.includeInSubjectiveDashboard,
     label,
     title: row.title || label,
     totalQuestions: Number(row.total_questions ?? row.totalQuestions) || 0,
@@ -54,8 +79,8 @@ function normalizePaper(row: Record<string, any>): QuestionPaper {
     answerKey: row.answer_key || row.answerKey || {},
     answerKeyText: row.answer_key_text || row.answerKeyText || undefined,
     explanations: row.explanations || {},
-    markdownContent: row.markdown_content || row.markdownContent || undefined,
-    parsedQuestions: row.parsed_questions || row.parsedQuestions || undefined,
+    markdownContent: markdownStr,
+    parsedQuestions: parsedQs,
     instructions: row.instructions || undefined,
     cutoffEnabled: Boolean(row.cutoff_enabled ?? row.cutoffEnabled),
     cutoffType: row.cutoff_type === "marks" ? "marks" : "percentage",
@@ -70,8 +95,16 @@ function normalizePaper(row: Record<string, any>): QuestionPaper {
   if (!paper.timeMinutes) {
     paper.timeMinutes = getStandardTimeMinutes(paper.category, paper.examType);
   }
-  if (!paper.totalMarks && paper.totalQuestions && paper.correctMarks) {
-    paper.totalMarks = paper.totalQuestions * paper.correctMarks;
+  if (!paper.totalMarks) {
+    if (paper.examType === "subjective") {
+      paper.totalMarks = resolveSubjectivePaperTotalMarks(
+        paper.parsedQuestions,
+        mdHeader?.totalMarks,
+        paper.totalQuestions,
+      );
+    } else if (paper.totalQuestions && paper.correctMarks) {
+      paper.totalMarks = paper.totalQuestions * paper.correctMarks;
+    }
   }
   return paper;
 }

@@ -77,11 +77,23 @@ export default function AttemptDetailPage({
     const paperId = activeAttempt?.paperId;
     if (!paperId || !currentUser?.id) return;
     const existing = papers.find((p) => p.id === paperId);
+    const hasMissingSubjMarks = Boolean(
+      existing?.examType === "subjective" &&
+      existing.parsedQuestions?.length &&
+      existing.parsedQuestions.some(
+        (q) =>
+          q.maxMarks === undefined ||
+          !Number.isFinite(Number(q.maxMarks)) ||
+          Number(q.maxMarks) <= 0,
+      ),
+    );
     const needsFullPaper =
       !existing ||
       (existing.isCustom &&
         !existing.markdownContent &&
-        (!existing.parsedQuestions || existing.parsedQuestions.length === 0));
+        (!existing.parsedQuestions ||
+          existing.parsedQuestions.length === 0 ||
+          hasMissingSubjMarks));
     if (!needsFullPaper) return;
     if (hydratedPaper?.id === paperId) return;
 

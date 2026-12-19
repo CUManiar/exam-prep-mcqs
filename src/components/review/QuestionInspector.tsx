@@ -1,11 +1,18 @@
 "use client";
 
+import { SolutionPanel } from "./SolutionPanel";
+import { signedMarks } from "../../lib/markDisplay";
+
 import { useState, useEffect } from "react";
 import {
   QuestionAnswer,
   ParsedQuestion,
   SubjectiveAssessment,
 } from "../../lib/types";
+import {
+  getSubjectiveQuestionScoredMarks,
+  isSubjectiveQuestionAttempted,
+} from "../../lib/subjective";
 import { MatchingItemsTable } from "../MatchingItemsTable";
 import { SubjectiveAssessmentWidget } from "./SubjectiveAssessmentWidget";
 import {
@@ -13,7 +20,6 @@ import {
   XCircle,
   Clock,
   FileText,
-  Lightbulb,
   Edit3,
   Check,
   ChevronLeft,
@@ -57,6 +63,9 @@ interface QuestionInspectorProps {
   canPreviewPaper?: boolean;
   showPaperSplit?: boolean;
   onTogglePaperSplit?: () => void;
+  solutionExpandSignal?: { open: boolean; seq: number } | null;
+  isSubjective?: boolean;
+  hasSubmissionFile?: boolean;
 }
 
 export function QuestionInspector({
@@ -80,6 +89,9 @@ export function QuestionInspector({
   canPreviewPaper,
   showPaperSplit,
   onTogglePaperSplit,
+  solutionExpandSignal,
+  isSubjective = false,
+  hasSubmissionFile = false,
 }: QuestionInspectorProps) {
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState(question.note || "");
@@ -101,13 +113,20 @@ export function QuestionInspector({
     setIsExplanationExpanded(false);
   }, [question.questionNo, question.note, question.evaluationComment]);
 
+  useEffect(() => {
+    if (!solutionExpandSignal) return;
+    setIsExplanationExpanded(solutionExpandSignal.open);
+  }, [solutionExpandSignal]);
+
   const qNo = question.questionNo;
   const isEvaluable = isAssessmentQuestion(qNo);
   const isCloze = isClozeQuestion(qNo);
   const subjectiveAssessment = question.subjectiveAssessment;
-  const isAnswered = isCloze
-    ? Boolean(question.selected?.trim() && question.selected !== "attempted")
-    : question.selected !== null && question.selected !== undefined;
+  const isAnswered = isSubjective
+    ? isSubjectiveQuestionAttempted(question, hasSubmissionFile)
+    : isCloze
+      ? Boolean(question.selected?.trim() && question.selected !== "attempted")
+      : question.selected !== null && question.selected !== undefined;
 
   const isPartial =
     subjectiveAssessment === "partial" ||
@@ -130,10 +149,29 @@ export function QuestionInspector({
         !isCorrect &&
         (question.isCorrect === false || subjectiveAssessment === "needs-work"),
       );
-  const isSkipped = !isAnswered && !subjectiveAssessment;
+  const isPendingSubjective =
+    isSubjective && isAnswered && !subjectiveAssessment;
+  const isSkipped =
+    !isAnswered &&
+    (!subjectiveAssessment || subjectiveAssessment === "no-attempt");
   const isSlow = (question.timeSpentSeconds || 0) >= 90;
 
   const fullMarks = getFullMarks(qNo);
+  const explicitMaxMarks =
+    parsedQuestion?.maxMarks && parsedQuestion.maxMarks > 0
+      ? parsedQuestion.maxMarks
+      : undefined;
+  const maxMarksLabel =
+    explicitMaxMarks !== undefined ? ` / ${explicitMaxMarks} pts` : " pts";
+  const subjectiveAwardedMarks = isSubjective
+    ? getSubjectiveQuestionScoredMarks({
+        maxMarks: fullMarks,
+        explicitMaxMarks,
+        assessment: subjectiveAssessment,
+        subjectiveMarks: question.subjectiveMarks,
+        isAttempted: isAnswered,
+      })
+    : 0;
   const rawExpected = (
     parsedQuestion?.answer ||
     question.correctAnswer ||
@@ -266,37 +304,72 @@ export function QuestionInspector({
           </span>
 
           {/* Outcome Pill */}
-          {isCorrect && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Correct (+{(question.subjectiveMarks ?? fullMarks).toFixed(
-                1,
-              )}{" "}
-              pts)
-            </span>
-          )}
-          {isWrong && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
-              <XCircle className="h-3.5 w-3.5 text-rose-600" />
-              Incorrect (
-              {question.subjectiveMarks !== undefined
-                ? question.subjectiveMarks > 0
-                  ? `+${question.subjectiveMarks.toFixed(2)}`
-                  : question.subjectiveMarks.toFixed(2)
-                : `-${incorrectMarksPerQ.toFixed(2)}`}{" "}
-              pts)
-            </span>
-          )}
-          {isPartial && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
-              Partial (+
-              {(question.subjectiveMarks ?? fullMarks * 0.5).toFixed(1)} pts)
-            </span>
-          )}
-          {isSkipped && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
-              Skipped (0 pts)
-            </span>
+          {isSubjective ? (
+            <>
+              {isCorrect && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Strong ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
+                </span>
+              )}
+              {isWrong && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
+                  Needs Work ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
+                </span>
+              )}
+              {isPartial && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
+                  Partial ({subjectiveAwardedMarks}
+                  {maxMarksLabel})
+                </span>
+              )}
+              {isPendingSubjective && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 shadow-2xs">
+                  Awaiting Evaluation (0{maxMarksLabel})
+                </span>
+              )}
+              {isSkipped && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                  Unattempted (0{maxMarksLabel})
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              {isCorrect && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Correct ({signedMarks(
+                    question.subjectiveMarks ?? fullMarks,
+                  )}{" "}
+                  pts)
+                </span>
+              )}
+              {isWrong && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
+                  <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                  Incorrect (
+                  {signedMarks(
+                    question.subjectiveMarks ?? -incorrectMarksPerQ,
+                  )}{" "}
+                  pts)
+                </span>
+              )}
+              {isPartial && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
+                  Partial (
+                  {signedMarks(question.subjectiveMarks ?? fullMarks * 0.5)}{" "}
+                  pts)
+                </span>
+              )}
+              {isSkipped && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                  Skipped (0 pts)
+                </span>
+              )}
+            </>
           )}
 
           {isRegraded && (
@@ -387,7 +460,10 @@ export function QuestionInspector({
       </div>
 
       {/* 2. Main Question Statement & Options Area */}
-      <div className="p-4 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div
+        data-review-scroll-canvas=""
+        className="p-4 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+      >
         {/* 3-Tier Topic Hierarchy, PYQ Year & Word Limit Badge */}
         {(parsedQuestion?.subject ||
           question.subject ||
@@ -397,7 +473,8 @@ export function QuestionInspector({
           question.topic ||
           parsedQuestion?.previousYears ||
           question.previousYears ||
-          parsedQuestion?.wordLimit) && (
+          parsedQuestion?.wordLimit ||
+          parsedQuestion?.maxMarks) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 pb-1 border-b border-slate-100">
             {(parsedQuestion?.previousYears || question.previousYears) && (
               <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-bold text-amber-800 shadow-2xs">
@@ -426,11 +503,21 @@ export function QuestionInspector({
                 </span>
               </>
             )}
-            {parsedQuestion?.wordLimit && (
-              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
-                <FileText className="h-3 w-3 text-amber-600" />
-                {parsedQuestion.wordLimit} words
-              </span>
+            {(parsedQuestion?.maxMarks || parsedQuestion?.wordLimit) && (
+              <div className="ml-auto flex items-center gap-1.5">
+                {parsedQuestion?.maxMarks && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 font-mono font-semibold text-violet-800">
+                    {parsedQuestion.maxMarks}{" "}
+                    {parsedQuestion.maxMarks === 1 ? "mark" : "marks"}
+                  </span>
+                )}
+                {parsedQuestion?.wordLimit && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono font-semibold text-amber-800">
+                    <FileText className="h-3 w-3 text-amber-600" />
+                    {parsedQuestion.wordLimit} words
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -518,6 +605,51 @@ export function QuestionInspector({
               }
               onPartialMarksChange={(marks) =>
                 onSetSubjectiveAssessment(qNo, "partial", marks)
+              }
+            />
+          </div>
+        ) : isSubjective ? (
+          /* Subjective Answer Evaluation & Self/Mentor Marking Box */
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Subjective Response Status &amp; Marks
+              </span>
+              <span className="font-mono text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                {subjectiveAwardedMarks}
+                {maxMarksLabel}
+              </span>
+            </div>
+
+            {rawCandidate && rawCandidate !== "attempted" && (
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1 shadow-2xs">
+                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  Recorded Answer Text
+                </span>
+                <div className="text-xs sm:text-sm text-slate-900 leading-relaxed whitespace-pre-wrap">
+                  {rawCandidate}
+                </div>
+              </div>
+            )}
+
+            <SubjectiveAssessmentWidget
+              value={subjectiveAssessment}
+              isAnswered={isAnswered}
+              isSubjective={true}
+              partialMarks={question.subjectiveMarks}
+              maxPartialMarks={fullMarks}
+              explicitMaxMarks={explicitMaxMarks}
+              onChange={(assessment) =>
+                onSetSubjectiveAssessment(qNo, assessment)
+              }
+              onPartialMarksChange={(marks) =>
+                onSetSubjectiveAssessment(
+                  qNo,
+                  subjectiveAssessment === "needs-work"
+                    ? "needs-work"
+                    : "partial",
+                  marks,
+                )
               }
             />
           </div>
@@ -907,15 +1039,15 @@ export function QuestionInspector({
 
         {/* 5. Official Solution & Conceptual Breakdown */}
         {officialExplanation && (
-          <div className="rounded-xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/40 via-white to-slate-50 p-4 sm:p-5 shadow-2xs space-y-2.5 transition-all">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800">
-                <Lightbulb className="h-4 w-4 text-indigo-600 shrink-0" />
-                <span>Official Explanation & Solution</span>
-              </div>
-              {isExplanationLong && (
+          <SolutionPanel
+            title="Official Explanation & Solution"
+            action={
+              isExplanationLong && (
                 <button
                   type="button"
+                  data-solution-expand-toggle=""
+                  aria-expanded={isExplanationExpanded}
+                  title="Expand or collapse solution details (shortcut: E)"
                   onClick={() =>
                     setIsExplanationExpanded(!isExplanationExpanded)
                   }
@@ -928,8 +1060,9 @@ export function QuestionInspector({
                     <ChevronDown className="h-3 w-3" />
                   )}
                 </button>
-              )}
-            </div>
+              )
+            }
+          >
             <div
               className={
                 isExplanationLong && !isExplanationExpanded
@@ -942,7 +1075,7 @@ export function QuestionInspector({
                 className="text-xs sm:text-sm text-slate-800 leading-relaxed"
               />
               {isExplanationLong && !isExplanationExpanded && (
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-50 via-slate-50/85 to-transparent flex items-end justify-center pb-0.5">
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-violet-50 via-violet-50/85 to-transparent flex items-end justify-center pb-0.5">
                   <button
                     type="button"
                     onClick={() => setIsExplanationExpanded(true)}
@@ -954,7 +1087,7 @@ export function QuestionInspector({
                 </div>
               )}
             </div>
-          </div>
+          </SolutionPanel>
         )}
       </div>
 

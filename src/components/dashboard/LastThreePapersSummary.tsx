@@ -1,4 +1,5 @@
 "use client";
+import { formatDateTime } from "@/lib/defaults";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { getPaperCutoffStatus } from "../../lib/defaults";
 import { ArrowRight, Award, BookOpen, RotateCcw, Sparkles } from "lucide-react";
@@ -15,11 +16,7 @@ function formatDate(value?: string): string {
   if (!value) return "Recently";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "Recently";
-  return d.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateTime(d);
 }
 
 function formatDuration(seconds: number): string {

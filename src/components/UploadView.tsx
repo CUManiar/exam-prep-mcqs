@@ -505,6 +505,13 @@ export function UploadView({
       setIncorrectMarks(0.833);
       setTimeMinutes(120);
       if (!paperIdentifier) setPaperIdentifier("UPSC Prelims GS II CSAT");
+    } else if (preset === "Mains Mini") {
+      setTotalQuestions(10);
+      setTotalMarks(50);
+      setCorrectMarks(0);
+      setIncorrectMarks(0);
+      setTimeMinutes(45);
+      if (!paperIdentifier) setPaperIdentifier("Topic Unit Test (Subjective)");
     } else if (preset.startsWith("Mains")) {
       setTotalQuestions(20);
       setTotalMarks(250);
@@ -2235,6 +2242,9 @@ export function UploadView({
                       </option>
                       <option value="Mains Essay">
                         Mains Essay (250 Marks)
+                      </option>
+                      <option value="Mains Mini">
+                        Mini / Topic Unit Test (10 Qs • 50 Marks)
                       </option>
                       <option value="Custom">Custom Subjective</option>
                     </>

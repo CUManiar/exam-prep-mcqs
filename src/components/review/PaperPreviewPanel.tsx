@@ -15,6 +15,7 @@ interface PaperPreviewPanelProps {
   markdownHeader?: ParsedMarkdownHeader | string[];
   answers: Record<number, QuestionAnswer>;
   activeQuestionNo: number;
+  onToggleReviewed: (qNo: number) => void;
   onSelectQuestion: (qNo: number) => void;
   onClose: () => void;
   hasActiveFilters?: boolean;
@@ -39,6 +40,7 @@ export function PaperPreviewPanel({
   markdownHeader,
   answers,
   activeQuestionNo,
+  onToggleReviewed,
   onSelectQuestion,
   onClose,
   hasActiveFilters,
@@ -74,7 +76,7 @@ export function PaperPreviewPanel({
   const title = getPaperDisplayTitle(effectivePaper);
 
   return (
-    <aside className="flex flex-col w-full h-full min-h-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-md shrink-0 z-10">
+    <aside className="flex flex-col w-full h-full min-h-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm flex-1 z-10">
       {isMarkdownPaper ? (
         <MarkdownPaperReviewViewer
           paper={effectivePaper}
@@ -88,6 +90,7 @@ export function PaperPreviewPanel({
           }
           header={markdownHeader}
           activeQuestionNo={activeQuestionNo}
+          onToggleReviewed={onToggleReviewed}
           onSelectQuestion={onSelectQuestion}
           onClose={onClose}
           hasActiveFilters={hasActiveFilters}

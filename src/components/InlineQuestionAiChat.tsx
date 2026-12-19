@@ -12,12 +12,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import {
-  clearRevisionConfig,
-  getRevisionConfig,
-  RevisionProviderConfig,
-  saveRevisionConfig,
-} from "../lib/revisionAi";
+import { getRevisionConfig, RevisionProviderConfig } from "../lib/revisionAi";
 import { RevisionMessage } from "../lib/types";
 import { RevisionMarkdownRenderer } from "./revision/RevisionMarkdownRenderer";
 import { RevisionSettingsModal } from "./revision/RevisionSettingsModal";

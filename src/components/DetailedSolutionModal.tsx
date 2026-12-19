@@ -8,6 +8,7 @@ interface DetailedSolutionModalProps {
   isOpen: boolean;
   onClose: () => void;
   pdfUrl?: string;
+  pageUrls?: string[];
   paperTitle: string;
 }
 
@@ -15,13 +16,18 @@ export function DetailedSolutionModal({
   isOpen,
   onClose,
   pdfUrl,
+  pageUrls,
   paperTitle,
 }: DetailedSolutionModalProps) {
-  if (!pdfUrl) return null;
+  const effectivePages =
+    pageUrls && pageUrls.length > 0 ? pageUrls : pdfUrl ? [pdfUrl] : [];
+  if (effectivePages.length === 0) return null;
 
-  const isImageUrl =
-    /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(pdfUrl) ||
-    pdfUrl.startsWith("data:image/");
+  const isImageUrl = (url: string) =>
+    /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(url) ||
+    url.startsWith("data:image/");
+  const allImages = effectivePages.every(isImageUrl);
+  const primaryUrl = effectivePages[0];
 
   return (
     <ModalShell
@@ -63,17 +69,26 @@ export function DetailedSolutionModal({
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
       </header>
-      {isImageUrl ? (
-        <div className="flex-1 min-h-0 w-full overflow-auto bg-slate-100 p-4 flex items-start justify-center">
-          <img
-            src={pdfUrl}
-            alt={paperTitle || "Uploaded Answer Copy"}
-            className="max-w-full h-auto rounded-lg shadow-sm border border-slate-200 bg-white"
-          />
+      {allImages ? (
+        <div className="flex-1 min-h-0 w-full overflow-auto bg-slate-100 p-4 flex flex-col items-center gap-4">
+          {effectivePages.map((url, idx) => (
+            <div key={`${url}-${idx}`} className="w-full max-w-4xl space-y-1.5">
+              {effectivePages.length > 1 && (
+                <p className="text-[11px] font-mono font-semibold text-slate-500 text-center">
+                  Page {idx + 1} of {effectivePages.length}
+                </p>
+              )}
+              <img
+                src={url}
+                alt={`${paperTitle || "Uploaded Answer Copy"} — Page ${idx + 1}`}
+                className="w-full h-auto rounded-lg shadow-sm border border-slate-200 bg-white"
+              />
+            </div>
+          ))}
         </div>
       ) : (
         <PdfViewer
-          url={pdfUrl}
+          url={primaryUrl}
           title={paperTitle || "Detailed Solution"}
           showToolbar
           className="h-full min-h-0 w-full flex-1 bg-slate-100"

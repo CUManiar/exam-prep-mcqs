@@ -1,3 +1,4 @@
+import { reviewMarks } from "../../lib/markDisplay";
 import { useMemo } from "react";
 import {
   Attempt,
@@ -12,11 +13,20 @@ import {
   formatCustomIdentifier,
 } from "../../lib/defaults";
 import {
+  hydratePaperParsedQuestions,
   parseQuestionnaireMarkdown,
   parseMarkdownHeader,
   ParsedMarkdownHeader,
 } from "../../lib/markdownPaperParser";
 import { getCustomPapers, getEphemeralPracticePaper } from "../../lib/storage";
+import {
+  computeSubjectiveAttemptMetrics,
+  getExplicitSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionMaxMarks,
+  getSubjectiveQuestionScoredMarks,
+  isSubjectiveQuestionAttempted,
+  resolveSubjectivePaperTotalMarks,
+} from "../../lib/subjective";
 import {
   CutoffVerdict,
   TakeawayItem,
@@ -40,6 +50,7 @@ function matchPaper(
 
   if (
     attempt.paperId?.startsWith("custom_") ||
+    attempt.paperId?.startsWith("topic-practice-") ||
     attempt.paperId?.startsWith("retest-")
   ) {
     const customPapers = getCustomPapers();
@@ -101,6 +112,17 @@ function resolveMaxScore(
   attempt: Attempt,
   matchedPaper?: QuestionPaper,
 ): number {
+  const isSubjective =
+    attempt.examType === "subjective" ||
+    matchedPaper?.examType === "subjective";
+  if (isSubjective) {
+    return resolveSubjectivePaperTotalMarks(
+      matchedPaper?.parsedQuestions,
+      matchedPaper?.totalMarks || attempt.totalMarks || attempt.maxScore,
+      Math.max(attempt.totalQuestions || 0, matchedPaper?.totalQuestions || 0),
+    );
+  }
+
   const calculatedMax =
     attempt.totalQuestions > 0 &&
     attempt.correctMarks &&
@@ -131,11 +153,18 @@ function resolveMaxScore(
 // ─── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
-  // Paper matching
-  const matchedPaper = useMemo(
+  // Paper matching (always hydrate missing paper-setter maxMarks/wordLimit from markdown/instructions)
+  const rawMatchedPaper = useMemo(
     () => matchPaper(attempt, papers),
     [papers, attempt.paperId, attempt.paperLabel],
   );
+  const matchedPaper = useMemo(() => {
+    if (!rawMatchedPaper) return undefined;
+    const hydratedQs = hydratePaperParsedQuestions(rawMatchedPaper);
+    return hydratedQs !== rawMatchedPaper.parsedQuestions
+      ? { ...rawMatchedPaper, parsedQuestions: hydratedQs }
+      : rawMatchedPaper;
+  }, [rawMatchedPaper]);
 
   const isMarkdownPaper = useMemo(
     () =>
@@ -168,12 +197,17 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   // Markdown parsing
   const markdownQuestions: ParsedQuestion[] = useMemo(() => {
-    if (matchedPaper?.parsedQuestions?.length)
-      return matchedPaper.parsedQuestions;
+    if (matchedPaper) {
+      const hydrated = hydratePaperParsedQuestions(matchedPaper);
+      if (hydrated?.length) return hydrated;
+    }
+    const found = getCustomPapers().find((p) => p.id === attempt.paperId);
+    if (found) {
+      const hydrated = hydratePaperParsedQuestions(found);
+      if (hydrated?.length) return hydrated;
+    }
     if (matchedPaper?.markdownContent)
       return parseQuestionnaireMarkdown(matchedPaper.markdownContent);
-    const found = getCustomPapers().find((p) => p.id === attempt.paperId);
-    if (found?.parsedQuestions?.length) return found.parsedQuestions;
     if (found?.markdownContent)
       return parseQuestionnaireMarkdown(found.markdownContent);
 
@@ -209,15 +243,24 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     }, [isMarkdownPaper, matchedPaper, attempt.paperId]);
 
   // Classification flags
-  const isSubjectiveAttempt = attempt.examType === "subjective";
-  const correctMarksPerQ =
-    matchedPaper?.correctMarks !== undefined &&
-    Number(matchedPaper.correctMarks) > 0
+  const isSubjectiveAttempt =
+    attempt.examType === "subjective" ||
+    matchedPaper?.examType === "subjective";
+  const hasSubmissionFile = Boolean(
+    attempt.userSubmissionPdfUrl ||
+    (attempt.userSubmissionPageUrls &&
+      attempt.userSubmissionPageUrls.length > 0),
+  );
+  const correctMarksPerQ = isSubjectiveAttempt
+    ? 0
+    : matchedPaper?.correctMarks !== undefined &&
+        Number(matchedPaper.correctMarks) > 0
       ? Number(matchedPaper.correctMarks)
       : (attempt.correctMarks ?? 2.0);
-  const incorrectMarksPerQ =
-    matchedPaper?.incorrectMarks !== undefined &&
-    Number(matchedPaper.incorrectMarks) >= 0
+  const incorrectMarksPerQ = isSubjectiveAttempt
+    ? 0
+    : matchedPaper?.incorrectMarks !== undefined &&
+        Number(matchedPaper.incorrectMarks) >= 0
       ? Number(matchedPaper.incorrectMarks)
       : attempt.incorrectMarks !== undefined &&
           Number(attempt.incorrectMarks) >= 0
@@ -233,6 +276,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   // Helper functions (stable per render, depend on markdownQuestions / attempt)
   const isClozeQuestion = (qNo: number): boolean => {
+    if (isSubjectiveAttempt) return false;
     const question = markdownQuestions.find((pq) => pq.questionNo === qNo);
     if (question && Object.keys(question.options || {}).length === 0)
       return true;
@@ -252,27 +296,45 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   const isQuestionAnswered = (answer?: QuestionAnswer): boolean => {
     if (!answer) return false;
+    if (isSubjectiveAttempt) {
+      return isSubjectiveQuestionAttempted(answer, hasSubmissionFile);
+    }
     if (isClozeQuestion(answer.questionNo))
       return Boolean(
         answer.selected?.trim() && answer.selected !== "attempted",
       );
-    return isSubjectiveAttempt
-      ? answer.selected === "attempted"
-      : answer.selected !== null && answer.selected !== undefined;
+    return answer.selected !== null && answer.selected !== undefined;
   };
 
   const getFullMarks = (qNo: number) =>
-    isClozeQuestion(qNo) || !isSubjectiveAttempt
-      ? correctMarksPerQ
-      : subjectiveMarksPerQ;
+    isSubjectiveAttempt
+      ? getSubjectiveQuestionMaxMarks(
+          qNo,
+          matchedPaper,
+          subjectiveMarksPerQ,
+          getExplicitSubjectiveQuestionMaxMarks(qNo, matchedPaper),
+        )
+      : correctMarksPerQ;
 
   const getAssessmentMarks = (
     qNo: number,
     assessment?: SubjectiveAssessment,
     subjectiveMarks?: number,
   ): number => {
-    if (!assessment) return 0;
     const full = getFullMarks(qNo);
+    if (isSubjectiveAttempt) {
+      return getSubjectiveQuestionScoredMarks({
+        maxMarks: full,
+        explicitMaxMarks: getExplicitSubjectiveQuestionMaxMarks(
+          qNo,
+          matchedPaper,
+        ),
+        assessment,
+        subjectiveMarks,
+        isAttempted: isQuestionAnswered(attempt.answers?.[qNo]),
+      });
+    }
+    if (!assessment) return 0;
     const penalty = isClozeQuestion(qNo) ? incorrectMarksPerQ : 0;
     if (assessment === "strong") return full;
     if (assessment === "partial")
@@ -283,7 +345,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
 
   const formatReviewNumber = (value: number) => {
     if (!Number.isFinite(value)) return "0";
-    return Number(value.toFixed(4)).toString();
+    return Number(value.toFixed(2)).toString();
   };
 
   // Question list
@@ -302,8 +364,9 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           const hasExplicitOverride =
             ans?.subjectiveAssessment !== undefined ||
             ans?.subjectiveMarks !== undefined;
-          const isCorrect =
-            ans?.selected !== null && ans?.selected !== undefined
+          const isCorrect = isSubjectiveAttempt
+            ? null
+            : ans?.selected !== null && ans?.selected !== undefined
               ? isCloze
                 ? ans.subjectiveAssessment
                   ? ans.subjectiveAssessment === "strong"
@@ -371,31 +434,58 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     ],
   );
 
+  const subjectiveMetrics = useMemo(() => {
+    if (!isSubjectiveAttempt) return null;
+    if (Object.keys(attempt.answers || {}).length === 0) return null;
+    return computeSubjectiveAttemptMetrics(attempt, matchedPaper);
+  }, [isSubjectiveAttempt, attempt, matchedPaper]);
+
+  const normalizedAttempt: Attempt = useMemo(() => {
+    if (!subjectiveMetrics) return attempt;
+    return {
+      ...attempt,
+      score: subjectiveMetrics.score,
+      maxScore: subjectiveMetrics.maxScore,
+      totalMarks: subjectiveMetrics.maxScore,
+      answered: subjectiveMetrics.answered,
+      unattempted: subjectiveMetrics.unattempted,
+      correct: subjectiveMetrics.strongCount,
+      partial: subjectiveMetrics.partialCount,
+      incorrect: subjectiveMetrics.needsWorkCount,
+      percentagePct: subjectiveMetrics.percentagePct,
+      accuracyPct: subjectiveMetrics.attemptYieldPct,
+    };
+  }, [attempt, subjectiveMetrics]);
+
   // Derived metrics
-  const grossCorrectMarks =
-    Math.round(attempt.correct * correctMarksPerQ * 100) / 100;
-  const negativePenaltyMarks =
-    Math.round(attempt.incorrect * incorrectMarksPerQ * 100) / 100;
+  const { grossCorrectMarks, negativePenaltyMarks } = reviewMarks(
+    normalizedAttempt.score,
+    normalizedAttempt.incorrect,
+    incorrectMarksPerQ,
+  );
   const subjectivePartialCount =
-    attempt.partial ??
-    Object.values(attempt.answers || {}).filter(
+    normalizedAttempt.partial ??
+    Object.values(normalizedAttempt.answers || {}).filter(
       (a) => a.subjectiveAssessment === "partial",
     ).length;
 
   const activeSolvingSeconds = Math.max(
     0,
-    attempt.durationSeconds - (attempt.idleTimeSeconds || 0),
+    normalizedAttempt.durationSeconds -
+      (normalizedAttempt.idleTimeSeconds || 0),
   );
   const avgTimePerQ =
-    attempt.avgTimePerQuestion ||
-    (attempt.answered > 0
-      ? Math.round(activeSolvingSeconds / attempt.answered)
+    normalizedAttempt.avgTimePerQuestion ||
+    (normalizedAttempt.answered > 0
+      ? Math.round(activeSolvingSeconds / normalizedAttempt.answered)
       : 0);
 
   const scorePct = useMemo(() => {
     if (!effectiveMaxScore || effectiveMaxScore <= 0) return "0.0";
-    return formatReviewNumber((attempt.score / effectiveMaxScore) * 100);
-  }, [attempt.score, effectiveMaxScore]);
+    return formatReviewNumber(
+      (normalizedAttempt.score / effectiveMaxScore) * 100,
+    );
+  }, [normalizedAttempt.score, effectiveMaxScore]);
 
   // Confidence / status filtered lists
   const alteredQuestions = useMemo(
@@ -537,8 +627,8 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
       const target = isPercentage
         ? Number(((effectiveMaxScore || 200) * (val / 100)).toFixed(1))
         : Number(val.toFixed(1));
-      const diff = Number((attempt.score - target).toFixed(1));
-      const isQualified = attempt.score >= target;
+      const diff = Number((normalizedAttempt.score - target).toFixed(1));
+      const isQualified = normalizedAttempt.score >= target;
       const targetLabel = isPercentage
         ? `${val}% (Qualifying)`
         : `${val} pts (Qualifying)`;
@@ -549,22 +639,34 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         targetScore: target,
         targetLabel,
         diff,
-        status: isQualified ? "Qualified" : "Not Qualified",
+        status: isSubjectiveAttempt
+          ? isQualified
+            ? "Target Met"
+            : "Below Target"
+          : isQualified
+            ? "Qualified"
+            : "Not Qualified",
         statusColor: isQualified
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-          : "bg-rose-50 text-rose-800 border-rose-200",
-        barColor: isQualified ? "bg-emerald-500" : "bg-rose-500",
+          : isSubjectiveAttempt
+            ? "bg-amber-50 text-amber-800 border-amber-200"
+            : "bg-rose-50 text-rose-800 border-rose-200",
+        barColor: isQualified
+          ? "bg-emerald-500"
+          : isSubjectiveAttempt
+            ? "bg-amber-500"
+            : "bg-rose-500",
         message: isQualified
-          ? `Cleared qualifying mark by +${diff} pts. Your score safely exceeds the ${val}${isPercentage ? "%" : " pts"} threshold.`
-          : `Fell short of qualifying mark by ${Math.abs(diff)} pts (requires min ${val}${isPercentage ? "%" : " pts"} threshold).`,
+          ? `Met target benchmark by +${diff} pts (${val}${isPercentage ? "%" : " pts"} target).`
+          : `Short of target by ${Math.abs(diff)} pts (target ${val}${isPercentage ? "%" : " pts"}).`,
       };
     }
 
     // 2. Default UPSC CSAT qualifying threshold (33.3%) when no explicit cutoff is set
     if (isCsat) {
       const target = Number(((effectiveMaxScore || 200) * (1 / 3)).toFixed(1));
-      const diff = Number((attempt.score - target).toFixed(1));
-      const isQualified = attempt.score >= target;
+      const diff = Number((normalizedAttempt.score - target).toFixed(1));
+      const isQualified = normalizedAttempt.score >= target;
       return {
         hasCutoff: true,
         isCsat: true,
@@ -596,8 +698,9 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     };
   }, [
     isCsat,
+    isSubjectiveAttempt,
     effectiveMaxScore,
-    attempt.score,
+    normalizedAttempt.score,
     attempt.cutoffValue,
     attempt.cutoffType,
     attempt.cutoffEnabled,
@@ -611,19 +714,18 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     const items: TakeawayItem[] = [];
 
     if (isSubjectiveAttempt) {
-      const evaluatedCount =
-        (attempt.correct || 0) +
-        (attempt.partial || 0) +
-        (attempt.incorrect || 0);
+      const m = computeSubjectiveAttemptMetrics(attempt, matchedPaper);
+      const evaluatedCount = m.strongCount + m.partialCount + m.needsWorkCount;
       items.push({
         id: "subjective_evaluation",
         title: "Evaluation Summary",
-        metric: `${formatReviewNumber(attempt.score)} / ${effectiveMaxScore} pts`,
+        metric: `${formatReviewNumber(m.score)} / ${m.maxScore} pts`,
         desc:
           evaluatedCount > 0
-            ? `${evaluatedCount} of ${attempt.totalQuestions} answers graded (${scorePct}% overall).`
-            : `${attempt.answered} of ${attempt.totalQuestions} questions attempted — awaiting grading.`,
-        badge: evaluatedCount > 0 ? `${scorePct}% score` : "Pending grade",
+            ? `${evaluatedCount} of ${attempt.totalQuestions} answers graded (${m.percentagePct}% overall · ${m.attemptYieldPct}% attempt yield).`
+            : `${m.answered} of ${attempt.totalQuestions} questions attempted — awaiting grading.`,
+        badge:
+          evaluatedCount > 0 ? `${m.attemptYieldPct}% yield` : "Pending grade",
         badgeStyle:
           evaluatedCount > 0
             ? "bg-indigo-100 text-indigo-800 border-indigo-200"
@@ -637,9 +739,9 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
       items.push({
         id: "subjective_quality",
         title: "Answer Quality Mix",
-        metric: `${attempt.correct} Strong · ${attempt.partial ?? 0} Partial`,
-        desc: `${attempt.incorrect} answers marked as Needs Work, ${attempt.unattempted} skipped.`,
-        badge: `${attempt.answered}/${attempt.totalQuestions} written`,
+        metric: `${m.strongCount} Strong · ${m.partialCount} Partial`,
+        desc: `${m.needsWorkCount} answers marked as Needs Work, ${m.unattempted} skipped.`,
+        badge: `${m.answered}/${attempt.totalQuestions} written`,
         badgeStyle: "bg-emerald-100 text-emerald-800 border-emerald-200",
         iconType: "confidence",
         actionTab: "all",
@@ -667,8 +769,11 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         items.push({
           id: "negative_erosion",
           title: "Negative Marks Erosion",
-          metric: `-${negativePenaltyMarks} pts lost`,
-          desc: `${attempt.incorrect} incorrect choices eroded ${grossCorrectMarks > 0 ? Math.round((negativePenaltyMarks / grossCorrectMarks) * 100) : 0}% of your gross marks (+${grossCorrectMarks} pts).`,
+          metric: `${negativePenaltyMarks} pts lost`,
+          desc:
+            grossCorrectMarks > 0
+              ? `Penalties cost ${Math.round((negativePenaltyMarks / grossCorrectMarks) * 100)}% of the ${grossCorrectMarks} marks earned before deductions.`
+              : "No marks earned before deductions.",
           badge: `${attempt.incorrect} wrong`,
           badgeStyle: "bg-rose-100 text-rose-800 border-rose-200",
           iconType: "negative",
@@ -942,6 +1047,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     canPreviewPaper,
     displayPaperTitle,
     effectiveMaxScore,
+    normalizedAttempt,
     // Scores
     scorePct,
     grossCorrectMarks,

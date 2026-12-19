@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/defaults";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -17,11 +18,22 @@ import {
 import { attachToPaperOnServer } from "../lib/storage";
 import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
 import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
-import { parseQuestionnaireMarkdown } from "../lib/markdownPaperParser";
+import { getObjectiveQuestionFormat } from "../lib/attemptAnalytics";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
 import { isRetestPaper } from "../lib/retestUtils";
+import {
+  getSubjectiveScopeLabel,
+  inferSubjectiveTestScope,
+  resolveSubjectivePaperTotalMarks,
+  SubjectiveTestScope,
+} from "../lib/subjective";
+import {
+  formatQuestionMarksSchedule,
+  hydratePaperParsedQuestions,
+  parseQuestionMarksSchedule,
+} from "../lib/markdownPaperParser";
 import {
   BookOpen,
   Search,
@@ -195,52 +207,10 @@ export function matchesDateRange(
   }
 }
 
-function getObjectiveQuestionFormat(
-  paper: QuestionPaper,
-): "mcq" | "cloze" | "mixed" | null {
-  if (paper.examType !== "objective") return null;
-
-  const parsed = paper.parsedQuestions?.length
-    ? paper.parsedQuestions
-    : paper.markdownContent
-      ? parseQuestionnaireMarkdown(paper.markdownContent)
-      : [];
-
-  if (parsed.length > 0) {
-    const hasMcq = parsed.some((q) => Object.keys(q.options || {}).length > 0);
-    const hasCloze = parsed.some(
-      (q) => Object.keys(q.options || {}).length === 0,
-    );
-    if (hasMcq && hasCloze) return "mixed";
-    if (hasCloze) return "cloze";
-    return "mcq";
-  }
-
-  if (!paper.qpUrl?.startsWith("local://")) {
-    return "mcq";
-  }
-
-  const label = `${paper.label || ""} ${paper.title || ""}`;
-  if (/\bcloze\b/i.test(label)) {
-    return "cloze";
-  }
-
-  const keyVals = Object.values(paper.answerKey || {}).filter((v) =>
-    String(v || "").trim(),
-  );
-  if (
-    keyVals.length > 0 &&
-    keyVals.some((v) => !/^\(?[a-dA-D]\)?$/.test(String(v).trim()))
-  ) {
-    return "cloze";
-  }
-
-  return "mcq";
-}
-
 interface PapersFilterState {
   searchQuery?: string;
   selectedCategory?: "all" | "prelims" | "mains" | "custom";
+  selectedExamType?: "all" | "objective" | "subjective";
   selectedSource?: "all" | "custom" | "predefined" | "retest";
   selectedObjectiveFormat?: "all" | "mcq" | "cloze";
   selectedDateRange?: DateRangePreset;
@@ -280,6 +250,9 @@ export function PapersView({
   const [selectedCategory, setSelectedCategory] = useState<
     "all" | "prelims" | "mains"
   >("all");
+  const [selectedExamType, setSelectedExamType] = useState<
+    "all" | "objective" | "subjective"
+  >("all");
   const [selectedSource, setSelectedSource] = useState<
     "all" | "custom" | "predefined" | "retest"
   >("all");
@@ -318,6 +291,12 @@ export function PapersView({
       setSelectedCategory(
         saved.selectedCategory as "all" | "prelims" | "mains",
       );
+    }
+    if (
+      saved.selectedExamType &&
+      ["all", "objective", "subjective"].includes(saved.selectedExamType)
+    ) {
+      setSelectedExamType(saved.selectedExamType);
     }
     if (
       saved.selectedSource &&
@@ -379,6 +358,7 @@ export function PapersView({
         JSON.stringify({
           searchQuery,
           selectedCategory,
+          selectedExamType,
           selectedSource,
           selectedObjectiveFormat,
           selectedDateRange,
@@ -393,6 +373,7 @@ export function PapersView({
     mounted,
     searchQuery,
     selectedCategory,
+    selectedExamType,
     selectedSource,
     selectedObjectiveFormat,
     selectedDateRange,
@@ -413,6 +394,11 @@ export function PapersView({
   const [editCutoffType, setEditCutoffType] =
     useState<CutoffType>("percentage");
   const [editCutoffValue, setEditCutoffValue] = useState<number | "">("");
+  const [editSubjectiveScope, setEditSubjectiveScope] =
+    useState<SubjectiveTestScope>("full");
+  const [editIncludeInSubjDash, setEditIncludeInSubjDash] =
+    useState<boolean>(true);
+  const [editMarksSchedule, setEditMarksSchedule] = useState<string>("");
   const [viewingSummaryPaper, setViewingSummaryPaper] =
     useState<QuestionPaper | null>(null);
 
@@ -450,6 +436,10 @@ export function PapersView({
         ? p.cutoffValue
         : "",
     );
+    setEditSubjectiveScope(inferSubjectiveTestScope(p));
+    setEditIncludeInSubjDash(p.includeInSubjectiveDashboard !== false);
+    const hydratedQs = hydratePaperParsedQuestions(p);
+    setEditMarksSchedule(formatQuestionMarksSchedule(hydratedQs));
   };
 
   const handleSaveEdit = async () => {
@@ -457,19 +447,66 @@ export function PapersView({
     setEditError(null);
     setIsSavingEdit(true);
     try {
+      let nextParsedQuestions = editingPaper.parsedQuestions;
+      let nextTotalMarks = editTotalMarks;
+      let nextTotalQuestions = editTotalQuestions;
+
+      if (editingPaper.examType === "subjective" && editMarksSchedule.trim()) {
+        const schedule = parseQuestionMarksSchedule(editMarksSchedule);
+        const scheduledNos = Object.keys(schedule).map(Number);
+        if (scheduledNos.length > 0) {
+          const baseQs =
+            hydratePaperParsedQuestions(editingPaper) ||
+            editingPaper.parsedQuestions ||
+            [];
+          const byNo = new Map(baseQs.map((q) => [q.questionNo, { ...q }]));
+          nextTotalQuestions = Math.max(editTotalQuestions, ...scheduledNos);
+          for (let qNo = 1; qNo <= nextTotalQuestions; qNo++) {
+            const existing = byNo.get(qNo) || {
+              questionNo: qNo,
+              text: `Question ${qNo}`,
+              options: {},
+            };
+            if (schedule[qNo] !== undefined) {
+              existing.maxMarks = schedule[qNo];
+            }
+            byNo.set(qNo, existing);
+          }
+          nextParsedQuestions = Array.from(byNo.values()).sort(
+            (a, b) => a.questionNo - b.questionNo,
+          );
+          if (scheduledNos.length >= nextTotalQuestions) {
+            nextTotalMarks = resolveSubjectivePaperTotalMarks(
+              nextParsedQuestions,
+              undefined,
+              nextTotalQuestions,
+            );
+          }
+        }
+      }
+
       const updated: QuestionPaper = {
         ...editingPaper,
-        totalQuestions: editTotalQuestions,
-        totalMarks: editTotalMarks,
+        totalQuestions: nextTotalQuestions,
+        totalMarks: nextTotalMarks,
         correctMarks: editCorrectMarks,
         incorrectMarks: editIncorrectMarks,
         timeMinutes: editTimeMinutes,
+        ...(nextParsedQuestions
+          ? { parsedQuestions: nextParsedQuestions }
+          : {}),
         cutoffEnabled: editCutoffEnabled,
         cutoffType: editCutoffType,
         cutoffValue:
           editCutoffEnabled && editCutoffValue !== ""
             ? Number(editCutoffValue)
             : undefined,
+        ...(editingPaper.examType === "subjective"
+          ? {
+              subjectiveScope: editSubjectiveScope,
+              includeInSubjectiveDashboard: editIncludeInSubjDash,
+            }
+          : {}),
       };
       await onUpdatePaper(updated);
       setEditingPaper(null);
@@ -606,6 +643,34 @@ export function PapersView({
     () => papers.filter((p) => p.category === "mains").length,
     [papers],
   );
+  const formatByPaperId = useMemo(
+    () => new Map(papers.map((p) => [p.id, getObjectiveQuestionFormat(p)])),
+    [papers],
+  );
+  const objectiveCount = useMemo(
+    () => papers.filter((p) => p.examType === "objective").length,
+    [papers],
+  );
+  const subjectiveCount = useMemo(
+    () => papers.filter((p) => p.examType === "subjective").length,
+    [papers],
+  );
+  const mcqCount = useMemo(
+    () =>
+      papers.filter((p) => {
+        const fmt = formatByPaperId.get(p.id);
+        return fmt === "mcq" || fmt === "mixed";
+      }).length,
+    [papers, formatByPaperId],
+  );
+  const clozeCount = useMemo(
+    () =>
+      papers.filter((p) => {
+        const fmt = formatByPaperId.get(p.id);
+        return fmt === "cloze" || fmt === "mixed";
+      }).length,
+    [papers, formatByPaperId],
+  );
 
   const attemptsByPaperId = useMemo(() => {
     const map = new Map<string, Attempt[]>();
@@ -649,9 +714,13 @@ export function PapersView({
       return false;
     if (selectedCategory === "mains" && p.category !== "mains") return false;
 
+    // 2a. Exam type filter: Objective vs Subjective
+    if (selectedExamType !== "all" && p.examType !== selectedExamType)
+      return false;
+
     // 2b. Objective Question Format filter: MCQ vs Cloze
     if (selectedObjectiveFormat !== "all") {
-      const fmt = getObjectiveQuestionFormat(p);
+      const fmt = formatByPaperId.get(p.id) ?? null;
       if (!fmt) return false;
       if (
         selectedObjectiveFormat === "mcq" &&
@@ -709,6 +778,7 @@ export function PapersView({
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCategory !== "all" ||
+    selectedExamType !== "all" ||
     selectedSource !== "all" ||
     selectedObjectiveFormat !== "all" ||
     selectedDateRange !== "all" ||
@@ -718,12 +788,14 @@ export function PapersView({
     (selectedAttemptFilter !== "all" ? 1 : 0) +
     (selectedSource !== "all" ? 1 : 0) +
     (selectedCategory !== "all" ? 1 : 0) +
+    (selectedExamType !== "all" ? 1 : 0) +
     (selectedObjectiveFormat !== "all" ? 1 : 0) +
     (selectedDateRange !== "all" ? 1 : 0);
 
   const handleResetFilters = () => {
     setSearchQuery("");
     setSelectedCategory("all");
+    setSelectedExamType("all");
     setSelectedSource("all");
     setSelectedObjectiveFormat("all");
     setSelectedDateRange("all");
@@ -845,7 +917,131 @@ export function PapersView({
             </div>
           </div>
 
-          {/* Current Filtered Criteria in Small Text Right Below Search Bar */}
+          {/* Separate Top Quick Chip Filters: Type (Objective / Subjective) & Format (MCQ / Cloze) */}
+          <div className="flex flex-wrap items-center gap-2 pt-2.5">
+            <div
+              role="group"
+              aria-label="Filter by paper type"
+              className="inline-flex flex-wrap items-center gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: "objective",
+                    label: "Objective",
+                    count: objectiveCount,
+                    active:
+                      "border-indigo-600 bg-indigo-600 text-white shadow-xs",
+                    idle: "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700",
+                    countActive: "bg-indigo-700 text-white",
+                    countIdle: "bg-indigo-50 text-indigo-700",
+                  },
+                  {
+                    id: "subjective",
+                    label: "Subjective",
+                    count: subjectiveCount,
+                    active:
+                      "border-violet-600 bg-violet-600 text-white shadow-xs",
+                    idle: "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:text-violet-700",
+                    countActive: "bg-violet-700 text-white",
+                    countIdle: "bg-violet-50 text-violet-700",
+                  },
+                ] as const
+              ).map((chip) => {
+                const isActive = selectedExamType === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      const next = isActive ? "all" : chip.id;
+                      setSelectedExamType(next);
+                      if (next === "subjective") {
+                        setSelectedObjectiveFormat("all");
+                      }
+                    }}
+                    className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-all ${
+                      isActive ? chip.active : chip.idle
+                    }`}
+                  >
+                    <span>{chip.label}</span>
+                    <span
+                      className={`text-[10px] font-mono rounded-full px-1.5 py-0.2 ${
+                        isActive ? chip.countActive : chip.countIdle
+                      }`}
+                    >
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="hidden sm:block h-4 w-px bg-slate-200 mx-0.5"
+              aria-hidden="true"
+            />
+
+            <div
+              role="group"
+              aria-label="Filter by question format"
+              className="inline-flex flex-wrap items-center gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: "mcq",
+                    label: "MCQ",
+                    count: mcqCount,
+                    active: "border-sky-600 bg-sky-600 text-white shadow-xs",
+                    idle: "border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:text-sky-700",
+                    countActive: "bg-sky-700 text-white",
+                    countIdle: "bg-sky-50 text-sky-700",
+                  },
+                  {
+                    id: "cloze",
+                    label: "Cloze",
+                    count: clozeCount,
+                    active: "border-cyan-600 bg-cyan-600 text-white shadow-xs",
+                    idle: "border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:text-cyan-700",
+                    countActive: "bg-cyan-700 text-white",
+                    countIdle: "bg-cyan-50 text-cyan-700",
+                  },
+                ] as const
+              ).map((chip) => {
+                const isActive = selectedObjectiveFormat === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      const next = isActive ? "all" : chip.id;
+                      setSelectedObjectiveFormat(next);
+                      if (next !== "all" && selectedExamType === "subjective") {
+                        setSelectedExamType("all");
+                      }
+                    }}
+                    className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-all ${
+                      isActive ? chip.active : chip.idle
+                    }`}
+                  >
+                    <span>{chip.label}</span>
+                    <span
+                      className={`text-[10px] font-mono rounded-full px-1.5 py-0.2 ${
+                        isActive ? chip.countActive : chip.countIdle
+                      }`}
+                    >
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Current Filtered Criteria in Small Text Right Below Quick Chips */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 px-0.5 text-[11px]">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-semibold text-slate-400">
@@ -853,92 +1049,114 @@ export function PapersView({
               </span>
               {hasActiveFilters ? (
                 <>
-                  {selectedAttemptFilter !== "all" && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      {selectedAttemptFilter === "attempted"
-                        ? "Attempted"
-                        : "Unattempted"}
+                  {(
+                    [
+                      selectedAttemptFilter !== "all"
+                        ? {
+                            key: "attempt",
+                            label:
+                              selectedAttemptFilter === "attempted"
+                                ? "Attempted"
+                                : selectedAttemptFilter === "unattempted"
+                                  ? "Unattempted"
+                                  : selectedAttemptFilter === "mock"
+                                    ? "Mock Attempted"
+                                    : "Practice Attempted",
+                            cls: "bg-emerald-50 text-emerald-800 border-emerald-200",
+                          }
+                        : null,
+                      selectedSource !== "all"
+                        ? {
+                            key: "source",
+                            label:
+                              selectedSource === "retest"
+                                ? "Re-Tests"
+                                : selectedSource === "custom"
+                                  ? "Uploaded"
+                                  : "Pre-Defined",
+                            cls: "bg-purple-50 text-purple-800 border-purple-200",
+                          }
+                        : null,
+                      selectedCategory !== "all"
+                        ? {
+                            key: "category",
+                            label:
+                              selectedCategory === "prelims"
+                                ? "Prelims"
+                                : "Mains",
+                            cls: "bg-indigo-50 text-indigo-800 border-indigo-200",
+                          }
+                        : null,
+                      selectedExamType !== "all"
+                        ? {
+                            key: "examType",
+                            label:
+                              selectedExamType === "objective"
+                                ? "Objective"
+                                : "Subjective",
+                            cls:
+                              selectedExamType === "objective"
+                                ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                                : "bg-violet-50 text-violet-800 border-violet-200",
+                          }
+                        : null,
+                      selectedObjectiveFormat !== "all"
+                        ? {
+                            key: "format",
+                            label:
+                              selectedObjectiveFormat === "mcq"
+                                ? "MCQ"
+                                : "Cloze",
+                            cls:
+                              selectedObjectiveFormat === "mcq"
+                                ? "bg-sky-50 text-sky-800 border-sky-200"
+                                : "bg-cyan-50 text-cyan-800 border-cyan-200",
+                          }
+                        : null,
+                      selectedDateRange !== "all"
+                        ? {
+                            key: "date",
+                            label:
+                              selectedDateRange === "custom"
+                                ? `${customStartDate || "Start"} to ${customEndDate || "End"}`
+                                : DATE_RANGE_LABELS[selectedDateRange],
+                            cls: "bg-amber-50 text-amber-900 border-amber-200",
+                            isDate: true,
+                          }
+                        : null,
+                      searchQuery.trim()
+                        ? {
+                            key: "search",
+                            label: `“${searchQuery.trim()}”`,
+                            cls: "bg-slate-100 text-slate-700 border-slate-200 font-medium",
+                          }
+                        : null,
+                    ].filter(Boolean) as Array<{
+                      key: string;
+                      label: string;
+                      cls: string;
+                      isDate?: boolean;
+                    }>
+                  ).map((badge, idx) => (
+                    <span
+                      key={badge.key}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      {idx > 0 && (
+                        <span className="text-[10px] font-bold text-slate-400">
+                          AND
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] border ${badge.cls}`}
+                      >
+                        {badge.isDate && (
+                          <Calendar className="h-3 w-3 text-amber-700" />
+                        )}
+                        {badge.label}
+                      </span>
                     </span>
-                  )}
-                  {selectedSource !== "all" && (
-                    <>
-                      {selectedAttemptFilter !== "all" && (
-                        <span className="text-[10px] font-bold text-slate-400">
-                          AND
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-purple-50 text-purple-800 border border-purple-200">
-                        {selectedSource === "retest"
-                          ? "Re-Tests"
-                          : selectedSource === "custom"
-                            ? "Uploaded"
-                            : "Pre-Defined"}
-                      </span>
-                    </>
-                  )}
-                  {selectedCategory !== "all" && (
-                    <>
-                      {(selectedAttemptFilter !== "all" ||
-                        selectedSource !== "all") && (
-                        <span className="text-[10px] font-bold text-slate-400">
-                          AND
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-indigo-50 text-indigo-800 border border-indigo-200">
-                        {selectedCategory === "prelims" ? "Prelims" : "Mains"}
-                      </span>
-                    </>
-                  )}
-                  {selectedObjectiveFormat !== "all" && (
-                    <>
-                      {(selectedAttemptFilter !== "all" ||
-                        selectedSource !== "all" ||
-                        selectedCategory !== "all") && (
-                        <span className="text-[10px] font-bold text-slate-400">
-                          AND
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-cyan-50 text-cyan-800 border border-cyan-200">
-                        {selectedObjectiveFormat === "mcq"
-                          ? "MCQ Only"
-                          : "Cloze Only"}
-                      </span>
-                    </>
-                  )}
-                  {selectedDateRange !== "all" && (
-                    <>
-                      {(selectedAttemptFilter !== "all" ||
-                        selectedSource !== "all" ||
-                        selectedCategory !== "all" ||
-                        selectedObjectiveFormat !== "all") && (
-                        <span className="text-[10px] font-bold text-slate-400">
-                          AND
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold text-[11px] bg-amber-50 text-amber-900 border border-amber-200">
-                        <Calendar className="h-3 w-3 text-amber-700" />
-                        {selectedDateRange === "custom"
-                          ? `${customStartDate || "Start"} to ${customEndDate || "End"}`
-                          : DATE_RANGE_LABELS[selectedDateRange]}
-                      </span>
-                    </>
-                  )}
-                  {searchQuery.trim() && (
-                    <>
-                      {(selectedAttemptFilter !== "all" ||
-                        selectedSource !== "all" ||
-                        selectedCategory !== "all" ||
-                        selectedObjectiveFormat !== "all" ||
-                        selectedDateRange !== "all") && (
-                        <span className="text-[10px] font-bold text-slate-400">
-                          AND
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-medium text-[11px] bg-slate-100 text-slate-700 border border-slate-200">
-                        &ldquo;{searchQuery.trim()}&rdquo;
-                      </span>
-                    </>
-                  )}
+                  ))}
                   <span className="text-slate-400 font-normal">
                     &bull; {filteredPapers.length} of {papers.length}{" "}
                     {filteredPapers.length === 1 ? "paper" : "papers"} shown
@@ -1295,48 +1513,6 @@ export function PapersView({
               {/* Vertical Divider */}
               <div className="h-4 w-px bg-slate-300 mx-1" />
 
-              {/* Objective Format: All / MCQ / Cloze */}
-              <div className="inline-flex items-center gap-1">
-                {(
-                  [
-                    { id: "all", label: "All Formats" },
-                    { id: "mcq", label: "MCQ" },
-                    { id: "cloze", label: "Cloze" },
-                  ] as const
-                ).map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedObjectiveFormat(
-                        selectedObjectiveFormat === fmt.id && fmt.id !== "all"
-                          ? "all"
-                          : fmt.id,
-                      )
-                    }
-                    className={`cursor-pointer inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
-                      selectedObjectiveFormat === fmt.id
-                        ? fmt.id === "all"
-                          ? "bg-cyan-700 text-white shadow-2xs font-semibold"
-                          : "border border-cyan-600 bg-cyan-600 text-white font-semibold shadow-xs ring-1 ring-cyan-600"
-                        : "border border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
-                    }`}
-                    title={
-                      fmt.id === "all"
-                        ? "Show both MCQ and Cloze objective papers"
-                        : fmt.id === "mcq"
-                          ? "Show Objective papers with MCQ options"
-                          : "Show Objective papers with Cloze / free-text blanks"
-                    }
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Vertical Divider */}
-              <div className="h-4 w-px bg-slate-300 mx-1" />
-
               {/* Date Range Selector */}
               <div
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-all ${
@@ -1508,6 +1684,7 @@ export function PapersView({
           {filteredPapers.map((paper) => {
             const keyPresent = hasAnswerKey(paper);
             const solutionPresent = hasSolution(paper);
+            const objFormat = formatByPaperId.get(paper.id) ?? null;
             const keyCount =
               Object.keys(paper.answerKey || {}).length ||
               (keyPresent ? paper.totalQuestions : 0);
@@ -1634,17 +1811,8 @@ export function PapersView({
                     {paper.createdAt && isUserUploadedPaper(paper) && (
                       <>
                         <span>•</span>
-                        <span
-                          title={new Date(paper.createdAt).toLocaleString()}
-                        >
-                          {new Date(paper.createdAt).toLocaleDateString(
-                            "en-IN",
-                            {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            },
-                          )}
+                        <span title={formatDateTime(paper.createdAt)}>
+                          {formatDateTime(new Date(paper.createdAt))}
                         </span>
                       </>
                     )}
@@ -1654,6 +1822,19 @@ export function PapersView({
                   <div className="mt-2.5 pt-2 border-t border-slate-100 min-h-7 flex flex-wrap items-center gap-1.5 text-[11px]">
                     {paper.examType === "objective" ? (
                       <>
+                        {objFormat === "cloze" ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-cyan-50 text-cyan-800 border border-cyan-200/80 shrink-0">
+                            Cloze
+                          </span>
+                        ) : objFormat === "mixed" ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-cyan-50 text-cyan-800 border border-cyan-200/80 shrink-0">
+                            MCQ + Cloze
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200/80 shrink-0">
+                            MCQ
+                          </span>
+                        )}
                         {keyPresent ? (
                           <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50/70 text-emerald-700 border border-emerald-200/60 shrink-0">
                             <CheckCircle2 className="h-3 w-3 text-emerald-600" />
@@ -1674,9 +1855,21 @@ export function PapersView({
                           )}
                       </>
                     ) : (
-                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-violet-50/70 text-violet-700 border border-violet-200/60 shrink-0">
-                        <span>Subjective</span>
-                      </div>
+                      <>
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-violet-50/70 text-violet-700 border border-violet-200/60 shrink-0">
+                          <span>
+                            Subjective ·{" "}
+                            {getSubjectiveScopeLabel(
+                              inferSubjectiveTestScope(paper),
+                            )}
+                          </span>
+                        </div>
+                        {paper.includeInSubjectiveDashboard === false && (
+                          <div className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                            Excluded from overall stats
+                          </div>
+                        )}
+                      </>
                     )}
 
                     {paper.cutoffEnabled &&
@@ -2167,6 +2360,94 @@ export function PapersView({
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-slate-800 text-xs focus:outline-none focus:border-indigo-500 focus:bg-white"
                       />
                     </div>
+                  </div>
+                )}
+
+                {editingPaper.examType === "subjective" && (
+                  <div className="rounded-xl border border-violet-200/80 bg-violet-50/40 p-3 space-y-2.5">
+                    <div>
+                      <label className="block text-slate-700 mb-1 font-bold">
+                        Subjective Test Type
+                      </label>
+                      <select
+                        value={editSubjectiveScope}
+                        onChange={(e) =>
+                          setEditSubjectiveScope(
+                            e.target.value as SubjectiveTestScope,
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="full">Full-Length Mains (FLT)</option>
+                        <option value="sectional">Sectional Test (SLT)</option>
+                        <option value="unit">
+                          Mini / Topic Unit Test (Clarification)
+                        </option>
+                      </select>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-slate-700 font-bold">
+                          Per-Question Marks Schedule
+                        </label>
+                        {editMarksSchedule.trim() &&
+                          (() => {
+                            const parsed =
+                              parseQuestionMarksSchedule(editMarksSchedule);
+                            const vals = Object.values(parsed);
+                            if (vals.length === 0) return null;
+                            const sum =
+                              Math.round(
+                                vals.reduce((s, v) => s + v, 0) * 100,
+                              ) / 100;
+                            return (
+                              <span className="font-mono text-[10px] font-bold text-violet-700 bg-violet-100 px-1.5 py-0.5 rounded">
+                                {vals.length} Qs · {sum} pts
+                              </span>
+                            );
+                          })()}
+                      </div>
+                      <input
+                        type="text"
+                        value={editMarksSchedule}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setEditMarksSchedule(next);
+                          const parsed = parseQuestionMarksSchedule(next);
+                          const vals = Object.values(parsed);
+                          if (vals.length >= editTotalQuestions) {
+                            const sum =
+                              Math.round(
+                                vals.reduce((s, v) => s + v, 0) * 100,
+                              ) / 100;
+                            setEditTotalMarks(sum);
+                          }
+                        }}
+                        placeholder="e.g. Q1-7: 1, Q8-11: 2, Q12-14: 5, Q15: 10, Q16: 20"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
+                      />
+                      <span className="block text-[10px] text-slate-500 mt-1">
+                        Sets prior paper-setter max marks per question before
+                        evaluation.
+                      </span>
+                    </div>
+                    <label className="flex items-start gap-2 font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editIncludeInSubjDash}
+                        onChange={(e) =>
+                          setEditIncludeInSubjDash(e.target.checked)
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>
+                        Count attempts in Overall Subjective Dashboard
+                        <span className="block font-normal text-[11px] text-slate-500 mt-0.5">
+                          Uncheck for mini or topic-clarification tests you want
+                          excluded from overall Mains averages.
+                        </span>
+                      </span>
+                    </label>
                   </div>
                 )}
 

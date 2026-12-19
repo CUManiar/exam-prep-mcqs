@@ -1,5 +1,6 @@
 import { ActiveSessionDraft, Attempt } from "../types";
 import { inferPaperStream } from "../paperStream";
+import { mergeAttemptPreserveNewerNotes } from "../attemptMerge";
 import { getSupabaseClient } from "./client";
 
 export async function fetchUserAttemptsFromSupabase(
@@ -55,16 +56,30 @@ export async function saveUserAttemptToSupabase(
   const supabase = getSupabaseClient();
   if (!supabase) return false;
   try {
+    const existingRow = await supabase
+      .from("attempts")
+      .select("payload")
+      .eq("id", attempt.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    const existingAttempt = existingRow.error
+      ? null
+      : (existingRow.data?.payload as Attempt | null);
+    const mergedAttempt = mergeAttemptPreserveNewerNotes(
+      attempt,
+      existingAttempt,
+    );
+
     const streamInfo = inferPaperStream({
-      paperStream: attempt.paperStream,
-      optionalName: attempt.optionalName,
-      category: attempt.category,
-      examType: attempt.examType,
-      label: attempt.paperLabel,
-      subject: attempt.paperLabel,
+      paperStream: mergedAttempt.paperStream,
+      optionalName: mergedAttempt.optionalName,
+      category: mergedAttempt.category,
+      examType: mergedAttempt.examType,
+      label: mergedAttempt.paperLabel,
+      subject: mergedAttempt.paperLabel,
     });
     const enrichedPayload: Attempt = {
-      ...attempt,
+      ...mergedAttempt,
       paperStream: streamInfo.paperStream,
       optionalName: streamInfo.optionalName,
     };
