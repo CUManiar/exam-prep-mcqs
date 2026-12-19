@@ -82,6 +82,10 @@ export function KeyboardShortcutsModal({
           keys: ["Enter"],
           description: "Finalize & submit exam (on review screen)",
         },
+        {
+          keys: ["⌘+Q", "Ctrl+Q"],
+          description: "Quit exam without saving (discards progress)",
+        },
       ],
     },
     {

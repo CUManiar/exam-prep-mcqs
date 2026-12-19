@@ -566,13 +566,13 @@ export function ExamSessionView({
     }
   };
 
-  const handleConfirmExit = () => {
+  const handleConfirmExit = useCallback(() => {
     setShowExitConfirm(false);
     // When user exits mock test midway, it is NOT counted in attempts
     closing.current = true;
     clearExamDraft();
     onExit();
-  };
+  }, [clearExamDraft, onExit]);
 
   const timeLimitMinutes =
     paper.timeMinutes || getStandardTimeMinutes(paper.category, paper.examType);
@@ -1054,6 +1054,22 @@ export function ExamSessionView({
         }
       }
 
+      // Quit exam without saving - cmd/ctrl + q
+      // Note: macOS browsers may reserve Cmd+Q at the OS/app level unless running as a PWA or Ctrl+Q.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "q"
+      ) {
+        if (!isSubmittingExam) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleConfirmExit();
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isInputOrTextarea =
         target &&
@@ -1308,6 +1324,7 @@ export function ExamSessionView({
     handleToggleFlag,
     handleSetConfidence,
     flushNoteDraftForQ,
+    handleConfirmExit,
   ]);
 
   // Real-time automatic persistence to localStorage, Supabase & server
