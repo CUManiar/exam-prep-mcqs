@@ -560,7 +560,7 @@ export function QuestionFilterBar({
                       {chip.icon}
                       <span>{chip.label}</span>
                       {chip.count !== undefined && (
-                        <span className="text-[10px] font-mono opacity-80">
+                        <span className="text-xs font-mono font-bold tabular-nums opacity-90">
                           ({chip.count})
                         </span>
                       )}
@@ -659,7 +659,7 @@ export function QuestionFilterBar({
       >
         {/* Row 1: Outcomes */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] font-semibold text-slate-500 w-16 sm:w-20 shrink-0">
+          <span className="text-xs font-semibold text-slate-600 w-16 sm:w-20 shrink-0">
             Outcome:
           </span>
           <div className="inline-flex items-center gap-1.5 flex-wrap">
@@ -670,15 +670,15 @@ export function QuestionFilterBar({
               className={`cursor-pointer inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
                 !hasActive
                   ? "bg-slate-900 text-white shadow-2xs font-semibold"
-                  : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                  : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
               }`}
             >
               All
               <span
-                className={`text-[10px] font-mono rounded px-1 ${
+                className={`text-xs font-mono font-bold tabular-nums rounded px-1.5 ${
                   !hasActive
-                    ? "bg-white/20 text-white font-bold"
-                    : "text-slate-400 bg-slate-100"
+                    ? "bg-white/20 text-white"
+                    : "text-slate-700 bg-slate-100"
                 }`}
               >
                 {counts.all}
@@ -699,9 +699,9 @@ export function QuestionFilterBar({
                 {!tab.isActive && tab.icon}
                 <span>{tab.label}</span>
                 <span
-                  className={`text-[10px] font-mono rounded px-1 ${
+                  className={`text-xs font-mono font-bold tabular-nums rounded px-1.5 ${
                     tab.isActive
-                      ? "bg-white/20 text-white font-bold"
+                      ? "bg-white/20 text-white"
                       : "text-current bg-black/5"
                   }`}
                 >
@@ -714,7 +714,7 @@ export function QuestionFilterBar({
 
         {/* Row 2: Confidence & Diagnostics */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] font-semibold text-slate-500 w-16 sm:w-20 shrink-0">
+          <span className="text-xs font-semibold text-slate-600 w-16 sm:w-20 shrink-0">
             Certainty:
           </span>
           <div className="inline-flex items-center gap-1.5 flex-wrap">
@@ -726,17 +726,17 @@ export function QuestionFilterBar({
                 className={`cursor-pointer inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all border ${
                   tab.isActive
                     ? "border-slate-900 bg-slate-900 text-white font-bold shadow-xs ring-1 ring-slate-900"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                 }`}
                 title={`Filter by ${tab.label}`}
               >
                 {tab.icon && !tab.isActive && tab.icon}
                 <span>{tab.label}</span>
                 <span
-                  className={`text-[10px] font-mono rounded px-1 ${
+                  className={`text-xs font-mono font-bold tabular-nums rounded px-1.5 ${
                     tab.isActive
-                      ? "bg-white/20 text-white font-bold"
-                      : "text-slate-400 bg-slate-100"
+                      ? "bg-white/20 text-white"
+                      : "text-slate-700 bg-slate-100"
                   }`}
                 >
                   {tab.count}

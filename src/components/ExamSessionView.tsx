@@ -1973,23 +1973,36 @@ export function ExamSessionView({
         {/* Second Row: Counters & Mobile/Tablet View Switcher */}
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
           {/* Status Counters */}
-          <div className="exam-counts flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-[11px] font-medium sm:gap-3 sm:text-xs">
-            <div className="flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              <span>Answered: {attemptedCount}</span>
-            </div>
-
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+          <div className="exam-counts flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-xs font-semibold tabular-nums sm:gap-2.5">
+            <div className="flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-emerald-900 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-emerald-600" />
               <span>
-                <span className="hidden lg:inline">Unanswered</span>
-                <span className="lg:hidden">Left</span>: {unattemptedCount}
+                Answered:{" "}
+                <strong className="font-mono font-bold text-emerald-950">
+                  {attemptedCount}
+                </strong>
               </span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              <span>Flagged: {flaggedCount}</span>
+            <div className="flex items-center gap-1.5 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-slate-800 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-slate-500" />
+              <span>
+                <span className="hidden lg:inline">Unanswered</span>
+                <span className="lg:hidden">Left</span>:{" "}
+                <strong className="font-mono font-bold text-slate-950">
+                  {unattemptedCount}
+                </strong>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-amber-900 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              <span>
+                Flagged:{" "}
+                <strong className="font-mono font-bold text-amber-950">
+                  {flaggedCount}
+                </strong>
+              </span>
             </div>
           </div>
 
@@ -2525,10 +2538,10 @@ export function ExamSessionView({
                       <span>{currentQObj.flagged ? "Flagged" : "Flag"}</span>
                       {flaggedCount > 0 && (
                         <span
-                          className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
+                          className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.2 text-xs font-mono font-bold tabular-nums ${
                             currentQObj.flagged
                               ? "bg-amber-600 text-white"
-                              : "bg-amber-100 text-amber-800"
+                              : "bg-amber-100 text-amber-900"
                           }`}
                         >
                           {flaggedCount}
@@ -3137,20 +3150,20 @@ export function ExamSessionView({
           <div className="exam-question-palette overflow-y-auto p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-900 text-xs shrink-0">
+                <span className="font-bold text-slate-900 text-sm shrink-0">
                   {paletteViewMode === "omr"
                     ? "OMR Bubble Sheet"
                     : "Question Palette"}
                 </span>
                 {!isSubjective && (
-                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px]">
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setPaletteViewMode("grid")}
-                      className={`px-1.5 py-0.5 rounded font-bold transition-all ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all ${
                         paletteViewMode === "grid"
                           ? "bg-white text-indigo-700 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       Grid
@@ -3158,36 +3171,50 @@ export function ExamSessionView({
                     <button
                       type="button"
                       onClick={() => setPaletteViewMode("omr")}
-                      className={`px-1.5 py-0.5 rounded font-bold transition-all ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all ${
                         paletteViewMode === "omr"
                           ? "bg-white text-indigo-700 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       OMR
                     </button>
                   </div>
                 )}
-                <span className="text-[11px] text-slate-500 sm:hidden">
+                <span className="text-xs font-semibold text-slate-600 sm:hidden tabular-nums">
                   {filteredQuestionNumbers.length} Qs
                 </span>
               </div>
               <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto max-w-full">
-                {(["all", "attempted", "unattempted", "flagged"] as const).map(
-                  (tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setFilterMode(tab)}
-                      className={`rounded-md px-2 py-0.5 capitalize transition-all text-[11px] shrink-0 ${
-                        filterMode === tab
-                          ? "bg-indigo-600 text-white font-semibold shadow-2xs"
-                          : "text-slate-600 hover:text-slate-900"
+                {(
+                  [
+                    { id: "all", count: paper.totalQuestions },
+                    { id: "attempted", count: attemptedCount },
+                    { id: "unattempted", count: unattemptedCount },
+                    { id: "flagged", count: flaggedCount },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setFilterMode(tab.id)}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 capitalize transition-all text-xs shrink-0 tabular-nums ${
+                      filterMode === tab.id
+                        ? "bg-indigo-600 text-white font-semibold shadow-2xs"
+                        : "text-slate-700 font-medium hover:text-slate-950"
+                    }`}
+                  >
+                    <span>{tab.id}</span>
+                    <span
+                      className={`rounded px-1 font-mono text-[11px] font-bold ${
+                        filterMode === tab.id
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-200/80 text-slate-800"
                       }`}
                     >
-                      {tab}
-                    </button>
-                  ),
-                )}
+                      {tab.count}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -3321,42 +3348,60 @@ export function ExamSessionView({
               <>
                 {/* Color Legend */}
                 {mode === "mock" && !isSubjective && (
-                  <div className="flex items-center gap-2.5 flex-wrap text-[10px] font-medium text-slate-500 mb-2.5 px-0.5">
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block shadow-2xs" />{" "}
-                      Sure ({sureCount})
+                  <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-slate-800 mb-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-emerald-950">
+                      <span className="h-3 w-3 rounded-sm bg-emerald-600 inline-block shadow-2xs shrink-0" />
+                      <span>Sure</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-emerald-900 border border-emerald-200/80">
+                        {sureCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-500 inline-block shadow-2xs" />{" "}
-                      50:50 ({fiftyFiftyCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-500 inline-block shadow-2xs shrink-0" />
+                      <span>50:50</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-900 border border-amber-200/80">
+                        {fiftyFiftyCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-sky-600 inline-block shadow-2xs" />{" "}
-                      Elimination ({eliminationCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50/70 px-2 py-0.5 text-sky-950">
+                      <span className="h-3 w-3 rounded-sm bg-sky-600 inline-block shadow-2xs shrink-0" />
+                      <span>Elimination</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-sky-900 border border-sky-200/80">
+                        {eliminationCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-purple-600 inline-block shadow-2xs" />{" "}
-                      Guess ({guessCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-purple-200 bg-purple-50/70 px-2 py-0.5 text-purple-950">
+                      <span className="h-3 w-3 rounded-sm bg-purple-600 inline-block shadow-2xs shrink-0" />
+                      <span>Guess</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-purple-900 border border-purple-200/80">
+                        {guessCount}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block" />{" "}
-                      Flagged ({flaggedCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-100/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-200 border border-amber-400 inline-block shrink-0" />
+                      <span>Flagged</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-950 border border-amber-300/80">
+                        {flaggedCount}
+                      </span>
                     </span>
                   </div>
                 )}
                 {isPractice && !isSubjective && (
-                  <div className="flex items-center gap-2.5 flex-wrap text-[10px] font-medium text-slate-500 mb-2.5 px-0.5">
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block shadow-2xs" />{" "}
-                      Correct
+                  <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-slate-800 mb-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-emerald-950">
+                      <span className="h-3 w-3 rounded-sm bg-emerald-600 inline-block shadow-2xs shrink-0" />
+                      <span>Correct</span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-rose-600 inline-block shadow-2xs" />{" "}
-                      Incorrect
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50/70 px-2 py-0.5 text-rose-950">
+                      <span className="h-3 w-3 rounded-sm bg-rose-600 inline-block shadow-2xs shrink-0" />
+                      <span>Incorrect</span>
                     </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block" />{" "}
-                      Flagged ({flaggedCount})
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-100/70 px-2 py-0.5 text-amber-950">
+                      <span className="h-3 w-3 rounded-sm bg-amber-200 border border-amber-400 inline-block shrink-0" />
+                      <span>Flagged</span>
+                      <span className="font-mono font-bold tabular-nums rounded bg-white/90 px-1 text-amber-950 border border-amber-300/80">
+                        {flaggedCount}
+                      </span>
                     </span>
                   </div>
                 )}
@@ -3448,7 +3493,7 @@ export function ExamSessionView({
                             currentQuestion === qNo ? null : qNo,
                           )
                         }
-                        className={`relative flex h-9 sm:h-10 items-center justify-center rounded-xl border text-xs transition-all gap-1.5 px-1.5 ${badgeColor}`}
+                        className={`relative flex h-9 sm:h-10 items-center justify-center rounded-xl border text-xs sm:text-sm transition-all gap-1.5 px-1.5 ${badgeColor}`}
                         title={
                           q?.selected
                             ? paletteQuestionHasOptions
@@ -4504,22 +4549,36 @@ export function ExamSessionView({
 
             {/* Filter Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-4 py-2 text-xs">
-              {(["all", "attempted", "unattempted", "flagged"] as const).map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setFilterMode(tab)}
-                    className={`rounded-lg px-2.5 py-1 capitalize font-medium shrink-0 transition-all ${
-                      filterMode === tab
-                        ? "bg-indigo-600 text-white font-bold shadow-2xs"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              {(
+                [
+                  { id: "all", count: paper.totalQuestions },
+                  { id: "attempted", count: attemptedCount },
+                  { id: "unattempted", count: unattemptedCount },
+                  { id: "flagged", count: flaggedCount },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterMode(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 capitalize font-medium shrink-0 transition-all tabular-nums ${
+                    filterMode === tab.id
+                      ? "bg-indigo-600 text-white font-bold shadow-2xs"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  <span>{tab.id}</span>
+                  <span
+                    className={`rounded px-1 font-mono text-[11px] font-bold ${
+                      filterMode === tab.id
+                        ? "bg-white/20 text-white"
+                        : "bg-white text-slate-900"
                     }`}
                   >
-                    {tab}
-                  </button>
-                ),
-              )}
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
             </div>
 
             {/* Question Grid */}
@@ -4631,15 +4690,24 @@ export function ExamSessionView({
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 bg-slate-50 rounded-b-3xl">
-              <div className="flex items-center gap-2.5 text-[11px] text-slate-600 font-medium">
+              <div className="flex items-center gap-3 text-xs text-slate-700 font-semibold tabular-nums">
                 <span>
-                  Ans: <strong>{attemptedCount}</strong>
+                  Ans:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {attemptedCount}
+                  </strong>
                 </span>
                 <span>
-                  Unans: <strong>{unattemptedCount}</strong>
+                  Unans:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {unattemptedCount}
+                  </strong>
                 </span>
                 <span>
-                  Flag: <strong>{flaggedCount}</strong>
+                  Flag:{" "}
+                  <strong className="font-mono text-slate-950">
+                    {flaggedCount}
+                  </strong>
                 </span>
               </div>
               <button

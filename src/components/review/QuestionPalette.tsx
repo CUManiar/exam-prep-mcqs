@@ -218,44 +218,47 @@ export function QuestionPalette({
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-2xs space-y-2.5">
       {/* Header: Title + Status Dots Legend */}
-      <div className="flex items-center justify-between gap-1 flex-wrap pb-1.5 border-b border-slate-100">
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap pb-2 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-slate-800 uppercase tracking-wider text-xs tabular-nums">
             Question Palette ({questions.length})
           </span>
           {(hasActiveFilters || (filterTab && filterTab !== "all")) &&
             filteredQuestionNos && (
-              <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md">
-                Match count: {filteredQuestionNos.size}
+              <span className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md tabular-nums">
+                Match: {filteredQuestionNos.size}
               </span>
             )}
         </div>
-        <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium shrink-0 flex-wrap">
+        <div className="flex items-center gap-2.5 text-xs text-slate-700 font-semibold shrink-0 flex-wrap">
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
             {isSubjective ? "Strong" : "Correct"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+            <span className="h-2 w-2 rounded-full bg-rose-500" />
             {isSubjective ? "Needs Work" : "Wrong"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
             Partial
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            <span className="h-2 w-2 rounded-full bg-indigo-500" />
             Pending
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+            <span className="h-2 w-2 rounded-full bg-violet-500" />
             Skip
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
-              <Check className="h-1.5 w-1.5 stroke-[3]" />
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <span className="h-3 w-3 rounded-full bg-slate-900 text-white inline-flex items-center justify-center">
+              <Check className="h-2 w-2 stroke-[3]" />
             </span>
-            Reviewed ({questions.filter((q) => q.reviewed).length})
+            Reviewed{" "}
+            <strong className="font-mono font-bold text-slate-950">
+              ({questions.filter((q) => q.reviewed).length})
+            </strong>
           </span>
         </div>
       </div>
