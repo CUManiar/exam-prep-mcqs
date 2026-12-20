@@ -37,9 +37,12 @@ export async function POST(req: NextRequest) {
             item,
             providerConfig,
           );
+          if (!comment || !comment.trim()) {
+            throw new Error("AI provider returned an empty evaluation.");
+          }
           results.push({
             questionNo: item.questionNo,
-            comment,
+            comment: comment.trim(),
           });
         } catch (err: any) {
           const msg = err?.message || String(err);
@@ -48,10 +51,6 @@ export async function POST(req: NextRequest) {
             msg,
           );
           errors.push(`Q${item.questionNo}: ${msg}`);
-          results.push({
-            questionNo: item.questionNo,
-            comment: `Candidate attempt for Question ${item.questionNo}. Compare with the official explanation to verify conceptual accuracy.`,
-          });
         }
       }
     }
@@ -59,11 +58,25 @@ export async function POST(req: NextRequest) {
     const workers = Array.from({ length: concurrency }, () => worker());
     await Promise.all(workers);
 
+    if (results.length === 0 && errors.length > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: errors[0],
+          evaluatedCount: 0,
+          failedCount: errors.length,
+          errors: errors.slice(0, 5),
+          results: [],
+        },
+        { status: 502 },
+      );
+    }
+
     return NextResponse.json({
       ok: true,
       evaluatedCount: results.length,
       failedCount: errors.length,
-      errors: errors.slice(0, 3),
+      errors: errors.slice(0, 5),
       results: results.sort((a, b) => a.questionNo - b.questionNo),
     });
   } catch (error: any) {

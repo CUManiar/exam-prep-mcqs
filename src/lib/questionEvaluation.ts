@@ -61,8 +61,10 @@ export function buildQuestionEvaluationPrompt(params: {
       : selectedAnswer
     : "None (Skipped)";
 
+  const hasScratchpad = Boolean(scratchpadNote && scratchpadNote.trim().length > 0);
+
   return `You are a senior UPSC CSE evaluator and mentor analyzing a student's question attempt.
-Your role is to examine the candidate's answer and critically inspect their scratchpad notes / rough calculations against the official solution.
+Your role is to give a genuinely useful, exam-ready explanation and error diagnosis — especially clear for CSAT / Quant / LR where students solve fast on pen and paper.
 
 === QUESTION Q${questionNo} ===
 Statement:
@@ -81,24 +83,18 @@ Outcome: ${outcomeStr}
 Confidence Tag: ${confidence || "Not tagged"}
 Time Spent: ${timeSpentSeconds ? `${timeSpentSeconds} seconds` : "Not recorded"}
 Scratchpad Notes / Rough Work:
-"${scratchpadNote?.trim() || "(Candidate left no scratchpad notes for this question)"}"
+"${hasScratchpad ? scratchpadNote!.trim() : "(None — solved on pen & paper or mental math)"}"
 
 === CRITICAL EVALUATION RULES ===
-1. RIGOROUS ATTEMPT & SCRATCHPAD SCRUTINY:
-   - Case A: Candidate is CORRECT, BUT scratchpad calculation or reasoning is flawed:
-     Explicitly point out the flaw or arithmetic blunder! State clearly that the marked option matched by coincidence / compensatory error.
-   - Case B: Candidate is CORRECT with sound scratchpad:
-     Affirm their elimination / calculation shortcut briefly.
-   - Case C: Candidate is INCORRECT:
-     Pinpoint the exact step where their logic, formula, arithmetic, or reading collapsed.
-   - Case D: Candidate SKIPPED or left no scratchpad:
-     Judge whether skipping was prudent and share the fastest elimination/solution approach.
+1. FOCUS ON REAL DIAGNOSTIC VALUE:
+   - ${hasScratchpad ? "Carefully audit the student's scratchpad notes, formulas, arithmetic, and reasoning. If they are CORRECT with flawed work, call out the coincidence/compensatory error. If INCORRECT, pinpoint the exact step where the calculation or logic slipped." : "Do NOT complain about or mention a missing scratchpad (CSAT and fast mock solving happens on pen & paper). Instead, diagnose the exact trap or reasoning error that leads to the candidate's picked option."}
+   - Always explain clearly why the correct answer is right and, if wrong, why the candidate's picked option is a tempting trap.
 2. FORMAT (SCANNABLE POINTERS — EASY TO REVISE, ESPECIALLY FOR CSAT):
    - Output concise bullet points using EXACTLY these bold labels (no greetings, no meta preamble, no long paragraphs):
-     - **Scratchpad Audit:** 1–2 crisp lines auditing the student's work vs the official logic.
+     - ${hasScratchpad ? "**Scratchpad Audit:** 1–2 crisp lines auditing the student's rough work vs the official logic." : "**Trap / Error Analysis:** 1–2 crisp lines explaining why the picked option is tempting or wrong (or why skipping was smart/costly)."}
      - **Concept / Theory:** The core rule, formula, or principle in plain, easy-to-grasp English.
      - **Solution Steps:** Short step-by-step arithmetic, logical deduction, or option elimination (use compact equations like x = 120 / 4 = 30 for CSAT / quant).
-     - **Shortcut / Trap to Avoid:** 1 practical rule for the exam hall so they don't repeat the slip.
+     - **Shortcut / Rule:** 1 fast pen-paper shortcut or exam-hall rule so they don't repeat the slip.
    - Keep the total under ~180 words so it is fast to scan during revision.`;
 }
 
@@ -320,14 +316,8 @@ export async function generateQuestionEvaluationComment(
     return await callGemini(serverGeminiKey, prompt);
   }
 
-  // 3. Fallback heuristic evaluation note if no API key is available
-  if (params.isCorrect && params.scratchpadNote) {
-    return `Answer marked correctly. Review your scratchpad calculation to ensure every numerical step and premise matched the official explanation rather than arriving at the option through compensatory errors.`;
-  } else if (!params.isCorrect && params.selectedAnswer) {
-    return `Candidate selected Option ${params.selectedAnswer}, which differs from the official answer (${params.correctAnswer || "Refer to explanation"}). Compare your elimination notes and scratchpad steps with the official solution to isolate the trap premise.`;
-  } else if (!params.selectedAnswer) {
-    return `Question unattempted. Review the official solution to check if a straightforward elimination technique or formula could have converted this into a scored question.`;
-  }
-
-  return `Evaluated attempt for Question ${params.questionNo}. Compare with the official explanation above to refine your conceptual clarity.`;
+  // 3. No API key configured — fail explicitly instead of overwriting with boilerplate
+  throw new Error(
+    "No AI provider API key configured. Please add a valid key in AI Provider Settings and retry.",
+  );
 }
