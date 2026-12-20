@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Sparkles,
   X,
@@ -49,8 +49,16 @@ export function BatchEvaluationModal({
     comment: string;
   }> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   if (!isOpen) return null;
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsRunning(false);
+    setError("Evaluation cancelled. Any completed questions were saved.");
+  };
 
   const mistakeQuestions = questions.filter((q) => q.isCorrect === false);
   const scratchpadQuestions = questions.filter(
@@ -106,36 +114,58 @@ export function BatchEvaluationModal({
           };
         });
 
-      // Execute in micro-batches of 3 so we can render responsive progress
+      // Evaluate 1 question per request so progress advances immediately and never hits serverless timeouts
       const accumulatedResults: Array<{ questionNo: number; comment: string }> =
         [];
-      const chunkSize = 3;
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-      for (let i = 0; i < questionParamsList.length; i += chunkSize) {
-        const chunk = questionParamsList.slice(i, i + chunkSize);
+      for (let i = 0; i < questionParamsList.length; i++) {
+        if (controller.signal.aborted) break;
+        const item = questionParamsList[i];
         setProgress({
           current: i,
           total: questionParamsList.length,
-          currentQNo: chunk[0]?.questionNo ?? null,
+          currentQNo: item.questionNo,
         });
 
-        const res = await fetch("/api/attempts/evaluate-batch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            questions: chunk,
-            providerConfig,
-          }),
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
+        try {
+          const res = await fetch("/api/attempts/evaluate-batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              questions: [item],
+              providerConfig,
+            }),
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || "Batch evaluation failed.");
+          }
+
+          if (Array.isArray(data.results) && data.results.length > 0) {
+            accumulatedResults.push(...data.results);
+            onApplyBatchEvaluations(data.results);
+          }
+        } catch (qErr: any) {
+          if (qErr?.name === "AbortError") {
+            throw new Error(
+              `Timed out or cancelled while evaluating Q${item.questionNo}. (${accumulatedResults.length} of ${questionParamsList.length} saved.)`,
+            );
+          }
+          throw qErr;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        setProgress({
+          current: i + 1,
+          total: questionParamsList.length,
+          currentQNo: questionParamsList[i + 1]?.questionNo ?? null,
         });
-
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || "Batch evaluation failed.");
-        }
-
-        if (Array.isArray(data.results)) {
-          accumulatedResults.push(...data.results);
-        }
       }
 
       setProgress({
@@ -144,10 +174,10 @@ export function BatchEvaluationModal({
         currentQNo: null,
       });
       setCompletedResults(accumulatedResults);
-      onApplyBatchEvaluations(accumulatedResults);
     } catch (err: any) {
       setError(err?.message || "Failed to process batch AI evaluation.");
     } finally {
+      abortRef.current = null;
       setIsRunning(false);
     }
   };
@@ -239,6 +269,15 @@ export function BatchEvaluationModal({
               {percentComplete}% completed &bull; Scrutinizing scratchpad
               calculations
             </p>
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">

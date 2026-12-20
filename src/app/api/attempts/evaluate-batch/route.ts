@@ -6,6 +6,7 @@ import {
 import { RevisionProviderConfig } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
 
     // Process questions with concurrency of 2 to avoid provider rate-limits
     const results: Array<{ questionNo: number; comment: string }> = [];
+    const errors: string[] = [];
     const queue = [...questions];
     const concurrency = Math.min(2, queue.length);
 
@@ -40,10 +42,12 @@ export async function POST(req: NextRequest) {
             comment,
           });
         } catch (err: any) {
+          const msg = err?.message || String(err);
           console.warn(
             `Failed evaluating question ${item.questionNo} in batch:`,
-            err?.message || err,
+            msg,
           );
+          errors.push(`Q${item.questionNo}: ${msg}`);
           results.push({
             questionNo: item.questionNo,
             comment: `Candidate attempt for Question ${item.questionNo}. Compare with the official explanation to verify conceptual accuracy.`,
@@ -58,6 +62,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       evaluatedCount: results.length,
+      failedCount: errors.length,
+      errors: errors.slice(0, 3),
       results: results.sort((a, b) => a.questionNo - b.questionNo),
     });
   } catch (error: any) {

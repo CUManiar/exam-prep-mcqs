@@ -1,4 +1,5 @@
 import { RevisionProviderConfig } from "./types";
+import { discoverGeminiModels as discoverActiveGeminiModels } from "./aiProviders";
 
 export interface QuestionEvaluationParams {
   questionNo: number;
@@ -99,75 +100,59 @@ Scratchpad Notes / Rough Work:
    - Do NOT include markdown headers, bullet points, greetings, or preambles. Output ONLY the evaluation comment.`;
 }
 
-async function discoverGeminiModels(apiKey: string): Promise<string[]> {
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
-      { method: "GET", signal: AbortSignal.timeout(6000) },
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    const list = Array.isArray(data?.models) ? data.models : [];
-    return list
-      .map((m: any) => m?.name)
-      .filter(
-        (name: any): name is string =>
-          typeof name === "string" && name.includes("gemini"),
-      );
-  } catch {
-    return [];
-  }
-}
-
 async function callGemini(
   apiKey: string,
   prompt: string,
   temperature: number = 0.3,
 ): Promise<string> {
-  const discovered = await discoverGeminiModels(apiKey);
+  const discovered = await discoverActiveGeminiModels(apiKey);
   const candidates = Array.from(
     new Set([
       ...discovered,
-      "gemini-1.5-flash",
+      "gemini-2.5-flash",
       "gemini-2.0-flash",
-      "gemini-1.5-pro",
+      "gemini-1.5-flash",
     ]),
-  );
+  ).slice(0, 2);
 
   let lastError = "";
-  for (const rawModel of candidates.slice(0, 4)) {
+  for (const rawModel of candidates) {
     const cleanModel = rawModel.replace(/^models\//, "");
-    const endpoints = [
-      `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`,
-      `https://generativelanguage.googleapis.com/v1/models/${cleanModel}:generateContent?key=${apiKey}`,
-    ];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
 
-    for (const url of endpoints) {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature,
-              maxOutputTokens: 600,
-            },
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature,
+            maxOutputTokens: 600,
+          },
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
 
-        if (res.ok) {
-          const data = await res.json();
-          const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          if (text.trim()) return text.trim();
-        } else {
-          const errJson = await res.json().catch(() => ({}));
-          lastError = errJson.error?.message || `HTTP ${res.status}`;
+      if (res.ok) {
+        const data = await res.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (text.trim()) return text.trim();
+        lastError = "Empty response from Gemini";
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (
+          res.status === 401 ||
+          res.status === 403 ||
+          lastError.toLowerCase().includes("api key")
+        ) {
+          throw new Error(`Gemini authentication failed: ${lastError}`);
         }
-      } catch (err: any) {
-        lastError = err?.message || String(err);
       }
+    } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
+      lastError = err?.message || String(err);
     }
   }
 
@@ -182,7 +167,7 @@ async function callOpenAICompatible(
   temperature: number = 0.3,
 ): Promise<string> {
   let lastError = "";
-  for (const model of models) {
+  for (const model of models.slice(0, 2)) {
     try {
       const res = await fetch(`${endpoint}/chat/completions`, {
         method: "POST",
@@ -196,18 +181,23 @@ async function callOpenAICompatible(
           temperature,
           max_tokens: 600,
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(12000),
       });
 
       if (res.ok) {
         const data = await res.json();
         const text = data.choices?.[0]?.message?.content || "";
         if (text.trim()) return text.trim();
+        lastError = "Empty response from model";
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`Model authentication failed: ${lastError}`);
+        }
       }
     } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
       lastError = err?.message || String(err);
     }
   }
@@ -222,7 +212,7 @@ async function callAnthropic(
   temperature: number = 0.3,
 ): Promise<string> {
   let lastError = "";
-  for (const model of models) {
+  for (const model of models.slice(0, 2)) {
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -237,18 +227,23 @@ async function callAnthropic(
           temperature,
           max_tokens: 600,
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(12000),
       });
 
       if (res.ok) {
         const data = await res.json();
         const text = data.content?.[0]?.text || "";
         if (text.trim()) return text.trim();
+        lastError = "Empty response from Anthropic";
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`Anthropic authentication failed: ${lastError}`);
+        }
       }
     } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
       lastError = err?.message || String(err);
     }
   }
@@ -302,6 +297,15 @@ export async function generateQuestionEvaluationComment(
         "claude-3-haiku-20240307",
       ].filter(Boolean) as string[];
       return await callAnthropic(userApiKey, models, prompt);
+    }
+    if (provider === "custom") {
+      const base = (
+        providerConfig?.customEndpoint?.trim() || "https://openrouter.ai/api/v1"
+      ).replace(/\/+$/, "");
+      const models = [
+        providerConfig?.model?.trim() || "openai/gpt-4o-mini",
+      ];
+      return await callOpenAICompatible(base, userApiKey, models, prompt);
     }
   }
 
