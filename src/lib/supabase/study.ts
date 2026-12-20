@@ -280,6 +280,43 @@ export async function fetchUserMainsSessionsFromSupabase(
   }
 }
 
+export async function upsertUserRevisionSessionToSupabase(
+  userId: string,
+  session: any,
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId || !session?.id) {
+    return { ok: false, error: "Supabase client or session missing." };
+  }
+  try {
+    const row = {
+      user_id: userId,
+      id: String(session.id),
+      title: session.title || "Revision Session",
+      stage: session.stage || "prelims",
+      format: session.format || "crisp_notes",
+      optional_subject: session.optionalSubject || null,
+      topic: session.topic || null,
+      paper_id: session.paperId || null,
+      question_no:
+        typeof session.questionNo === "number" ? session.questionNo : null,
+      messages: Array.isArray(session.messages) ? session.messages : [],
+      updated_at: session.updatedAt || new Date().toISOString(),
+    };
+    const { error } = await supabase
+      .from("revision_sessions")
+      .upsert(row, { onConflict: "user_id,id" });
+    if (error) {
+      console.warn("Failed upserting revision session to Supabase:", error);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    console.warn("Failed upserting revision session to Supabase:", err);
+    return { ok: false, error: err?.message || "Upsert failed" };
+  }
+}
+
 export async function saveUserRevisionSessionsToSupabase(
   userId: string,
   sessions: any[],
@@ -288,11 +325,8 @@ export async function saveUserRevisionSessionsToSupabase(
   if (!supabase || !userId) return false;
   try {
     if (sessions.length === 0) {
-      const { error } = await supabase
-        .from("revision_sessions")
-        .delete()
-        .eq("user_id", userId);
-      return !error;
+      // Never wipe all remote sessions during a bulk save; deletions must be explicit.
+      return true;
     }
 
     const rows = sessions.map((s) => ({
@@ -300,7 +334,7 @@ export async function saveUserRevisionSessionsToSupabase(
       id: String(s.id),
       title: s.title || "Revision Session",
       stage: s.stage || "prelims",
-      format: s.format || "dossier",
+      format: s.format || "crisp_notes",
       optional_subject: s.optionalSubject || null,
       topic: s.topic || null,
       paper_id: s.paperId || null,
@@ -312,22 +346,12 @@ export async function saveUserRevisionSessionsToSupabase(
     const { error: upsertError } = await supabase
       .from("revision_sessions")
       .upsert(rows, { onConflict: "user_id,id" });
-    if (upsertError) return false;
-
-    const { data: existingRows } = await supabase
-      .from("revision_sessions")
-      .select("id")
-      .eq("user_id", userId);
-    const keepIds = new Set(rows.map((r) => r.id));
-    const staleIds = (existingRows || [])
-      .map((r) => r.id)
-      .filter((id) => !keepIds.has(id));
-    if (staleIds.length > 0) {
-      await supabase
-        .from("revision_sessions")
-        .delete()
-        .eq("user_id", userId)
-        .in("id", staleIds);
+    if (upsertError) {
+      console.warn(
+        "Failed saving revision sessions to Supabase:",
+        upsertError,
+      );
+      return false;
     }
 
     return true;
@@ -337,11 +361,13 @@ export async function saveUserRevisionSessionsToSupabase(
   }
 }
 
-export async function fetchUserRevisionSessionsFromSupabase(
+export async function fetchUserRevisionSessionsResult(
   userId: string,
-): Promise<any[]> {
+): Promise<{ ok: boolean; sessions: any[]; error?: string }> {
   const supabase = getSupabaseClient();
-  if (!supabase || !userId) return [];
+  if (!supabase || !userId) {
+    return { ok: false, sessions: [], error: "Supabase client unavailable." };
+  }
   try {
     const { data, error } = await supabase
       .from("revision_sessions")
@@ -350,26 +376,42 @@ export async function fetchUserRevisionSessionsFromSupabase(
       .order("updated_at", { ascending: false })
       .limit(50);
 
-    if (!error && Array.isArray(data)) {
-      return data.map((r) => ({
-        id: r.id,
-        title: r.title || "Revision Session",
-        stage: r.stage || "prelims",
-        format: r.format || "dossier",
-        optionalSubject: r.optional_subject || undefined,
-        topic: r.topic || undefined,
-        paperId: r.paper_id || undefined,
-        questionNo:
-          typeof r.question_no === "number" ? r.question_no : undefined,
-        messages: Array.isArray(r.messages) ? r.messages : [],
-        updatedAt: r.updated_at || new Date().toISOString(),
-      }));
+    if (error) {
+      console.warn("Failed fetching revision sessions from Supabase:", error);
+      return { ok: false, sessions: [], error: error.message };
     }
-    return [];
-  } catch (err) {
+
+    const sessions = Array.isArray(data)
+      ? data.map((r) => ({
+          id: r.id,
+          title: r.title || "Revision Session",
+          stage: r.stage || "prelims",
+          format: r.format || "crisp_notes",
+          optionalSubject: r.optional_subject || undefined,
+          topic: r.topic || undefined,
+          paperId: r.paper_id || undefined,
+          questionNo:
+            typeof r.question_no === "number" ? r.question_no : undefined,
+          messages: Array.isArray(r.messages) ? r.messages : [],
+          updatedAt: r.updated_at || new Date().toISOString(),
+        }))
+      : [];
+    return { ok: true, sessions };
+  } catch (err: any) {
     console.warn("Failed fetching revision sessions from Supabase:", err);
-    return [];
+    return {
+      ok: false,
+      sessions: [],
+      error: err?.message || "Failed to fetch revision sessions",
+    };
   }
+}
+
+export async function fetchUserRevisionSessionsFromSupabase(
+  userId: string,
+): Promise<any[]> {
+  const res = await fetchUserRevisionSessionsResult(userId);
+  return res.sessions;
 }
 
 export async function deleteUserRevisionSessionFromSupabase(

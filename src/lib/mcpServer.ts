@@ -1968,6 +1968,149 @@ export function createPortalMcpServer(
   );
 
   server.registerTool(
+    "update_question_explanation",
+    {
+      title: "Update question explanation",
+      description:
+        "Edit a question's explanation on the paper (paper.explanations[qNo] and paper.parsedQuestions[].explanation) and propagate it to all of the student's past attempts for that paper (attempt.answers[qNo].explanation). Ask for student confirmation before saving.",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        paperId: z.string().min(1).describe("Target paper ID to update."),
+        questionNo: z
+          .number()
+          .int()
+          .min(1)
+          .describe("1-based question number whose explanation should be updated."),
+        explanation: z
+          .string()
+          .describe(
+            "Updated explanation text/markdown. Pass an empty string to clear the explanation.",
+          ),
+        updatePastAttempts: z
+          .boolean()
+          .optional()
+          .describe(
+            "Update attempt.answers[questionNo].explanation on past attempts for this paper (default true).",
+          ),
+        attemptIds: z
+          .array(z.string().min(1))
+          .optional()
+          .describe(
+            "Optional list of specific past attempt IDs to update (defaults to all attempts for this paper).",
+          ),
+      },
+    },
+    async ({
+      paperId,
+      questionNo,
+      explanation,
+      updatePastAttempts = true,
+      attemptIds,
+    }) => {
+      const authError = scopeError(scope, MCP_WRITE_SCOPE);
+      if (authError) return authError;
+
+      const paper = await getUserPaper(userId, paperId);
+      if (!paper) {
+        return errorResult(`Paper '${paperId}' not found.`);
+      }
+      if (paper.userId && paper.userId !== userId) {
+        return errorResult(`Paper '${paperId}' is not owned by this user.`);
+      }
+      if (!isCustomMcpPaper(paper)) {
+        return errorResult(
+          `Paper '${paperId}' is a built-in paper and cannot be edited directly.`,
+        );
+      }
+
+      const trimmedExplanation = explanation.trim();
+      const previousPaperExplanation =
+        paper.explanations?.[questionNo] ||
+        paper.parsedQuestions?.find((q) => q.questionNo === questionNo)
+          ?.explanation ||
+        null;
+
+      // 1. Update paper.explanations map
+      const nextExplanations: Record<number, string> = {
+        ...(paper.explanations || {}),
+      };
+      if (trimmedExplanation) {
+        nextExplanations[questionNo] = trimmedExplanation;
+      } else {
+        delete nextExplanations[questionNo];
+      }
+
+      // 2. Update paper.parsedQuestions[].explanation when present
+      let nextParsedQuestions = paper.parsedQuestions;
+      if (Array.isArray(paper.parsedQuestions)) {
+        nextParsedQuestions = paper.parsedQuestions.map((q) => {
+          if (q.questionNo !== questionNo) return q;
+          if (trimmedExplanation) {
+            return { ...q, explanation: trimmedExplanation };
+          }
+          const copy = { ...q };
+          delete copy.explanation;
+          return copy;
+        });
+      }
+
+      const updatedPaper: QuestionPaper = {
+        ...paper,
+        explanations: nextExplanations,
+        parsedQuestions: nextParsedQuestions,
+      };
+      await saveMcpPaper(userId, updatedPaper);
+
+      // 3. Propagate to matching past attempts
+      const updatedAttemptIds: string[] = [];
+      if (updatePastAttempts) {
+        const filterSet =
+          attemptIds && attemptIds.length > 0 ? new Set(attemptIds) : null;
+        const attempts = await getUserAttempts(userId);
+        const matchingAttempts = sortAttemptsLatestFirst(attempts).filter(
+          (a) =>
+            a.paperId === updatedPaper.id &&
+            (!filterSet || filterSet.has(a.id)),
+        );
+
+        for (const attempt of matchingAttempts) {
+          const existingAnswers = attempt.answers || {};
+          const existingAns = existingAnswers[questionNo];
+          if (!existingAns) continue;
+
+          const nextAns = { ...existingAns };
+          if (trimmedExplanation) {
+            nextAns.explanation = trimmedExplanation;
+          } else {
+            delete nextAns.explanation;
+          }
+
+          const updatedAttempt: Attempt = {
+            ...attempt,
+            answers: {
+              ...existingAnswers,
+              [questionNo]: nextAns,
+            },
+          };
+          await saveMcpAttempt(userId, updatedAttempt);
+          updatedAttemptIds.push(attempt.id);
+        }
+      }
+
+      return textResult({
+        saved: true,
+        paperId: updatedPaper.id,
+        questionNo,
+        previousPaperExplanation,
+        explanation: trimmedExplanation || null,
+        updatedPaper: true,
+        updatedAttemptsCount: updatedAttemptIds.length,
+        updatedAttemptIds,
+      });
+    },
+  );
+
+  server.registerTool(
     "query_question_bank",
     {
       title: "Query Question Bank",
