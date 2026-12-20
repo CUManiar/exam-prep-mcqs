@@ -425,25 +425,44 @@ export function QuestionInspector({
             </span>
           )}
 
-          {/* Compact altered indicator */}
+          {/* Compact altered indicator with inline trail */}
           {!isCloze &&
-            Boolean(question.changesCount && question.changesCount > 0) && (
-              <span
-                className={`inline-flex items-center gap-1 font-mono text-[11px] px-2 py-1 rounded-lg border ${
-                  isCorrect
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-rose-200 bg-rose-50 text-rose-800"
-                }`}
-                title={`Selection altered ${question.changesCount} time(s): ${
-                  question.answerHistory?.length
-                    ? `${question.answerHistory.join(" → ")} → ${question.selected || ""}`
-                    : ""
-                }`}
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>{question.changesCount}x altered</span>
-              </span>
-            )}
+            Boolean(question.changesCount && question.changesCount > 0) &&
+            (() => {
+              const rawHistory = (question.answerHistory || [])
+                .map((h) => h.trim().toUpperCase())
+                .filter(Boolean);
+              const finalChoice = (question.selected || "")
+                .trim()
+                .toUpperCase();
+              const trail = [...rawHistory];
+              if (finalChoice && trail[trail.length - 1] !== finalChoice) {
+                trail.push(finalChoice);
+              }
+              const trailText = trail.join(" → ");
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 font-mono text-[11px] px-2 py-1 rounded-lg border ${
+                    isCorrect
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : "border-rose-200 bg-rose-50 text-rose-800"
+                  }`}
+                  title={
+                    trailText
+                      ? `Selection altered ${question.changesCount} time(s): ${trailText}`
+                      : `Selection altered ${question.changesCount} time(s)`
+                  }
+                >
+                  <RotateCcw className="h-3 w-3 shrink-0" />
+                  <span>{question.changesCount}x altered</span>
+                  {trailText && (
+                    <span className="font-bold opacity-90 border-l border-current/20 pl-1.5">
+                      {trailText}
+                    </span>
+                  )}
+                </span>
+              );
+            })()}
 
           <div
             className={`inline-flex items-center gap-1 font-mono text-xs px-2.5 py-1 rounded-lg border ${
@@ -661,84 +680,131 @@ export function QuestionInspector({
             </span>
 
             <div className="grid grid-cols-1 gap-2.5">
-              {["A", "B", "C", "D"].map((optKey) => {
-                const optText = parsedQuestion!.options[optKey];
-                if (!optText) return null;
-
-                const isCandidateChoice = candidateAnswer === optKey;
-                const isOfficialCorrect = expectedAnswer === optKey;
-
-                let cardStyle =
-                  "border-slate-200 bg-white text-slate-800 hover:border-slate-300";
-                let badgeStyle = "bg-slate-100 text-slate-700 border-slate-200";
-
-                if (isOfficialCorrect || (isCandidateChoice && isCorrect)) {
-                  cardStyle =
-                    "border-emerald-500 bg-emerald-50/90 text-emerald-950 ring-2 ring-emerald-500/20 shadow-xs";
-                  badgeStyle = "bg-emerald-600 text-white border-emerald-700";
-                } else if (isCandidateChoice && isPartial) {
-                  cardStyle =
-                    "border-amber-400 bg-amber-50/90 text-amber-950 ring-2 ring-amber-400/20 shadow-xs";
-                  badgeStyle = "bg-amber-500 text-white border-amber-600";
-                } else if (isCandidateChoice && !isOfficialCorrect) {
-                  cardStyle =
-                    "border-rose-500 bg-rose-50/90 text-rose-950 ring-2 ring-rose-500/20 shadow-xs";
-                  badgeStyle = "bg-rose-600 text-white border-rose-700";
-                } else {
-                  cardStyle = "border-slate-200 bg-white text-slate-700";
-                  badgeStyle = "bg-slate-100 text-slate-500 border-slate-200";
+              {(() => {
+                const rawHistory = (question.answerHistory || [])
+                  .map((h) => h.trim().toUpperCase())
+                  .filter(Boolean);
+                const finalChoice = (question.selected || "")
+                  .trim()
+                  .toUpperCase();
+                const trail = [...rawHistory];
+                if (finalChoice && trail[trail.length - 1] !== finalChoice) {
+                  trail.push(finalChoice);
                 }
+                const priorPicks =
+                  question.changesCount && question.changesCount > 0
+                    ? trail.slice(0, -1)
+                    : [];
 
-                return (
-                  <div
-                    key={optKey}
-                    className={`w-full rounded-xl border p-3.5 text-left flex items-start gap-3 transition-all ${cardStyle}`}
-                  >
-                    <span
-                      className={`inline-flex items-center justify-center h-6 w-6 rounded-lg font-black text-xs shrink-0 border transition-all mt-0.5 ${badgeStyle}`}
+                return ["A", "B", "C", "D"].map((optKey) => {
+                  const optText = parsedQuestion!.options[optKey];
+                  if (!optText) return null;
+
+                  const isCandidateChoice = candidateAnswer === optKey;
+                  const isOfficialCorrect = expectedAnswer === optKey;
+                  const priorIndices = priorPicks
+                    .map((p, idx) => (p === optKey ? idx + 1 : -1))
+                    .filter((idx) => idx > 0);
+                  const wasPreviouslyPicked =
+                    !isCandidateChoice && priorIndices.length > 0;
+
+                  let cardStyle =
+                    "border-slate-200 bg-white text-slate-800 hover:border-slate-300";
+                  let badgeStyle = "bg-slate-100 text-slate-700 border-slate-200";
+
+                  if (isOfficialCorrect || (isCandidateChoice && isCorrect)) {
+                    cardStyle =
+                      "border-emerald-500 bg-emerald-50/90 text-emerald-950 ring-2 ring-emerald-500/20 shadow-xs";
+                    badgeStyle = "bg-emerald-600 text-white border-emerald-700";
+                  } else if (isCandidateChoice && isPartial) {
+                    cardStyle =
+                      "border-amber-400 bg-amber-50/90 text-amber-950 ring-2 ring-amber-400/20 shadow-xs";
+                    badgeStyle = "bg-amber-500 text-white border-amber-600";
+                  } else if (isCandidateChoice && !isOfficialCorrect) {
+                    cardStyle =
+                      "border-rose-500 bg-rose-50/90 text-rose-950 ring-2 ring-rose-500/20 shadow-xs";
+                    badgeStyle = "bg-rose-600 text-white border-rose-700";
+                  } else if (wasPreviouslyPicked) {
+                    cardStyle =
+                      "border-dashed border-amber-400 bg-amber-50/40 text-slate-800";
+                    badgeStyle =
+                      "bg-amber-100 text-amber-800 border-amber-300";
+                  } else {
+                    cardStyle = "border-slate-200 bg-white text-slate-700";
+                    badgeStyle = "bg-slate-100 text-slate-500 border-slate-200";
+                  }
+
+                  return (
+                    <div
+                      key={optKey}
+                      className={`w-full rounded-xl border p-3.5 text-left flex items-start gap-3 transition-all ${cardStyle}`}
                     >
-                      {optKey}
-                    </span>
-                    <div className="flex-1 text-xs sm:text-sm leading-relaxed self-center font-normal">
-                      {optText}
-                    </div>
+                      <span
+                        className={`inline-flex items-center justify-center h-6 w-6 rounded-lg font-black text-xs shrink-0 border transition-all mt-0.5 ${badgeStyle}`}
+                      >
+                        {optKey}
+                      </span>
+                      <div className="flex-1 text-xs sm:text-sm leading-relaxed self-center font-normal">
+                        {optText}
+                      </div>
 
-                    {/* Status Tags */}
-                    {isCandidateChoice && isOfficialCorrect && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>Your answer (Correct)</span>
-                      </span>
-                    )}
-                    {isCandidateChoice && isCorrect && !isOfficialCorrect && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>Your answer (Regraded)</span>
-                      </span>
-                    )}
-                    {isCandidateChoice && isPartial && !isOfficialCorrect && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md border border-amber-300">
-                        <span>Your answer (Partial)</span>
-                      </span>
-                    )}
-                    {isCandidateChoice &&
-                      !isOfficialCorrect &&
-                      !isCorrect &&
-                      !isPartial && (
-                        <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-md border border-rose-300">
-                          <XCircle className="h-3.5 w-3.5 text-rose-600" />
-                          <span>Your answer</span>
+                      {/* Status Tags */}
+                      {isCandidateChoice && isOfficialCorrect && (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Your answer (Correct)</span>
                         </span>
                       )}
-                    {!isCandidateChoice && isOfficialCorrect && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>Correct answer</span>
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+                      {isCandidateChoice && isCorrect && !isOfficialCorrect && (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Your answer (Regraded)</span>
+                        </span>
+                      )}
+                      {isCandidateChoice && isPartial && !isOfficialCorrect && (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md border border-amber-300">
+                          <span>Your answer (Partial)</span>
+                        </span>
+                      )}
+                      {isCandidateChoice &&
+                        !isOfficialCorrect &&
+                        !isCorrect &&
+                        !isPartial && (
+                          <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-md border border-rose-300">
+                            <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                            <span>Your answer</span>
+                          </span>
+                        )}
+                      {!isCandidateChoice && isOfficialCorrect && (
+                        <div className="shrink-0 flex flex-wrap items-center justify-end gap-1.5">
+                          {wasPreviouslyPicked && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md border border-amber-300">
+                              <RotateCcw className="h-3 w-3" />
+                              <span>
+                                Earlier pick #{priorIndices.join(", #")}
+                              </span>
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Correct answer</span>
+                          </span>
+                        </div>
+                      )}
+                      {!isCandidateChoice &&
+                        !isOfficialCorrect &&
+                        wasPreviouslyPicked && (
+                          <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md border border-amber-300">
+                            <RotateCcw className="h-3 w-3" />
+                            <span>
+                              Earlier pick #{priorIndices.join(", #")}
+                            </span>
+                          </span>
+                        )}
+                    </div>
+                  );
+                });
+              })()}
             </div>
           </div>
         ) : (
