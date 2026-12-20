@@ -1,5 +1,10 @@
 import { RevisionProviderConfig } from "./types";
-import { discoverGeminiModels as discoverActiveGeminiModels } from "./aiProviders";
+import {
+  discoverAnthropicModels,
+  discoverGeminiModels as discoverActiveGeminiModels,
+  discoverGroqModels,
+  discoverOpenAIModels,
+} from "./aiProviders";
 
 export interface QuestionEvaluationParams {
   questionNo: number;
@@ -265,11 +270,12 @@ export async function generateQuestionEvaluationComment(
       return await callGemini(userApiKey, prompt);
     }
     if (provider === "groq") {
-      const models = [
-        providerConfig?.model,
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-      ].filter(Boolean) as string[];
+      const discovered = await discoverGroqModels(userApiKey, false);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callOpenAICompatible(
         "https://api.groq.com/openai/v1",
         userApiKey,
@@ -278,9 +284,12 @@ export async function generateQuestionEvaluationComment(
       );
     }
     if (provider === "openai") {
-      const models = [providerConfig?.model, "gpt-4o-mini", "gpt-4o"].filter(
-        Boolean,
-      ) as string[];
+      const discovered = await discoverOpenAIModels(userApiKey);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callOpenAICompatible(
         "https://api.openai.com/v1",
         userApiKey,
@@ -289,11 +298,12 @@ export async function generateQuestionEvaluationComment(
       );
     }
     if (provider === "anthropic") {
-      const models = [
-        providerConfig?.model,
-        "claude-3-5-haiku-latest",
-        "claude-3-haiku-20240307",
-      ].filter(Boolean) as string[];
+      const discovered = await discoverAnthropicModels(userApiKey);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callAnthropic(userApiKey, models, prompt);
     }
     if (provider === "custom") {
