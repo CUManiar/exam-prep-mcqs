@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { isHtmlContent, sanitizeExplanationHtml } from "../lib/htmlUtils";
 
 interface HtmlExplanationProps {
@@ -28,6 +30,15 @@ function formatInlineMarkdown(line: string): string {
   return out;
 }
 
+function hasLatexMath(text: string): boolean {
+  return (
+    /\\\([\s\S]+?\\\)/.test(text) ||
+    /\\\[[\s\S]+?\\\]/.test(text) ||
+    /\$\$[\s\S]+?\$\$/.test(text) ||
+    /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/.test(text)
+  );
+}
+
 function hasMarkdownFormatting(text: string): boolean {
   return (
     /\*\*[^*]+\*\*/.test(text) ||
@@ -38,8 +49,70 @@ function hasMarkdownFormatting(text: string): boolean {
   );
 }
 
+function renderKatexSafe(tex: string, displayMode: boolean): string {
+  try {
+    const html = katex.renderToString(tex.trim(), {
+      displayMode,
+      throwOnError: false,
+      trust: false,
+      strict: false,
+    });
+    if (displayMode) {
+      return `<div class="my-2 overflow-x-auto">${html}</div>`;
+    }
+    return html;
+  } catch {
+    return escapeHtml(tex);
+  }
+}
+
 /**
- * Converts lightweight Markdown (bullets, numbered steps, nested steps, bold, italic, code)
+ * Extracts LaTeX math blocks (`\[...\]`, `$$...$$`, `\(...\)`, `$...$`) into safe
+ * placeholders before HTML sanitization/markdown conversion, so KaTeX markup is
+ * preserved intact and markdown regexes never corrupt math symbols like `_` or `*`.
+ */
+function extractMathToPlaceholders(input: string): {
+  text: string;
+  blocks: string[];
+} {
+  const blocks: string[] = [];
+  const stash = (tex: string, displayMode: boolean) => {
+    const token = `__KATEX_BLOCK_${blocks.length}__`;
+    blocks.push(renderKatexSafe(tex, displayMode));
+    return displayMode ? `\n${token}\n` : token;
+  };
+
+  let text = input;
+  // Display math: \[ ... \]
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stash(tex, true));
+  // Display math: $$ ... $$
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stash(tex, true));
+  // Inline math: \( ... \)
+  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => stash(tex, false));
+  // Inline math: $ ... $ (avoid matching lone currency symbols or whitespace-padded $)
+  text = text.replace(
+    /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/g,
+    (full, tex: string) => {
+      if (/^\d[\d,.\s]*$/.test(tex)) return full;
+      return stash(tex, false);
+    },
+  );
+
+  return { text, blocks };
+}
+
+function restoreMathPlaceholders(html: string, blocks: string[]): string {
+  if (blocks.length === 0) return html;
+  return html.replace(/__KATEX_BLOCK_(\d+)__/g, (full, idxStr) => {
+    const idx = Number(idxStr);
+    return Number.isInteger(idx) && blocks[idx] !== undefined
+      ? blocks[idx]
+      : full;
+  });
+}
+
+/**
+ * Converts lightweight Markdown (bullets, numbered steps, bold, italic, code)
  * into clean HTML so Evaluator Feedback and CSAT solutions render crisply.
  */
 function convertMarkdownToHtml(text: string): string {
@@ -63,6 +136,13 @@ function convertMarkdownToHtml(text: string): string {
     const trimmed = rawLine.trim();
     if (!trimmed) {
       closeLists();
+      continue;
+    }
+
+    // Standalone display math placeholder line
+    if (/^__KATEX_BLOCK_\d+__$/.test(trimmed)) {
+      closeLists();
+      out.push(trimmed);
       continue;
     }
 
@@ -113,7 +193,7 @@ function convertMarkdownToHtml(text: string): string {
 /**
  * Renders an answer key explanation or AI evaluator feedback.
  * Supports rich HTML, lightweight Markdown (bullets, numbered steps, bold, code),
- * and clean plain text fallback.
+ * LaTeX math via KaTeX (`\(...\)`, `\[...\]`, `$...$`, `$$...$$`), and plain text.
  */
 export function HtmlExplanation({
   text,
@@ -123,13 +203,28 @@ export function HtmlExplanation({
 
   const renderedHtml = useMemo(() => {
     if (!safeText) return "";
-    if (isHtmlContent(safeText)) {
-      return sanitizeExplanationHtml(safeText);
+    const htmlMode = isHtmlContent(safeText);
+    const mdMode = !htmlMode && hasMarkdownFormatting(safeText);
+    const mathMode = hasLatexMath(safeText);
+
+    if (!htmlMode && !mdMode && !mathMode) return "";
+
+    const { text: withoutMath, blocks } = mathMode
+      ? extractMathToPlaceholders(safeText)
+      : { text: safeText, blocks: [] };
+
+    let bodyHtml = "";
+    if (htmlMode) {
+      bodyHtml = sanitizeExplanationHtml(withoutMath);
+    } else if (mdMode) {
+      bodyHtml = sanitizeExplanationHtml(convertMarkdownToHtml(withoutMath));
+    } else {
+      bodyHtml = sanitizeExplanationHtml(
+        escapeHtml(withoutMath).replace(/\n/g, "<br/>"),
+      );
     }
-    if (hasMarkdownFormatting(safeText)) {
-      return sanitizeExplanationHtml(convertMarkdownToHtml(safeText));
-    }
-    return "";
+
+    return restoreMathPlaceholders(bodyHtml, blocks);
   }, [safeText]);
 
   if (!text) return null;
@@ -137,7 +232,7 @@ export function HtmlExplanation({
   if (renderedHtml) {
     return (
       <div
-        className={`html-explanation text-slate-800 dark:text-slate-200 text-xs sm:text-sm leading-relaxed space-y-1.5 break-words select-text [&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_strong]:font-bold [&_strong]:text-slate-900 dark:[&_strong]:text-slate-100 [&_b]:font-bold [&_b]:text-slate-900 dark:[&_b]:text-slate-100 [&_em]:italic [&_i]:italic [&_table]:w-full [&_table]:border-collapse [&_table]:border [&_table]:border-slate-200 dark:[&_table]:border-slate-700 [&_table]:my-2 [&_table]:text-xs [&_th]:border [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_th]:p-1.5 [&_th]:bg-slate-50 dark:[&_th]:bg-slate-800 [&_th]:font-bold [&_th]:text-slate-900 dark:[&_th]:text-slate-100 [&_th]:text-left [&_td]:border [&_td]:border-slate-200 dark:[&_td]:border-slate-700 [&_td]:p-1.5 [&_blockquote]:border-l-4 [&_blockquote]:border-indigo-300 dark:[&_blockquote]:border-indigo-500 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-slate-600 dark:[&_blockquote]:text-slate-400 [&_code]:bg-slate-100 dark:[&_code]:bg-slate-800 [&_code]:text-indigo-800 dark:[&_code]:text-indigo-300 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:font-mono [&_a]:text-indigo-600 dark:[&_a]:text-indigo-400 [&_a]:underline [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-xs [&_h3]:font-bold ${className}`}
+        className={`html-explanation text-slate-800 dark:text-slate-200 text-xs sm:text-sm leading-relaxed space-y-1.5 break-words select-text [&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_strong]:font-bold [&_strong]:text-slate-900 dark:[&_strong]:text-slate-100 [&_b]:font-bold [&_b]:text-slate-900 dark:[&_b]:text-slate-100 [&_em]:italic [&_i]:italic [&_table]:w-full [&_table]:border-collapse [&_table]:border [&_table]:border-slate-200 dark:[&_table]:border-slate-700 [&_table]:my-2 [&_table]:text-xs [&_th]:border [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_th]:p-1.5 [&_th]:bg-slate-50 dark:[&_th]:bg-slate-800 [&_th]:font-bold [&_th]:text-slate-900 dark:[&_th]:text-slate-100 [&_th]:text-left [&_td]:border [&_td]:border-slate-200 dark:[&_td]:border-slate-700 [&_td]:p-1.5 [&_blockquote]:border-l-4 [&_blockquote]:border-indigo-300 dark:[&_blockquote]:border-indigo-500 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-slate-600 dark:[&_blockquote]:text-slate-400 [&_code]:bg-slate-100 dark:[&_code]:bg-slate-800 [&_code]:text-indigo-800 dark:[&_code]:text-indigo-300 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:font-mono [&_a]:text-indigo-600 dark:[&_a]:text-indigo-400 [&_a]:underline [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-xs [&_h3]:font-bold [&_.katex-display]:my-1 [&_.katex-display]:overflow-x-auto ${className}`}
         dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     );
