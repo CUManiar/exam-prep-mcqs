@@ -1430,6 +1430,7 @@ export function AttemptReviewView({
             <div className="shrink-0">
               <ReviewScoreHero
                 attempt={normalizedAttempt}
+                questions={questionList}
                 effectiveMaxScore={effectiveMaxScore}
                 scorePct={scorePct}
                 evaluationCount={evaluationCount}

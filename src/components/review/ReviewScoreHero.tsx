@@ -1,8 +1,8 @@
 "use client";
 
 import { signedMarks } from "../../lib/markDisplay";
-import { useState } from "react";
-import { Attempt } from "../../lib/types";
+import { useMemo, useState } from "react";
+import { Attempt, QuestionAnswer } from "../../lib/types";
 import { formatTimeSeconds } from "../../lib/defaults";
 import {
   CutoffVerdict,
@@ -23,6 +23,7 @@ import {
 
 interface ReviewScoreHeroProps {
   attempt: Attempt;
+  questions?: QuestionAnswer[];
   effectiveMaxScore: number;
   scorePct: string;
   evaluationCount: number;
@@ -40,6 +41,7 @@ interface ReviewScoreHeroProps {
 
 export function ReviewScoreHero({
   attempt,
+  questions = [],
   effectiveMaxScore,
   scorePct,
   evaluationCount,
@@ -59,8 +61,175 @@ export function ReviewScoreHero({
 
   const isSubjective =
     attempt.examType === "subjective" || attempt.category === "mains";
-
   const totalQ = attempt.totalQuestions;
+
+  // Numbers-first technique breakdown (computed purely from objective attempt data)
+  const techniqueStats = useMemo(() => {
+    if (isSubjective || questions.length === 0) return null;
+
+    const correctMark =
+      attempt.correctMarks && attempt.correctMarks > 0
+        ? attempt.correctMarks
+        : totalQ > 0
+          ? effectiveMaxScore / totalQ
+          : 2;
+    const incorrectMark = Math.max(0, attempt.incorrectMarks ?? 0);
+    const denom = correctMark + incorrectMark;
+    const breakevenPct =
+      denom > 0 ? Math.round((incorrectMark / denom) * 100) : 0;
+    const netOf = (right: number, wrong: number) =>
+      Math.round((right * correctMark - wrong * incorrectMark) * 100) / 100;
+
+    const answeredQs = questions.filter(
+      (q) => q.selected && q.selected.trim().length > 0,
+    );
+
+    // 1. Time-vs-Accuracy Matrix
+    const timeDefs = [
+      { id: "lt30", label: "< 30s", min: 0, max: 30 },
+      { id: "30to60", label: "30–60s", min: 30, max: 60 },
+      { id: "60to90", label: "60–90s", min: 60, max: 90 },
+      { id: "gt90", label: "> 90s", min: 90, max: Infinity },
+    ];
+    const timeBuckets = timeDefs.map((b) => {
+      const qs = answeredQs.filter((q) => {
+        const t = q.timeSpentSeconds || 0;
+        return b.id === "lt30" ? t < 30 : t >= b.min && t < b.max;
+      });
+      const right = qs.filter((q) => q.isCorrect === true).length;
+      const wrong = qs.filter((q) => q.isCorrect === false).length;
+      const acc = qs.length > 0 ? Math.round((right / qs.length) * 100) : 0;
+      const avg =
+        qs.length > 0
+          ? Math.round(
+              qs.reduce((s, q) => s + (q.timeSpentSeconds || 0), 0) / qs.length,
+            )
+          : 0;
+      return {
+        id: b.id,
+        label: b.label,
+        count: qs.length,
+        right,
+        wrong,
+        acc,
+        avg,
+        net: netOf(right, wrong),
+      };
+    });
+
+    // 2. Paper Pacing Curve (Halves for <=60 Qs, Quarters for >60 Qs)
+    const sectionCount = totalQ > 60 ? 4 : 2;
+    const sectionSize = Math.ceil(totalQ / sectionCount);
+    const pacingSections = Array.from({ length: sectionCount }, (_, idx) => {
+      const start = idx * sectionSize + 1;
+      const end = Math.min(totalQ, (idx + 1) * sectionSize);
+      const secQs = answeredQs.filter(
+        (q) => q.questionNo >= start && q.questionNo <= end,
+      );
+      const right = secQs.filter((q) => q.isCorrect === true).length;
+      const wrong = secQs.filter((q) => q.isCorrect === false).length;
+      const acc =
+        secQs.length > 0 ? Math.round((right / secQs.length) * 100) : 0;
+      const avg =
+        secQs.length > 0
+          ? Math.round(
+              secQs.reduce((s, q) => s + (q.timeSpentSeconds || 0), 0) /
+                secQs.length,
+            )
+          : 0;
+      return {
+        label: `Q${start}–${end}`,
+        count: secQs.length,
+        right,
+        wrong,
+        acc,
+        avg,
+        net: netOf(right, wrong),
+      };
+    }).filter((s) => s.count > 0 || totalQ > 0);
+
+    // 3. Confidence Tier Table
+    const tierDefs: Array<{
+      id: "sure" | "50-50" | "elimination" | "guess";
+      label: string;
+    }> = [
+      { id: "sure", label: "Sure" },
+      { id: "50-50", label: "50-50" },
+      { id: "elimination", label: "Elimination" },
+      { id: "guess", label: "Guess" },
+    ];
+    const confidenceRows = tierDefs
+      .map((t) => {
+        const qs = answeredQs.filter((q) => q.confidence === t.id);
+        const right = qs.filter((q) => q.isCorrect === true).length;
+        const wrong = qs.filter((q) => q.isCorrect === false).length;
+        const acc = qs.length > 0 ? Math.round((right / qs.length) * 100) : 0;
+        return {
+          id: t.id,
+          label: t.label,
+          count: qs.length,
+          right,
+          wrong,
+          acc,
+          deltaBe: acc - breakevenPct,
+          net: netOf(right, wrong),
+        };
+      })
+      .filter((r) => r.count > 0);
+
+    // 4. Flagged vs Unflagged
+    const flaggedQs = answeredQs.filter((q) => q.flagged);
+    const unflaggedQs = answeredQs.filter((q) => !q.flagged);
+    const summarizeGroup = (qs: QuestionAnswer[]) => {
+      const right = qs.filter((q) => q.isCorrect === true).length;
+      const acc = qs.length > 0 ? Math.round((right / qs.length) * 100) : 0;
+      const avg =
+        qs.length > 0
+          ? Math.round(
+              qs.reduce((s, q) => s + (q.timeSpentSeconds || 0), 0) / qs.length,
+            )
+          : 0;
+      return { count: qs.length, right, acc, avg };
+    };
+
+    // 5. Altered summary (count, W->R, R->W, net delta)
+    const alteredQs = questions.filter(
+      (q) => q.changesCount && q.changesCount > 0,
+    );
+    let wr = attempt.alteredBenefitCount || 0;
+    let rw = attempt.alteredHarmCount || 0;
+    if (wr === 0 && rw === 0 && alteredQs.length > 0) {
+      for (const q of alteredQs) {
+        const first = (q.answerHistory?.[0] || "").trim().toUpperCase();
+        const final = (q.selected || "").trim().toUpperCase();
+        const correct = (q.correctAnswer || "").trim().toUpperCase();
+        if (!first || !final || !correct || first === final) continue;
+        if (first === correct && final !== correct) rw += 1;
+        else if (first !== correct && final === correct) wr += 1;
+      }
+    }
+    const alteredNet = Math.round((wr - rw) * denom * 100) / 100;
+
+    return {
+      correctMark,
+      incorrectMark,
+      breakevenPct,
+      marginVsBreakeven: Math.round((attempt.accuracyPct - breakevenPct) * 10) / 10,
+      skipMaxMarks: Math.round(attempt.unattempted * correctMark * 100) / 100,
+      timeBuckets,
+      pacingSections,
+      confidenceRows,
+      flagged: summarizeGroup(flaggedQs),
+      unflagged: summarizeGroup(unflaggedQs),
+      altered: {
+        count: alteredQs.length,
+        wr,
+        rw,
+        net: alteredNet,
+      },
+    };
+  }, [attempt, effectiveMaxScore, isSubjective, questions, totalQ]);
+
   const correctPct =
     totalQ > 0 ? Math.round((attempt.correct / totalQ) * 100) : 0;
   const partialPct =
@@ -388,6 +557,301 @@ export function ReviewScoreHero({
                           </p>
                         </div>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. Numbers & Technique Breakdown (Objective only) */}
+                {!isSubjective && techniqueStats && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700">
+                        <BarChart3 className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>Technique Numbers</span>
+                      </div>
+                      <span className="font-mono text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                        BE {techniqueStats.breakevenPct}%
+                      </span>
+                    </div>
+
+                    {/* Mark-Yield Equation Strip */}
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                      <div className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+                        <span className="text-slate-400 block uppercase font-semibold">
+                          Skip Max
+                        </span>
+                        <strong className="font-mono text-xs text-slate-800">
+                          {formatReviewNumber(techniqueStats.skipMaxMarks)} pts
+                        </strong>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+                        <span className="text-slate-400 block uppercase font-semibold">
+                          Hit vs BE
+                        </span>
+                        <strong
+                          className={`font-mono text-xs ${
+                            techniqueStats.marginVsBreakeven >= 0
+                              ? "text-emerald-700"
+                              : "text-rose-700"
+                          }`}
+                        >
+                          {techniqueStats.marginVsBreakeven >= 0 ? "+" : ""}
+                          {techniqueStats.marginVsBreakeven}%
+                        </strong>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+                        <span className="text-slate-400 block uppercase font-semibold">
+                          Altered Δ
+                        </span>
+                        <strong
+                          className={`font-mono text-xs ${
+                            techniqueStats.altered.net < 0
+                              ? "text-rose-700"
+                              : techniqueStats.altered.net > 0
+                                ? "text-emerald-700"
+                                : "text-slate-700"
+                          }`}
+                        >
+                          {techniqueStats.altered.net > 0 ? "+" : ""}
+                          {formatReviewNumber(techniqueStats.altered.net)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Time-vs-Accuracy Matrix */}
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Time vs Accuracy
+                      </div>
+                      <div className="grid grid-cols-5 px-2.5 py-1 text-[9px] font-semibold uppercase text-slate-400 border-b border-slate-100">
+                        <span>Bucket</span>
+                        <span className="text-right">Qs</span>
+                        <span className="text-right">Acc</span>
+                        <span className="text-right">Avg</span>
+                        <span className="text-right">Net</span>
+                      </div>
+                      {techniqueStats.timeBuckets.map((b) => (
+                        <div
+                          key={b.id}
+                          className={`grid grid-cols-5 px-2.5 py-1.5 text-[11px] font-mono border-b last:border-b-0 border-slate-100 ${
+                            b.count > 0 && b.id === "gt90" && b.acc < techniqueStats.breakevenPct + 20
+                              ? "bg-amber-50/60"
+                              : ""
+                          }`}
+                        >
+                          <span className="font-sans font-semibold text-slate-700">
+                            {b.label}
+                          </span>
+                          <span className="text-right text-slate-600">
+                            {b.count}
+                          </span>
+                          <span
+                            className={`text-right font-semibold ${
+                              b.count === 0
+                                ? "text-slate-300"
+                                : b.acc >= 75
+                                  ? "text-emerald-700"
+                                  : b.acc < techniqueStats.breakevenPct
+                                    ? "text-rose-700"
+                                    : "text-slate-800"
+                            }`}
+                          >
+                            {b.count > 0 ? `${b.acc}%` : "—"}
+                          </span>
+                          <span className="text-right text-slate-500">
+                            {b.count > 0 ? `${b.avg}s` : "—"}
+                          </span>
+                          <span
+                            className={`text-right font-semibold ${
+                              b.count === 0
+                                ? "text-slate-300"
+                                : b.net < 0
+                                  ? "text-rose-700"
+                                  : "text-emerald-700"
+                            }`}
+                          >
+                            {b.count > 0
+                              ? `${b.net > 0 ? "+" : ""}${formatReviewNumber(b.net)}`
+                              : "—"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Paper Pacing Curve */}
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Paper Pacing Curve
+                      </div>
+                      <div className="grid grid-cols-5 px-2.5 py-1 text-[9px] font-semibold uppercase text-slate-400 border-b border-slate-100">
+                        <span>Range</span>
+                        <span className="text-right">Qs</span>
+                        <span className="text-right">Acc</span>
+                        <span className="text-right">Avg</span>
+                        <span className="text-right">Net</span>
+                      </div>
+                      {techniqueStats.pacingSections.map((s) => (
+                        <div
+                          key={s.label}
+                          className="grid grid-cols-5 px-2.5 py-1.5 text-[11px] font-mono border-b last:border-b-0 border-slate-100"
+                        >
+                          <span className="font-sans font-semibold text-slate-700">
+                            {s.label}
+                          </span>
+                          <span className="text-right text-slate-600">
+                            {s.count}
+                          </span>
+                          <span
+                            className={`text-right font-semibold ${
+                              s.count === 0
+                                ? "text-slate-300"
+                                : s.acc >= 75
+                                  ? "text-emerald-700"
+                                  : s.acc < techniqueStats.breakevenPct
+                                    ? "text-rose-700"
+                                    : "text-slate-800"
+                            }`}
+                          >
+                            {s.count > 0 ? `${s.acc}%` : "—"}
+                          </span>
+                          <span className="text-right text-slate-500">
+                            {s.count > 0 ? `${s.avg}s` : "—"}
+                          </span>
+                          <span
+                            className={`text-right font-semibold ${
+                              s.count === 0
+                                ? "text-slate-300"
+                                : s.net < 0
+                                  ? "text-rose-700"
+                                  : "text-emerald-700"
+                            }`}
+                          >
+                            {s.count > 0
+                              ? `${s.net > 0 ? "+" : ""}${formatReviewNumber(s.net)}`
+                              : "—"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Confidence Tier ROI Table (when tagged) */}
+                    {techniqueStats.confidenceRows.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                        <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Confidence ROI (Click to Filter)
+                        </div>
+                        <div className="grid grid-cols-5 px-2.5 py-1 text-[9px] font-semibold uppercase text-slate-400 border-b border-slate-100">
+                          <span>Tier</span>
+                          <span className="text-right">Qs</span>
+                          <span className="text-right">Hit</span>
+                          <span className="text-right">vs BE</span>
+                          <span className="text-right">Net</span>
+                        </div>
+                        {techniqueStats.confidenceRows.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() =>
+                              onSelectFilter(r.id, {
+                                ...EMPTY_FILTER_STATE,
+                                confidence: r.id,
+                              })
+                            }
+                            className={`w-full grid grid-cols-5 px-2.5 py-1.5 text-[11px] font-mono border-b last:border-b-0 border-slate-100 hover:bg-slate-50 transition-colors cursor-pointer ${
+                              r.net < 0 ? "bg-rose-50/60" : ""
+                            }`}
+                          >
+                            <span className="font-sans font-semibold text-left text-slate-700">
+                              {r.label}
+                            </span>
+                            <span className="text-right text-slate-600">
+                              {r.count}
+                            </span>
+                            <span className="text-right text-slate-800 font-semibold">
+                              {r.acc}%
+                            </span>
+                            <span
+                              className={`text-right font-semibold ${
+                                r.deltaBe >= 0
+                                  ? "text-emerald-700"
+                                  : "text-rose-700"
+                              }`}
+                            >
+                              {r.deltaBe >= 0 ? "+" : ""}
+                              {r.deltaBe}%
+                            </span>
+                            <span
+                              className={`text-right font-semibold ${
+                                r.net < 0
+                                  ? "text-rose-700"
+                                  : "text-emerald-700"
+                              }`}
+                            >
+                              {r.net > 0 ? "+" : ""}
+                              {formatReviewNumber(r.net)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Flagged vs Unflagged + Altered Summary */}
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 space-y-0.5">
+                        <span className="uppercase font-bold text-slate-400 block">
+                          Flagged vs Rest
+                        </span>
+                        <div className="font-mono text-slate-800 font-semibold">
+                          Flag:{" "}
+                          {techniqueStats.flagged.count > 0
+                            ? `${techniqueStats.flagged.count} · ${techniqueStats.flagged.acc}% · ${techniqueStats.flagged.avg}s`
+                            : "0 Qs"}
+                        </div>
+                        <div className="font-mono text-slate-500">
+                          Rest:{" "}
+                          {techniqueStats.unflagged.count > 0
+                            ? `${techniqueStats.unflagged.count} · ${techniqueStats.unflagged.acc}% · ${techniqueStats.unflagged.avg}s`
+                            : "0 Qs"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (techniqueStats.altered.count > 0) {
+                            onSelectFilter("altered", {
+                              ...EMPTY_FILTER_STATE,
+                              altered: true,
+                            });
+                          }
+                        }}
+                        className={`text-left rounded-lg border border-slate-200 bg-white px-2.5 py-2 space-y-0.5 ${
+                          techniqueStats.altered.count > 0
+                            ? "hover:border-indigo-300 hover:bg-indigo-50/30 cursor-pointer"
+                            : "cursor-default"
+                        }`}
+                      >
+                        <span className="uppercase font-bold text-slate-400 block">
+                          Altered Summary
+                        </span>
+                        <div className="font-mono text-slate-800 font-semibold">
+                          {techniqueStats.altered.count} Qs ·{" "}
+                          {techniqueStats.altered.wr} W→R ·{" "}
+                          {techniqueStats.altered.rw} R→W
+                        </div>
+                        <div
+                          className={`font-mono font-semibold ${
+                            techniqueStats.altered.net < 0
+                              ? "text-rose-700"
+                              : techniqueStats.altered.net > 0
+                                ? "text-emerald-700"
+                                : "text-slate-500"
+                          }`}
+                        >
+                          {techniqueStats.altered.net > 0 ? "+" : ""}
+                          {formatReviewNumber(techniqueStats.altered.net)} pts
+                          net
+                        </div>
+                      </button>
                     </div>
                   </div>
                 )}

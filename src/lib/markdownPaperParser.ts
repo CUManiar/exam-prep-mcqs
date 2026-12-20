@@ -112,12 +112,12 @@ export function cleanHeaderValue(value: string): string {
  */
 export function cleanPreviousYears(val: string): string {
   if (!val) return "";
-  const cleaned = stripMarkdownFormatting(val)
+  const cleaned = stripMarkdownFormatting(val.replace(/<[^>]+>/g, " "))
     .replace(/[\u2212]/g, "-")
     .trim();
   const currentYear = new Date().getFullYear();
-  // Real PYQs are strictly past UPSC exams (1979 to 2025; current/future test years like 2026 are mocks)
-  const maxPYQYear = Math.min(currentYear, 2025);
+  // Real PYQs span from 1979 up through the current exam year
+  const maxPYQYear = currentYear;
   const matches = cleaned.match(/\b(19[789]\d|20[0-2]\d)\b/g) || [];
   const validYears = Array.from(
     new Set(
@@ -131,15 +131,40 @@ export function cleanPreviousYears(val: string): string {
 }
 
 /**
+ * Extracts explicit PYQ year(s) from an explanation HTML/markdown string without
+ * misclassifying historical dates or court-case years (e.g. "(1996)") as PYQs.
+ */
+export function extractExplicitPyqFromExplanation(explanation: string): string {
+  if (!explanation) return "";
+  const plain = explanation.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const pyqFieldMatch = plain.match(
+    /\b(?:UPSC\s+)?(?:PYQ|Previously\s*Asked|Previous\s*Years?)\s*[:\-–]\s*([^.|;]{1,80})/i,
+  );
+  if (pyqFieldMatch?.[1]) {
+    if (/\b(?:not\s+a\s+pyq|none|n\/a|no)\b/i.test(pyqFieldMatch[1])) {
+      return "";
+    }
+    const cleaned = cleanPreviousYears(pyqFieldMatch[1]);
+    if (cleaned) return cleaned;
+  }
+  return "";
+}
+
+/**
  * Extracts UPSC/CSE/Prelims PYQ years from question text, tags, or explanations.
  * Supports: [PYQ: 2020], [Year: 2017, 2021], (UPSC 2021), (UPSC CSE 2019),
- * (2021 UPSC), Asked in 2020, or trailing (2021) / [2019].
+ * (2021 UPSC), Asked in 2020, HTML `<b>PYQ:</b> 2001`, or trailing (2021) / [2019].
  */
 export function extractPyqYearsFromText(text: string): string {
   if (!text) return "";
+  const normalized = text.replace(/<[^>]+>/g, " ");
+
+  // 0. Explicit labeled field (e.g. "<b>PYQ:</b> 2001, as is" or "PYQ: UPSC 2012")
+  const explicit = extractExplicitPyqFromExplanation(text);
+  if (explicit) return explicit;
 
   // 1. Explicit bracket tags: [Year: 2017, 2021], [PYQ: 2020], [Previously Asked: 2019]
-  const bracketTagMatch = text.match(
+  const bracketTagMatch = normalized.match(
     /\[\s*(?:(?:UPSC\s+)?PYQ|Previously\s*Asked|Previous\s*Years?|Years?|Repeated)\s*[:\-–]?\s*([^\]]+)\]/i,
   );
   if (bracketTagMatch?.[1]) {
@@ -148,7 +173,7 @@ export function extractPyqYearsFromText(text: string): string {
   }
 
   // 2. Explicit paren tags: (UPSC 2021), (UPSC CSE 2019, 2020), (PYQ: 2018), (CSE 2022)
-  const parenTagMatch = text.match(
+  const parenTagMatch = normalized.match(
     /\(\s*(?:UPSC(?:\s*CSE)?|CSE|Prelims|PYQ|Previously\s*Asked|Asked\s*in)\s*[:\-–]?\s*([^)]+)\)/i,
   );
   if (parenTagMatch?.[1]) {
@@ -157,7 +182,7 @@ export function extractPyqYearsFromText(text: string): string {
   }
 
   // 3. Inline keyword before years: UPSC CSE 2018, PYQ 2019, Asked in 2021
-  const inlineBeforeMatch = text.match(
+  const inlineBeforeMatch = normalized.match(
     /(?:\b(?:UPSC(?:\s*CSE)?|CSE|PYQ|Asked\s+in)\s*[:\-–]?\s*)((?:19[789]\d|20[0-2]\d)(?:\s*(?:,|\/|&|\band\b)\s*(?:19[789]\d|20[0-2]\d))*)/i,
   );
   if (inlineBeforeMatch?.[1]) {
@@ -166,7 +191,7 @@ export function extractPyqYearsFromText(text: string): string {
   }
 
   // 4. Year before keyword: 2021 UPSC, 2020 Prelims, 2019 CSE, 2018 PYQ
-  const inlineAfterMatch = text.match(
+  const inlineAfterMatch = normalized.match(
     /((?:19[789]\d|20[0-2]\d)(?:\s*(?:,|\/|&|\band\b)\s*(?:19[789]\d|20[0-2]\d))*)\s*(?:UPSC(?:\s*CSE)?|CSE|Prelims|PYQ)\b/i,
   );
   if (inlineAfterMatch?.[1]) {
@@ -175,7 +200,7 @@ export function extractPyqYearsFromText(text: string): string {
   }
 
   // 5. Trailing standalone parenthesized/bracketed year(s) at the end of the text: e.g. "...correct? (2021)" or "[2019, 2021]"
-  const trailingYearMatch = text
+  const trailingYearMatch = normalized
     .trim()
     .match(
       /[\[(]\s*((?:19[789]\d|20[0-2]\d)(?:\s*(?:,|\/|&|\band\b)\s*(?:19[789]\d|20[0-2]\d))*)\s*[\])]\s*[.?!]?\s*$/,

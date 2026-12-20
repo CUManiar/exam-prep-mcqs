@@ -224,7 +224,12 @@ export const paperImportSchema = z
             subject: z.string().optional(),
             chapter: z.string().optional(),
             topic: z.string().optional(),
-            previousYears: z.string().optional(),
+            previousYears: z
+              .string()
+              .optional()
+              .describe(
+                "Comma-separated PYQ exam year(s) for this question, e.g. '2024' or '2017, 2021'. Omit if not a PYQ.",
+              ),
           })
           .passthrough(),
       )
