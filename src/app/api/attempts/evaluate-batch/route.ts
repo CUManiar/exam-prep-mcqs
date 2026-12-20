@@ -6,6 +6,7 @@ import {
 import { RevisionProviderConfig } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
 
     // Process questions with concurrency of 2 to avoid provider rate-limits
     const results: Array<{ questionNo: number; comment: string }> = [];
+    const errors: string[] = [];
     const queue = [...questions];
     const concurrency = Math.min(2, queue.length);
 
@@ -35,19 +37,20 @@ export async function POST(req: NextRequest) {
             item,
             providerConfig,
           );
+          if (!comment || !comment.trim()) {
+            throw new Error("AI provider returned an empty evaluation.");
+          }
           results.push({
             questionNo: item.questionNo,
-            comment,
+            comment: comment.trim(),
           });
         } catch (err: any) {
+          const msg = err?.message || String(err);
           console.warn(
             `Failed evaluating question ${item.questionNo} in batch:`,
-            err?.message || err,
+            msg,
           );
-          results.push({
-            questionNo: item.questionNo,
-            comment: `Candidate attempt for Question ${item.questionNo}. Compare with the official explanation to verify conceptual accuracy.`,
-          });
+          errors.push(`Q${item.questionNo}: ${msg}`);
         }
       }
     }
@@ -55,9 +58,25 @@ export async function POST(req: NextRequest) {
     const workers = Array.from({ length: concurrency }, () => worker());
     await Promise.all(workers);
 
+    if (results.length === 0 && errors.length > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: errors[0],
+          evaluatedCount: 0,
+          failedCount: errors.length,
+          errors: errors.slice(0, 5),
+          results: [],
+        },
+        { status: 502 },
+      );
+    }
+
     return NextResponse.json({
       ok: true,
       evaluatedCount: results.length,
+      failedCount: errors.length,
+      errors: errors.slice(0, 5),
       results: results.sort((a, b) => a.questionNo - b.questionNo),
     });
   } catch (error: any) {

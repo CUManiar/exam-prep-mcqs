@@ -1,4 +1,10 @@
 import { RevisionProviderConfig } from "./types";
+import {
+  discoverAnthropicModels,
+  discoverGeminiModels as discoverActiveGeminiModels,
+  discoverGroqModels,
+  discoverOpenAIModels,
+} from "./aiProviders";
 
 export interface QuestionEvaluationParams {
   questionNo: number;
@@ -60,8 +66,10 @@ export function buildQuestionEvaluationPrompt(params: {
       : selectedAnswer
     : "None (Skipped)";
 
+  const hasScratchpad = Boolean(scratchpadNote && scratchpadNote.trim().length > 0);
+
   return `You are a senior UPSC CSE evaluator and mentor analyzing a student's question attempt.
-Your role is to examine the candidate's answer and critically inspect their scratchpad notes / rough calculations against the official solution.
+Your role is to give a genuinely useful, exam-ready explanation and error diagnosis — especially clear for CSAT / Quant / LR where students solve fast on pen and paper.
 
 === QUESTION Q${questionNo} ===
 Statement:
@@ -80,43 +88,19 @@ Outcome: ${outcomeStr}
 Confidence Tag: ${confidence || "Not tagged"}
 Time Spent: ${timeSpentSeconds ? `${timeSpentSeconds} seconds` : "Not recorded"}
 Scratchpad Notes / Rough Work:
-"${scratchpadNote?.trim() || "(Candidate left no scratchpad notes for this question)"}"
+"${hasScratchpad ? scratchpadNote!.trim() : "(None — solved on pen & paper or mental math)"}"
 
 === CRITICAL EVALUATION RULES ===
-1. RIGOROUS ATTEMPT & SCRATCHPAD SCRUTINY:
-   - Carefully audit the student's scratchpad notes, formulas, arithmetic, and elimination thoughts:
-   - Case A: Candidate is CORRECT, BUT scratchpad calculation or reasoning is WRONG or flawed:
-     Explicitly point out the flaw or arithmetic blunder! State clearly that while the marked option happened to match the key, the scratchpad reasoning was flawed or reached by coincidence / compensatory error.
-   - Case B: Candidate is CORRECT with sound scratchpad:
-     Affirm their sound elimination / calculation methodology in 1-2 sharp sentences.
-   - Case C: Candidate is INCORRECT:
-     Pinpoint the exact step in their scratchpad calculation, misread constraint, or trap option where their logic collapsed.
-   - Case D: Candidate SKIPPED or left no scratchpad:
-     Evaluate whether skipping was prudent given the difficulty, and give a 1-sentence takeaway or elimination shortcut.
-2. FORMAT & CONSTRAINTS:
-   - Exactly 2 to 4 sentences (under 95 words).
-   - Be incisive, mentor-like, constructive, and direct.
-   - Do NOT include markdown headers, bullet points, greetings, or preambles. Output ONLY the evaluation comment.`;
-}
-
-async function discoverGeminiModels(apiKey: string): Promise<string[]> {
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
-      { method: "GET", signal: AbortSignal.timeout(6000) },
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    const list = Array.isArray(data?.models) ? data.models : [];
-    return list
-      .map((m: any) => m?.name)
-      .filter(
-        (name: any): name is string =>
-          typeof name === "string" && name.includes("gemini"),
-      );
-  } catch {
-    return [];
-  }
+1. FOCUS ON REAL DIAGNOSTIC VALUE:
+   - ${hasScratchpad ? "Carefully audit the student's scratchpad notes, formulas, arithmetic, and reasoning. If they are CORRECT with flawed work, call out the coincidence/compensatory error. If INCORRECT, pinpoint the exact step where the calculation or logic slipped." : "Do NOT complain about or mention a missing scratchpad (CSAT and fast mock solving happens on pen & paper). Instead, diagnose the exact trap or reasoning error that leads to the candidate's picked option."}
+   - Always explain clearly why the correct answer is right and, if wrong, why the candidate's picked option is a tempting trap.
+2. FORMAT (SCANNABLE POINTERS — EASY TO REVISE, ESPECIALLY FOR CSAT):
+   - Output concise bullet points using EXACTLY these bold labels (no greetings, no meta preamble, no long paragraphs):
+     - ${hasScratchpad ? "**Scratchpad Audit:** 1–2 crisp lines auditing the student's rough work vs the official logic." : "**Trap / Error Analysis:** 1–2 crisp lines explaining why the picked option is tempting or wrong (or why skipping was smart/costly)."}
+     - **Concept / Theory:** The core rule, formula, or principle in plain, easy-to-grasp English.
+     - **Solution Steps:** Short step-by-step arithmetic, logical deduction, or option elimination (use compact equations like x = 120 / 4 = 30 for CSAT / quant).
+     - **Shortcut / Rule:** 1 fast pen-paper shortcut or exam-hall rule so they don't repeat the slip.
+   - Keep the total under ~180 words so it is fast to scan during revision.`;
 }
 
 async function callGemini(
@@ -124,50 +108,54 @@ async function callGemini(
   prompt: string,
   temperature: number = 0.3,
 ): Promise<string> {
-  const discovered = await discoverGeminiModels(apiKey);
+  const discovered = await discoverActiveGeminiModels(apiKey);
   const candidates = Array.from(
     new Set([
       ...discovered,
-      "gemini-1.5-flash",
+      "gemini-2.5-flash",
       "gemini-2.0-flash",
-      "gemini-1.5-pro",
+      "gemini-1.5-flash",
     ]),
-  );
+  ).slice(0, 2);
 
   let lastError = "";
-  for (const rawModel of candidates.slice(0, 4)) {
+  for (const rawModel of candidates) {
     const cleanModel = rawModel.replace(/^models\//, "");
-    const endpoints = [
-      `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`,
-      `https://generativelanguage.googleapis.com/v1/models/${cleanModel}:generateContent?key=${apiKey}`,
-    ];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
 
-    for (const url of endpoints) {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature,
-              maxOutputTokens: 600,
-            },
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature,
+            maxOutputTokens: 900,
+          },
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
 
-        if (res.ok) {
-          const data = await res.json();
-          const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          if (text.trim()) return text.trim();
-        } else {
-          const errJson = await res.json().catch(() => ({}));
-          lastError = errJson.error?.message || `HTTP ${res.status}`;
+      if (res.ok) {
+        const data = await res.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (text.trim()) return text.trim();
+        lastError = "Empty response from Gemini";
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (
+          res.status === 401 ||
+          res.status === 403 ||
+          lastError.toLowerCase().includes("api key")
+        ) {
+          throw new Error(`Gemini authentication failed: ${lastError}`);
         }
-      } catch (err: any) {
-        lastError = err?.message || String(err);
       }
+    } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
+      lastError = err?.message || String(err);
     }
   }
 
@@ -182,7 +170,7 @@ async function callOpenAICompatible(
   temperature: number = 0.3,
 ): Promise<string> {
   let lastError = "";
-  for (const model of models) {
+  for (const model of models.slice(0, 2)) {
     try {
       const res = await fetch(`${endpoint}/chat/completions`, {
         method: "POST",
@@ -194,20 +182,25 @@ async function callOpenAICompatible(
           model,
           messages: [{ role: "user", content: prompt }],
           temperature,
-          max_tokens: 600,
+          max_tokens: 900,
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(12000),
       });
 
       if (res.ok) {
         const data = await res.json();
         const text = data.choices?.[0]?.message?.content || "";
         if (text.trim()) return text.trim();
+        lastError = "Empty response from model";
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`Model authentication failed: ${lastError}`);
+        }
       }
     } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
       lastError = err?.message || String(err);
     }
   }
@@ -222,7 +215,7 @@ async function callAnthropic(
   temperature: number = 0.3,
 ): Promise<string> {
   let lastError = "";
-  for (const model of models) {
+  for (const model of models.slice(0, 2)) {
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -235,20 +228,25 @@ async function callAnthropic(
           model,
           messages: [{ role: "user", content: prompt }],
           temperature,
-          max_tokens: 600,
+          max_tokens: 900,
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(12000),
       });
 
       if (res.ok) {
         const data = await res.json();
         const text = data.content?.[0]?.text || "";
         if (text.trim()) return text.trim();
+        lastError = "Empty response from Anthropic";
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`Anthropic authentication failed: ${lastError}`);
+        }
       }
     } catch (err: any) {
+      if (err?.message?.includes("authentication failed")) throw err;
       lastError = err?.message || String(err);
     }
   }
@@ -272,11 +270,12 @@ export async function generateQuestionEvaluationComment(
       return await callGemini(userApiKey, prompt);
     }
     if (provider === "groq") {
-      const models = [
-        providerConfig?.model,
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-      ].filter(Boolean) as string[];
+      const discovered = await discoverGroqModels(userApiKey, false);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callOpenAICompatible(
         "https://api.groq.com/openai/v1",
         userApiKey,
@@ -285,9 +284,12 @@ export async function generateQuestionEvaluationComment(
       );
     }
     if (provider === "openai") {
-      const models = [providerConfig?.model, "gpt-4o-mini", "gpt-4o"].filter(
-        Boolean,
-      ) as string[];
+      const discovered = await discoverOpenAIModels(userApiKey);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callOpenAICompatible(
         "https://api.openai.com/v1",
         userApiKey,
@@ -296,12 +298,22 @@ export async function generateQuestionEvaluationComment(
       );
     }
     if (provider === "anthropic") {
-      const models = [
-        providerConfig?.model,
-        "claude-3-5-haiku-latest",
-        "claude-3-haiku-20240307",
-      ].filter(Boolean) as string[];
+      const discovered = await discoverAnthropicModels(userApiKey);
+      const models = Array.from(
+        new Set(
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
+        ),
+      ).slice(0, 3);
       return await callAnthropic(userApiKey, models, prompt);
+    }
+    if (provider === "custom") {
+      const base = (
+        providerConfig?.customEndpoint?.trim() || "https://openrouter.ai/api/v1"
+      ).replace(/\/+$/, "");
+      const models = [
+        providerConfig?.model?.trim() || "openai/gpt-4o-mini",
+      ];
+      return await callOpenAICompatible(base, userApiKey, models, prompt);
     }
   }
 
@@ -314,14 +326,8 @@ export async function generateQuestionEvaluationComment(
     return await callGemini(serverGeminiKey, prompt);
   }
 
-  // 3. Fallback heuristic evaluation note if no API key is available
-  if (params.isCorrect && params.scratchpadNote) {
-    return `Answer marked correctly. Review your scratchpad calculation to ensure every numerical step and premise matched the official explanation rather than arriving at the option through compensatory errors.`;
-  } else if (!params.isCorrect && params.selectedAnswer) {
-    return `Candidate selected Option ${params.selectedAnswer}, which differs from the official answer (${params.correctAnswer || "Refer to explanation"}). Compare your elimination notes and scratchpad steps with the official solution to isolate the trap premise.`;
-  } else if (!params.selectedAnswer) {
-    return `Question unattempted. Review the official solution to check if a straightforward elimination technique or formula could have converted this into a scored question.`;
-  }
-
-  return `Evaluated attempt for Question ${params.questionNo}. Compare with the official explanation above to refine your conceptual clarity.`;
+  // 3. No API key configured — fail explicitly instead of overwriting with boilerplate
+  throw new Error(
+    "No AI provider API key configured. Please add a valid key in AI Provider Settings and retry.",
+  );
 }
