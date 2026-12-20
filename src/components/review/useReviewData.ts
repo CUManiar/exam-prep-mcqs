@@ -749,17 +749,139 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         actionText: "Inspect question-wise feedback →",
       });
     } else {
-      // 1. Negative / alteration analysis
-      if (
-        (attempt.alteredHarmCount || 0) > (attempt.alteredBenefitCount || 0)
-      ) {
+      // Compute per-question marking breakeven & confidence ROI buckets
+      const denom = correctMarksPerQ + incorrectMarksPerQ;
+      const breakevenPct =
+        denom > 0 ? Math.round((incorrectMarksPerQ / denom) * 100) : 25;
+
+      const tierBuckets = [
+        {
+          id: "sure" as const,
+          label: "Sure",
+          qs: sureQuestions,
+          right: sureCorrect,
+          acc: sureAccuracy,
+        },
+        {
+          id: "50-50" as const,
+          label: "50-50",
+          qs: fiftyFiftyQuestions,
+          right: fiftyFiftyCorrect,
+          acc: fiftyFiftyAccuracy,
+        },
+        {
+          id: "elimination" as const,
+          label: "Elimination",
+          qs: eliminationQuestions,
+          right: eliminationCorrect,
+          acc: eliminationAccuracy,
+        },
+        {
+          id: "guess" as const,
+          label: "Guess",
+          qs: guessQuestions,
+          right: guessCorrect,
+          acc: guessAccuracy,
+        },
+      ]
+        .filter((b) => b.qs.length > 0)
+        .map((b) => {
+          const wrong = b.qs.filter((q) => q.selected && q.isCorrect === false).length;
+          const net =
+            Math.round((b.right * correctMarksPerQ - wrong * incorrectMarksPerQ) * 100) /
+            100;
+          return { ...b, wrong, net };
+        });
+
+      const negativeTiers = tierBuckets.filter(
+        (b) => b.qs.length >= 2 && b.net < 0,
+      );
+      const worstTier = [...tierBuckets].sort((a, b) => a.net - b.net)[0];
+      const negConfidenceLoss =
+        Math.round(
+          negativeTiers.reduce((sum, b) => sum + Math.abs(b.net), 0) * 100,
+        ) / 100;
+
+      // Compute First-Instinct vs Final Score from answerHistory (falls back to saved counts)
+      let firstPickHarm = attempt.alteredHarmCount || 0;
+      let firstPickBenefit = attempt.alteredBenefitCount || 0;
+      if (firstPickHarm === 0 && firstPickBenefit === 0 && alteredQuestions.length > 0) {
+        for (const q of alteredQuestions) {
+          const first = (q.answerHistory?.[0] || "").trim().toUpperCase();
+          const final = (q.selected || "").trim().toUpperCase();
+          const correct = (q.correctAnswer || "").trim().toUpperCase();
+          if (!first || !final || !correct || first === final) continue;
+          if (first === correct && final !== correct) firstPickHarm += 1;
+          else if (first !== correct && final === correct) firstPickBenefit += 1;
+        }
+      }
+      const deltaAlt =
+        Math.round((firstPickBenefit - firstPickHarm) * denom * 100) / 100;
+      const firstPickScore =
+        Math.round((normalizedAttempt.score - deltaAlt) * 100) / 100;
+      const firstInstinctGain =
+        deltaAlt < 0 ? Math.round(Math.abs(deltaAlt) * 100) / 100 : 0;
+
+      // 1. Technique Score Ceiling (same knowledge, better technique)
+      const techniqueRecoverable =
+        Math.round((firstInstinctGain + negConfidenceLoss) * 100) / 100;
+      if (techniqueRecoverable > 0) {
+        const ceilingScore = Math.min(
+          effectiveMaxScore,
+          Math.round((normalizedAttempt.score + techniqueRecoverable) * 100) /
+            100,
+        );
+        const parts: string[] = [];
+        if (firstInstinctGain > 0) {
+          parts.push(`+${formatReviewNumber(firstInstinctGain)} keeping first pick`);
+        }
+        if (negConfidenceLoss > 0) {
+          const labels = negativeTiers.map((t) => t.label).join(", ");
+          parts.push(
+            `+${formatReviewNumber(negConfidenceLoss)} skipping ${labels}`,
+          );
+        }
         items.push({
-          id: "alteration_penalty",
-          title: "Second-Guessing Cost",
-          metric: `-${Math.abs(netAlterationMarks)} pts net`,
-          desc: `You altered ${alteredQuestions.length} responses, but ${attempt.alteredHarmCount} flipped Right→Wrong. Stick with your first instinct.`,
-          badge: "Harmful revisions",
-          badgeStyle: "bg-rose-100 text-rose-800 border-rose-200",
+          id: "technique_ceiling",
+          title: "Technique Score Ceiling",
+          metric: `${formatReviewNumber(ceilingScore)} / ${effectiveMaxScore}`,
+          desc: `Same knowledge, better technique: ${parts.join(" · ")}.`,
+          badge: `+${formatReviewNumber(techniqueRecoverable)} pts recoverable`,
+          badgeStyle: "bg-indigo-100 text-indigo-800 border-indigo-200",
+          iconType: "confidence",
+          actionTab: firstInstinctGain >= negConfidenceLoss ? "altered" : worstTier.id,
+          actionFilter:
+            firstInstinctGain >= negConfidenceLoss
+              ? { altered: true }
+              : { confidence: worstTier.id },
+          actionText: "Inspect top leak →",
+        });
+      }
+
+      // 2. First-Instinct vs Final-Answer Score
+      if (alteredQuestions.length > 0) {
+        items.push({
+          id: "first_instinct_vs_final",
+          title: "First-Instinct vs Final",
+          metric: `${formatReviewNumber(firstPickScore)} → ${formatReviewNumber(normalizedAttempt.score)}`,
+          desc:
+            deltaAlt < 0
+              ? `Second-guessing flipped ${firstPickHarm} Right→Wrong vs ${firstPickBenefit} Wrong→Right (${formatReviewNumber(deltaAlt)} pts).`
+              : deltaAlt > 0
+                ? `Altering helped! ${firstPickBenefit} Wrong→Right vs ${firstPickHarm} Right→Wrong (+${formatReviewNumber(deltaAlt)} pts).`
+                : `Altered ${alteredQuestions.length} Qs with no net score change (${firstPickBenefit} gained, ${firstPickHarm} lost).`,
+          badge:
+            deltaAlt < 0
+              ? `${formatReviewNumber(deltaAlt)} pts`
+              : deltaAlt > 0
+                ? `+${formatReviewNumber(deltaAlt)} pts`
+                : "Net 0 pts",
+          badgeStyle:
+            deltaAlt < 0
+              ? "bg-rose-100 text-rose-800 border-rose-200"
+              : deltaAlt > 0
+                ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                : "bg-slate-100 text-slate-700 border-slate-200",
           iconType: "negative",
           actionTab: "altered",
           actionFilter: { altered: true },
@@ -783,8 +905,31 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         });
       }
 
-      // 2. Confidence calibration: Highlights interaction of Mistakes + Sure!
-      if (sureQuestions.length > 0 && sureAccuracy < 80) {
+      // 3. Confidence ROI & Net Marks by Tier
+      if (worstTier && tierBuckets.length > 0) {
+        const isLoss = worstTier.net < 0;
+        const targetTier = isLoss
+          ? worstTier
+          : [...tierBuckets].sort((a, b) => b.net - a.net)[0];
+        items.push({
+          id: "confidence_roi",
+          title: `Confidence ROI · ${targetTier.label}`,
+          metric: `${targetTier.net >= 0 ? "+" : ""}${formatReviewNumber(targetTier.net)} pts net`,
+          desc: isLoss
+            ? `'${targetTier.label}' hit ${targetTier.right}/${targetTier.qs.length} (${targetTier.acc}%, below ${breakevenPct}% breakeven). Skip or refine elimination here.`
+            : `All tagged tiers beat ${breakevenPct}% breakeven. '${targetTier.label}' led with ${targetTier.right}/${targetTier.qs.length} (${targetTier.acc}%).`,
+          badge: `${targetTier.right}/${targetTier.qs.length} (${targetTier.acc}%)`,
+          badgeStyle: isLoss
+            ? "bg-rose-100 text-rose-800 border-rose-200"
+            : "bg-emerald-100 text-emerald-800 border-emerald-200",
+          iconType: "confidence",
+          actionTab: targetTier.id,
+          actionFilter: isLoss
+            ? { confidence: targetTier.id, outcome: "incorrect" }
+            : { confidence: targetTier.id },
+          actionText: `Inspect '${targetTier.label}' questions →`,
+        });
+      } else if (sureQuestions.length > 0 && sureAccuracy < 80) {
         items.push({
           id: "sure_blindspot",
           title: "Confidence Blindspots",
@@ -811,10 +956,84 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           actionText: "View all questions →",
         });
       }
+
+      // 4. Silly / Fast-Wrong Alert (<20s and incorrect)
+      const fastWrongQs = questionList.filter(
+        (q) =>
+          q.selected &&
+          q.isCorrect === false &&
+          (q.timeSpentSeconds || 0) > 0 &&
+          (q.timeSpentSeconds || 0) < 20,
+      );
+      if (fastWrongQs.length > 0) {
+        const fastLost =
+          Math.round(fastWrongQs.length * incorrectMarksPerQ * 100) / 100;
+        const fastSureCount = fastWrongQs.filter(
+          (q) => q.confidence === "sure",
+        ).length;
+        items.push({
+          id: "fast_wrong_alert",
+          title: "Fast-Wrong / Misread Alert",
+          metric: `${fastWrongQs.length} wrong in <20s`,
+          desc:
+            fastSureCount > 0
+              ? `${fastSureCount} marked 'Sure' — classic trap misreads ("NOT", "ONLY", "INCORRECT"). Slow down 10s to double-check.`
+              : `Cost ${formatReviewNumber(fastLost)} pts in penalties. Pause for "NOT / ONLY / INCORRECT" qualifiers before locking.`,
+          badge: `-${formatReviewNumber(fastLost)} pts`,
+          badgeStyle: "bg-amber-100 text-amber-800 border-amber-200",
+          iconType: "negative",
+          actionTab: "incorrect",
+          actionFilter: { outcome: "incorrect" },
+          actionText: "Review incorrect questions →",
+        });
+      }
     }
 
-    // 3. Pacing
-    if (slowQuestions.length >= 2) {
+    // 5. Overthinking Cliff / Pacing
+    const answeredForTime = questionList.filter(
+      (q) => q.selected && q.isCorrect !== null && q.isCorrect !== undefined,
+    );
+    const fastMidQs = answeredForTime.filter(
+      (q) => (q.timeSpentSeconds || 0) <= 90,
+    );
+    const longQs = answeredForTime.filter(
+      (q) => (q.timeSpentSeconds || 0) > 90,
+    );
+    const fastMidAcc =
+      fastMidQs.length > 0
+        ? Math.round(
+            (fastMidQs.filter((q) => q.isCorrect === true).length /
+              fastMidQs.length) *
+              100,
+          )
+        : 0;
+    const longAcc =
+      longQs.length > 0
+        ? Math.round(
+            (longQs.filter((q) => q.isCorrect === true).length /
+              longQs.length) *
+              100,
+          )
+        : 0;
+
+    if (!isSubjectiveAttempt && longQs.length >= 2 && fastMidQs.length >= 3 && fastMidAcc - longAcc >= 12) {
+      const slowSec = slowQuestions.reduce(
+        (acc, q) => acc + (q.timeSpentSeconds || 0),
+        0,
+      );
+      items.push({
+        id: "overthinking_cliff",
+        title: "Overthinking Cliff (>90s)",
+        metric: `${fastMidAcc}% → ${longAcc}% acc`,
+        desc: `Accuracy drops ${fastMidAcc - longAcc}% past 90s (${slowQuestions.length} Qs ate ${formatTimeSeconds(slowSec)}). Flag & move on after 75s.`,
+        badge: `${Math.round(slowSec / 60)} min spent`,
+        badgeStyle: "bg-amber-100 text-amber-800 border-amber-200",
+        iconType: "pacing",
+        actionTab: "slow",
+        actionFilter: { slow: true },
+        actionText: `View ${slowQuestions.length} slow questions →`,
+      });
+    } else if (slowQuestions.length >= 2) {
       const slowSec = slowQuestions.reduce(
         (acc, q) => acc + (q.timeSpentSeconds || 0),
         0,
@@ -845,17 +1064,32 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         actionText: "View all questions →",
       });
     }
-    return items.slice(0, 3);
+    return items.slice(0, 5);
   }, [
     attempt,
+    normalizedAttempt,
+    effectiveMaxScore,
+    isSubjectiveAttempt,
+    matchedPaper,
+    questionList,
     alteredQuestions,
     slowQuestions,
     sureQuestions,
     sureCorrect,
     sureAccuracy,
+    fiftyFiftyQuestions,
+    fiftyFiftyCorrect,
+    fiftyFiftyAccuracy,
+    eliminationQuestions,
+    eliminationCorrect,
+    eliminationAccuracy,
+    guessQuestions,
+    guessCorrect,
+    guessAccuracy,
+    correctMarksPerQ,
+    incorrectMarksPerQ,
     negativePenaltyMarks,
     grossCorrectMarks,
-    netAlterationMarks,
     avgTimePerQ,
   ]);
 
