@@ -5,6 +5,7 @@ import { signedMarks } from "../lib/markDisplay";
 import { formatDateTime } from "../lib/defaults";
 import { prelimsSyllabus } from "../lib/caQuiz";
 import { getSubjectiveQuestionMaxMarks } from "../lib/subjective";
+import { extractExplicitPyqFromExplanation } from "../lib/markdownPaperParser";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
@@ -362,15 +363,23 @@ export function InteractiveQuestionCard({
                 </span>
               </>
             )}
-            {qData.previousYears && (
-              <span
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 shadow-2xs"
-                title="Previously asked in exam(s)"
-              >
-                <History className="h-3 w-3 text-amber-600" />
-                <span>PYQ: {qData.previousYears}</span>
-              </span>
-            )}
+            {(() => {
+              const pyqYears =
+                qData.previousYears ||
+                (qData.explanation
+                  ? extractExplicitPyqFromExplanation(qData.explanation)
+                  : "");
+              if (!pyqYears) return null;
+              return (
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 shadow-2xs"
+                  title="Previously asked in exam(s)"
+                >
+                  <History className="h-3 w-3 text-amber-600" />
+                  <span>PYQ: {pyqYears}</span>
+                </span>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-2">

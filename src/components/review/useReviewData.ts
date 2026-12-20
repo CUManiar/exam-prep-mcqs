@@ -13,6 +13,7 @@ import {
   formatCustomIdentifier,
 } from "../../lib/defaults";
 import {
+  extractExplicitPyqFromExplanation,
   hydratePaperParsedQuestions,
   parseQuestionnaireMarkdown,
   parseMarkdownHeader,
@@ -399,7 +400,12 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
               : null;
 
           const effectivePreviousYears =
-            pq?.previousYears || ans?.previousYears || undefined;
+            pq?.previousYears ||
+            ans?.previousYears ||
+            (effectiveExp
+              ? extractExplicitPyqFromExplanation(effectiveExp)
+              : "") ||
+            undefined;
 
           if (ans) {
             return {
