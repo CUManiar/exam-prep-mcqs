@@ -49,6 +49,15 @@ interface AttemptReviewViewProps {
   onSwitchAttempt?: (attempt: Attempt) => void;
 }
 
+const MISTAKE_CAUSES = [
+  { key: "1", label: "Concept gap" },
+  { key: "2", label: "Recall" },
+  { key: "3", label: "Misread" },
+  { key: "4", label: "Elimination" },
+  { key: "5", label: "Guess" },
+  { key: "6", label: "Time pressure" },
+] as const;
+
 export function AttemptReviewView({
   attempt,
   papers,
@@ -720,6 +729,52 @@ export function AttemptReviewView({
           top: key === "i" || key === "I" ? -160 : 160,
           behavior: "smooth",
         });
+      } else if (key === "f" || key === "F") {
+        e.preventDefault();
+        setFiltersVisible((prev) => {
+          const next = !prev;
+          if (next) {
+            requestAnimationFrame(() => {
+              const container = document.getElementById("question-filters");
+              const firstFocusable = container?.querySelector<HTMLElement>(
+                'button:not([disabled]), [tabindex="0"], select:not([disabled])',
+              );
+              firstFocusable?.focus();
+            });
+          }
+          return next;
+        });
+      } else if (
+        key === "Escape" &&
+        filtersVisible &&
+        document.getElementById("question-filters")?.contains(document.activeElement)
+      ) {
+        e.preventDefault();
+        setFiltersVisible(false);
+      } else if (
+        attempt.category === "prelims" &&
+        attempt.answers[activeQuestionNo]?.isCorrect === false &&
+        (key === "0" || MISTAKE_CAUSES.some((c) => c.key === key))
+      ) {
+        e.preventDefault();
+        const currentAns = attempt.answers[activeQuestionNo];
+        if (!currentAns) return;
+        const matchedCause = MISTAKE_CAUSES.find((c) => c.key === key);
+        const nextCause =
+          key === "0" ||
+          (matchedCause && currentAns.mistakeCause === matchedCause.label)
+            ? undefined
+            : matchedCause?.label;
+        onUpdate({
+          ...attempt,
+          answers: {
+            ...attempt.answers,
+            [activeQuestionNo]: {
+              ...currentAns,
+              mistakeCause: nextCause,
+            },
+          },
+        });
       } else if (key === "e" || key === "E") {
         const detailsList = Array.from(
           document.querySelectorAll<HTMLDetailsElement>(
@@ -759,6 +814,9 @@ export function AttemptReviewView({
     isMarkdownPaper,
     showPaperSplit,
     reviewViewMode,
+    filtersVisible,
+    attempt,
+    onUpdate,
   ]);
 
   // Note update handler
@@ -1300,44 +1358,82 @@ export function AttemptReviewView({
 
             {attempt.category === "prelims" &&
               !(hasActiveFilters && filteredQuestions.length === 0) &&
-              attempt.answers[activeQuestionNo]?.isCorrect === false && (
-                <label className="flex flex-wrap items-center justify-end gap-2 text-xs font-medium text-slate-500">
-                  Mistake pattern{" "}
-                  <select
-                    className="border border-slate-200 bg-white px-3 py-2 rounded-lg max-w-full text-sm"
-                    value={attempt.answers[activeQuestionNo].mistakeCause || ""}
-                    onChange={(e) =>
-                      onUpdate({
-                        ...attempt,
-                        answers: {
-                          ...attempt.answers,
-                          [activeQuestionNo]: {
-                            ...attempt.answers[activeQuestionNo],
-                            mistakeCause: e.target.value || undefined,
-                          },
-                        },
-                      })
-                    }
+              attempt.answers[activeQuestionNo]?.isCorrect === false &&
+              (() => {
+                const currentAns = attempt.answers[activeQuestionNo];
+                const activeCause = currentAns.mistakeCause || "";
+                const detected = mistakeSignal(currentAns);
+                const setCause = (cause?: string) => {
+                  onUpdate({
+                    ...attempt,
+                    answers: {
+                      ...attempt.answers,
+                      [activeQuestionNo]: {
+                        ...currentAns,
+                        mistakeCause:
+                          activeCause === cause ? undefined : cause,
+                      },
+                    },
+                  });
+                };
+                return (
+                  <div
+                    role="group"
+                    aria-label="Mistake pattern"
+                    className="flex flex-wrap items-center gap-1.5 text-xs"
                   >
-                    <option value="">
-                      {mistakeSignal(attempt.answers[activeQuestionNo])
-                        ? "Detected · " +
-                          mistakeSignal(attempt.answers[activeQuestionNo])
-                        : "Choose cause"}
-                    </option>
-                    {[
-                      "Concept gap",
-                      "Recall",
-                      "Misread",
-                      "Elimination",
-                      "Guess",
-                      "Time pressure",
-                    ].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
+                    <span className="text-[11px] font-semibold text-slate-500 mr-0.5">
+                      Mistake pattern:
+                    </span>
+                    {MISTAKE_CAUSES.map((cause) => {
+                      const isActive = activeCause === cause.label;
+                      return (
+                        <button
+                          key={cause.label}
+                          type="button"
+                          onClick={() => setCause(cause.label)}
+                          aria-pressed={isActive}
+                          title={`Press ${cause.key} to ${isActive ? "clear" : "select"} "${cause.label}"`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
+                            isActive
+                              ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60"
+                          }`}
+                        >
+                          <kbd
+                            className={`inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded text-[10px] font-mono font-bold ${
+                              isActive
+                                ? "bg-indigo-500 text-white"
+                                : "bg-slate-100 text-slate-500 border border-slate-200"
+                            }`}
+                          >
+                            {cause.key}
+                          </kbd>
+                          <span>{cause.label}</span>
+                        </button>
+                      );
+                    })}
+                    {!activeCause && detected && (
+                      <span className="ml-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full">
+                        Detected: {detected}
+                      </span>
+                    )}
+                    {activeCause && (
+                      <button
+                        type="button"
+                        onClick={() => setCause(undefined)}
+                        title="Press 0 to clear"
+                        className="ml-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <kbd className="text-[10px] font-mono px-1 rounded bg-slate-100 border border-slate-200">
+                          0
+                        </kbd>
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
             {/* Paper Preview Panel (PDF Booklet or Markdown Paper) */}
             {showPaperSplit && canPreviewPaper ? (

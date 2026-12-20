@@ -38,6 +38,7 @@ export function BatchEvaluationModal({
   onApplyBatchEvaluations,
 }: BatchEvaluationModalProps) {
   const [scope, setScope] = useState<BatchScope>("mistakes");
+  const [skipExisting, setSkipExisting] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState<{
     current: number;
@@ -66,12 +67,22 @@ export function BatchEvaluationModal({
   );
   const totalQuestions = questions;
 
-  const targetQuestions =
+  const scopedQuestions =
     scope === "mistakes"
       ? mistakeQuestions
       : scope === "scratchpads"
         ? scratchpadQuestions
         : totalQuestions;
+
+  const existingAnalysisCount = scopedQuestions.filter((q) =>
+    Boolean(q.evaluationComment && q.evaluationComment.trim().length > 0),
+  ).length;
+
+  const targetQuestions = skipExisting
+    ? scopedQuestions.filter(
+        (q) => !q.evaluationComment || q.evaluationComment.trim().length === 0,
+      )
+    : scopedQuestions;
 
   const handleStartEvaluation = async () => {
     if (targetQuestions.length === 0) {
@@ -381,6 +392,32 @@ export function BatchEvaluationModal({
                 </button>
               </div>
             </div>
+
+            {/* Existing Analysis Protection */}
+            {existingAnalysisCount > 0 && (
+              <div
+                className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                  skipExisting
+                    ? "border-emerald-200 bg-emerald-50/60 text-emerald-900"
+                    : "border-amber-200 bg-amber-50/70 text-amber-900"
+                }`}
+              >
+                <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={skipExisting}
+                    onChange={(e) => setSkipExisting(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <span>Skip questions with existing analysis</span>
+                </label>
+                <p className="text-[11px] pl-5 opacity-90">
+                  {skipExisting
+                    ? `${existingAnalysisCount} of ${scopedQuestions.length} selected question(s) already have analysis and will be preserved.`
+                    : `Warning: Existing analysis on ${existingAnalysisCount} question(s) will be overwritten.`}
+                </p>
+              </div>
+            )}
 
             {/* Action Buttons */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
