@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Sparkles,
   X,
@@ -10,9 +10,18 @@ import {
   FileText,
   XCircle,
   Layers,
+  Settings2,
 } from "lucide-react";
 import { QuestionAnswer, ParsedQuestion, Attempt } from "../../lib/types";
 import { QuestionEvaluationParams } from "../../lib/questionEvaluation";
+import {
+  PROVIDER_INFO,
+  RevisionProviderConfig,
+  getProviderVault,
+  getRevisionConfig,
+  switchActiveProvider,
+} from "../../lib/revisionAi";
+import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
 
 interface BatchEvaluationModalProps {
   isOpen: boolean;
@@ -50,9 +59,33 @@ export function BatchEvaluationModal({
     comment: string;
   }> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aiConfig, setAiConfig] = useState<RevisionProviderConfig | null>(null);
+  const [savedProviders, setSavedProviders] = useState<string[]>([]);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const syncConfig = () => {
+      setAiConfig(getRevisionConfig());
+      setSavedProviders(Object.keys(getProviderVault()));
+    };
+    syncConfig();
+    window.addEventListener("upsc-ai-config-changed", syncConfig);
+    return () => {
+      window.removeEventListener("upsc-ai-config-changed", syncConfig);
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const handleQuickSwitchProvider = (provider: string) => {
+    const switched = switchActiveProvider(provider);
+    if (switched) {
+      setAiConfig(switched);
+      setError(null);
+    }
+  };
 
   const handleCancel = () => {
     abortRef.current?.abort();
@@ -298,9 +331,37 @@ export function BatchEvaluationModal({
         ) : (
           <div className="space-y-4">
             {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-                <span>{error}</span>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                  <span className="leading-relaxed break-words min-w-0">
+                    {error}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                  {savedProviders
+                    .filter((p) => p !== aiConfig?.provider)
+                    .map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => handleQuickSwitchProvider(p)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px] transition-colors cursor-pointer"
+                      >
+                        <span>
+                          Switch to {PROVIDER_INFO[p]?.label || p}
+                        </span>
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-[11px] transition-colors cursor-pointer"
+                  >
+                    <Settings2 className="h-3 w-3" />
+                    <span>Change Provider / Key</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -423,29 +484,60 @@ export function BatchEvaluationModal({
             )}
 
             {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                onClick={() => setShowSettingsModal(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
+                title="Change AI provider or API key"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleStartEvaluation}
-                disabled={targetQuestions.length === 0}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer transition-all"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  Start Evaluation ({targetQuestions.length} Questions)
+                <Settings2 className="h-3.5 w-3.5 text-slate-500" />
+                <span className="capitalize">
+                  {aiConfig?.provider
+                    ? PROVIDER_INFO[aiConfig.provider]?.label ||
+                      aiConfig.provider
+                    : "Configure AI"}
                 </span>
               </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartEvaluation}
+                  disabled={targetQuestions.length === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer transition-all"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    Start Evaluation ({targetQuestions.length} Questions)
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         )}
       </div>
+
+      <RevisionSettingsModal
+        isOpen={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        currentConfig={aiConfig}
+        onSave={(cfg) => {
+          setAiConfig(cfg);
+          setSavedProviders(Object.keys(getProviderVault()));
+          setError(null);
+        }}
+        onClear={() => {
+          setAiConfig(getRevisionConfig());
+          setSavedProviders(Object.keys(getProviderVault()));
+        }}
+      />
     </div>
   );
 }
