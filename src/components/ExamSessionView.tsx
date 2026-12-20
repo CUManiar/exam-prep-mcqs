@@ -1256,11 +1256,39 @@ export function ExamSessionView({
         }
       }
 
+      const matchesFilter = (qNo: number) => {
+        if (filterMode === "all") return true;
+        const a = answers[qNo];
+        if (filterMode === "flagged") return Boolean(a?.flagged);
+        const answered = !a
+          ? false
+          : isClozeQuestion(qNo)
+            ? Boolean(a.selected?.trim() && a.selected !== "attempted")
+            : !isSubjective
+              ? Boolean(a.selected && a.selected.trim().length > 0)
+              : isSubjectiveQuestionAttempted(
+                  a,
+                  Boolean(fullBookletUrl || submissionFiles.length > 0),
+                );
+        if (filterMode === "attempted") return answered;
+        if (filterMode === "unattempted") return !answered;
+        return true;
+      };
+
       // Previous Question: ArrowLeft or J (J is to the left of K)
       if (e.key === "ArrowLeft" || key === "J") {
         e.preventDefault();
-        if (currentQuestion > 1) {
-          navigateToQuestion(currentQuestion - 1);
+        if (filterMode === "all") {
+          if (currentQuestion > 1) {
+            navigateToQuestion(currentQuestion - 1);
+          }
+        } else {
+          for (let qNo = currentQuestion - 1; qNo >= 1; qNo--) {
+            if (matchesFilter(qNo)) {
+              navigateToQuestion(qNo);
+              break;
+            }
+          }
         }
         return;
       }
@@ -1268,8 +1296,17 @@ export function ExamSessionView({
       // Next Question: ArrowRight or K (K is to the right of J)
       if (e.key === "ArrowRight" || key === "K") {
         e.preventDefault();
-        if (currentQuestion < paper.totalQuestions) {
-          navigateToQuestion(currentQuestion + 1);
+        if (filterMode === "all") {
+          if (currentQuestion < paper.totalQuestions) {
+            navigateToQuestion(currentQuestion + 1);
+          }
+        } else {
+          for (let qNo = currentQuestion + 1; qNo <= paper.totalQuestions; qNo++) {
+            if (matchesFilter(qNo)) {
+              navigateToQuestion(qNo);
+              break;
+            }
+          }
         }
         return;
       }
@@ -1318,6 +1355,10 @@ export function ExamSessionView({
     isSubjectiveScanPaper,
     showSubjectiveIntroModal,
     isClozeQuestion,
+    filterMode,
+    answers,
+    fullBookletUrl,
+    submissionFiles.length,
     handleSelectOption,
     navigateToQuestion,
     handleClearSelection,
