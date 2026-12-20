@@ -1036,14 +1036,14 @@ export function QuestionInspector({
                   onClick={handleGenerateAiEvaluation}
                   disabled={isGeneratingEval}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-white hover:bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                  title="Re-run AI evaluation for this question attempt"
+                  title="Re-audit this question with the currently selected AI model"
                 >
                   {isGeneratingEval ? (
                     <Loader2 className="h-3 w-3 animate-spin text-indigo-600" />
                   ) : (
                     <Sparkles className="h-3 w-3 text-indigo-600" />
                   )}
-                  <span>Re-evaluate</span>
+                  <span>Re-audit</span>
                 </button>
                 <button
                   type="button"

@@ -409,7 +409,10 @@ export function BatchEvaluationModal({
                     onChange={(e) => setSkipExisting(e.target.checked)}
                     className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                   />
-                  <span>Skip questions with existing analysis</span>
+                  <span>
+                    Skip questions with existing analysis (uncheck to re-audit
+                    with current model)
+                  </span>
                 </label>
                 <p className="text-[11px] pl-5 opacity-90">
                   {skipExisting

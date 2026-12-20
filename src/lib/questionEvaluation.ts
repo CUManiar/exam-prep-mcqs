@@ -85,19 +85,21 @@ Scratchpad Notes / Rough Work:
 
 === CRITICAL EVALUATION RULES ===
 1. RIGOROUS ATTEMPT & SCRATCHPAD SCRUTINY:
-   - Carefully audit the student's scratchpad notes, formulas, arithmetic, and elimination thoughts:
-   - Case A: Candidate is CORRECT, BUT scratchpad calculation or reasoning is WRONG or flawed:
-     Explicitly point out the flaw or arithmetic blunder! State clearly that while the marked option happened to match the key, the scratchpad reasoning was flawed or reached by coincidence / compensatory error.
+   - Case A: Candidate is CORRECT, BUT scratchpad calculation or reasoning is flawed:
+     Explicitly point out the flaw or arithmetic blunder! State clearly that the marked option matched by coincidence / compensatory error.
    - Case B: Candidate is CORRECT with sound scratchpad:
-     Affirm their sound elimination / calculation methodology in 1-2 sharp sentences.
+     Affirm their elimination / calculation shortcut briefly.
    - Case C: Candidate is INCORRECT:
-     Pinpoint the exact step in their scratchpad calculation, misread constraint, or trap option where their logic collapsed.
+     Pinpoint the exact step where their logic, formula, arithmetic, or reading collapsed.
    - Case D: Candidate SKIPPED or left no scratchpad:
-     Evaluate whether skipping was prudent given the difficulty, and give a 1-sentence takeaway or elimination shortcut.
-2. FORMAT & CONSTRAINTS:
-   - Exactly 2 to 4 sentences (under 95 words).
-   - Be incisive, mentor-like, constructive, and direct.
-   - Do NOT include markdown headers, bullet points, greetings, or preambles. Output ONLY the evaluation comment.`;
+     Judge whether skipping was prudent and share the fastest elimination/solution approach.
+2. FORMAT (SCANNABLE POINTERS — EASY TO REVISE, ESPECIALLY FOR CSAT):
+   - Output concise bullet points using EXACTLY these bold labels (no greetings, no meta preamble, no long paragraphs):
+     - **Scratchpad Audit:** 1–2 crisp lines auditing the student's work vs the official logic.
+     - **Concept / Theory:** The core rule, formula, or principle in plain, easy-to-grasp English.
+     - **Solution Steps:** Short step-by-step arithmetic, logical deduction, or option elimination (use compact equations like x = 120 / 4 = 30 for CSAT / quant).
+     - **Shortcut / Trap to Avoid:** 1 practical rule for the exam hall so they don't repeat the slip.
+   - Keep the total under ~180 words so it is fast to scan during revision.`;
 }
 
 async function callGemini(
@@ -128,7 +130,7 @@ async function callGemini(
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
             temperature,
-            maxOutputTokens: 600,
+            maxOutputTokens: 900,
           },
         }),
         signal: AbortSignal.timeout(12000),
@@ -179,7 +181,7 @@ async function callOpenAICompatible(
           model,
           messages: [{ role: "user", content: prompt }],
           temperature,
-          max_tokens: 600,
+          max_tokens: 900,
         }),
         signal: AbortSignal.timeout(12000),
       });
@@ -225,7 +227,7 @@ async function callAnthropic(
           model,
           messages: [{ role: "user", content: prompt }],
           temperature,
-          max_tokens: 600,
+          max_tokens: 900,
         }),
         signal: AbortSignal.timeout(12000),
       });
