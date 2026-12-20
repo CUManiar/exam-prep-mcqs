@@ -148,12 +148,17 @@ export function BatchEvaluationModal({
 
           if (Array.isArray(data.results) && data.results.length > 0) {
             accumulatedResults.push(...data.results);
-            onApplyBatchEvaluations(data.results);
+            onApplyBatchEvaluations([...accumulatedResults]);
           }
         } catch (qErr: any) {
           if (qErr?.name === "AbortError") {
             throw new Error(
               `Timed out or cancelled while evaluating Q${item.questionNo}. (${accumulatedResults.length} of ${questionParamsList.length} saved.)`,
+            );
+          }
+          if (qErr?.message === "Failed to fetch") {
+            throw new Error(
+              `Connection lost while evaluating Q${item.questionNo}. If the server just restarted, refresh the page and retry.`,
             );
           }
           throw qErr;
