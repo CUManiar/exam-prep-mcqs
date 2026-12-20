@@ -1801,17 +1801,26 @@ export function PapersView({
                     </h3>
                   </div>
 
-                  {/* Meta details row - strictly 20px (h-5) */}
-                  <div className="mt-1.5 h-5 flex items-center gap-2 text-xs text-slate-400 font-normal truncate">
-                    <span>{paper.totalQuestions} Questions</span>
-                    <span>•</span>
-                    <span>{paper.timeMinutes} mins</span>
-                    <span>•</span>
-                    <span>{paper.totalMarks} Marks</span>
+                  {/* Meta details row */}
+                  <div className="mt-1.5 min-h-5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 font-normal">
+                    <span className="whitespace-nowrap">
+                      {paper.totalQuestions} Questions
+                    </span>
+                    <span aria-hidden="true">•</span>
+                    <span className="whitespace-nowrap">
+                      {paper.timeMinutes} mins
+                    </span>
+                    <span aria-hidden="true">•</span>
+                    <span className="whitespace-nowrap">
+                      {paper.totalMarks} Marks
+                    </span>
                     {paper.createdAt && isUserUploadedPaper(paper) && (
                       <>
-                        <span>•</span>
-                        <span title={formatDateTime(paper.createdAt)}>
+                        <span aria-hidden="true">•</span>
+                        <span
+                          className="whitespace-nowrap"
+                          title={formatDateTime(paper.createdAt)}
+                        >
                           {formatDateTime(new Date(paper.createdAt))}
                         </span>
                       </>
