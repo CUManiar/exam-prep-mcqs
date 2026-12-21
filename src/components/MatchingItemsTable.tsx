@@ -30,19 +30,30 @@ export function MatchingItemsTable({
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
-            <tr key={`${item.label}-${item.rightLabel}`} className="align-top">
+          {items.map((item, idx) => (
+            <tr
+              key={`${item.label}-${item.rightLabel}-${idx}`}
+              className="align-top"
+            >
               <td className="border-b border-slate-100 px-3 py-2.5 text-slate-800 last:border-b-0 sm:px-4">
-                <span className="mr-2 font-mono font-bold text-slate-500">
-                  {item.label}.
-                </span>
-                {stripMarkdownFormatting(item.left)}
+                {item.label ? (
+                  <>
+                    <span className="mr-2 font-mono font-bold text-slate-500">
+                      {item.label}.
+                    </span>
+                    {stripMarkdownFormatting(item.left)}
+                  </>
+                ) : null}
               </td>
               <td className="border-b border-l border-slate-100 px-3 py-2.5 text-slate-800 last:border-b-0 sm:px-4">
-                <span className="mr-2 font-mono font-bold text-slate-500">
-                  {item.rightLabel}.
-                </span>
-                {stripMarkdownFormatting(item.right)}
+                {item.rightLabel ? (
+                  <>
+                    <span className="mr-2 font-mono font-bold text-slate-500">
+                      {item.rightLabel}.
+                    </span>
+                    {stripMarkdownFormatting(item.right)}
+                  </>
+                ) : null}
               </td>
             </tr>
           ))}

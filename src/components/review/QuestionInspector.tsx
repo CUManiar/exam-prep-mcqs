@@ -14,6 +14,7 @@ import {
   isSubjectiveQuestionAttempted,
 } from "../../lib/subjective";
 import { MatchingItemsTable } from "../MatchingItemsTable";
+import { extractInlineMatchingLists } from "../../lib/markdownPaperParser";
 import { SubjectiveAssessmentWidget } from "./SubjectiveAssessmentWidget";
 import {
   CheckCircle2,
@@ -542,41 +543,63 @@ export function QuestionInspector({
         )}
 
         {/* Question Text */}
-        <div className="space-y-3">
-          {parsedQuestion?.text ? (
-            <div className="text-sm sm:text-base text-slate-900 font-medium leading-relaxed whitespace-pre-wrap select-text">
-              {parsedQuestion.text}
-            </div>
-          ) : !showPaperSplit ? (
-            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 text-xs text-slate-600 flex items-center justify-between gap-2.5">
-              <span>
-                Question {qNo} statement text is in the original Question Paper
-                PDF.
-              </span>
-              {canPreviewPaper && onTogglePaperSplit && (
-                <button
-                  type="button"
-                  onClick={onTogglePaperSplit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors shrink-0 cursor-pointer shadow-2xs"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>View Paper PDF</span>
-                </button>
+        {(() => {
+          const hasExplicitMatching = Boolean(
+            parsedQuestion?.matchingItems &&
+              parsedQuestion.matchingItems.length > 0,
+          );
+          const inlineMatch =
+            !hasExplicitMatching && parsedQuestion?.text
+              ? extractInlineMatchingLists(parsedQuestion.text)
+              : null;
+          return (
+            <div className="space-y-3">
+              {parsedQuestion?.text ? (
+                <div className="text-sm sm:text-base text-slate-900 font-medium leading-relaxed whitespace-pre-wrap select-text">
+                  {inlineMatch ? inlineMatch.stem : parsedQuestion.text}
+                </div>
+              ) : !showPaperSplit ? (
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 text-xs text-slate-600 flex items-center justify-between gap-2.5">
+                  <span>
+                    Question {qNo} statement text is in the original Question
+                    Paper PDF.
+                  </span>
+                  {canPreviewPaper && onTogglePaperSplit && (
+                    <button
+                      type="button"
+                      onClick={onTogglePaperSplit}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors shrink-0 cursor-pointer shadow-2xs"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>View Paper PDF</span>
+                    </button>
+                  )}
+                </div>
+              ) : null}
+
+              {/* Matching Items Table (explicit or inline List-I / List-II) */}
+              {(hasExplicitMatching || inlineMatch) && (
+                <MatchingItemsTable
+                  items={
+                    hasExplicitMatching
+                      ? parsedQuestion!.matchingItems!
+                      : inlineMatch!.items
+                  }
+                  headers={
+                    hasExplicitMatching
+                      ? parsedQuestion?.matchingHeaders
+                      : inlineMatch?.headers
+                  }
+                />
+              )}
+              {inlineMatch?.trailing && (
+                <div className="text-sm sm:text-base text-slate-900 font-medium leading-relaxed whitespace-pre-wrap select-text">
+                  {inlineMatch.trailing}
+                </div>
               )}
             </div>
-          ) : null}
-
-          {/* Matching Items Table (if present) */}
-          {Boolean(
-            parsedQuestion?.matchingItems &&
-            parsedQuestion.matchingItems.length > 0,
-          ) && (
-            <MatchingItemsTable
-              items={parsedQuestion!.matchingItems!}
-              headers={parsedQuestion?.matchingHeaders}
-            />
-          )}
-        </div>
+          );
+        })()}
 
         {/* 3. Options List (For MCQ) OR Cloze Comparison OR PDF Paper Answer Comparison */}
         {isCloze ? (
