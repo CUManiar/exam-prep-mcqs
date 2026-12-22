@@ -109,14 +109,7 @@ async function callGemini(
   temperature: number = 0.3,
 ): Promise<string> {
   const discovered = await discoverActiveGeminiModels(apiKey);
-  const candidates = Array.from(
-    new Set([
-      ...discovered,
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-1.5-flash",
-    ]),
-  ).slice(0, 2);
+  const candidates = Array.from(new Set(discovered)).slice(0, 4);
 
   let lastError = "";
   for (const rawModel of candidates) {

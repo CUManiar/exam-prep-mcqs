@@ -376,6 +376,31 @@ export async function discoverGroqModels(
     : ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
 }
 
+/** Extract a suggested replacement model id when a provider deprecates a model. */
+export function extractSuggestedReplacementModel(
+  errorMessage: string,
+): string | null {
+  if (!errorMessage) return null;
+  const geminiMatch = errorMessage.match(
+    /(?:use|update[^.]*to\s+use|replaced?\s+by)\s+models\/([a-zA-Z0-9._-]+)/i,
+  );
+  if (geminiMatch?.[1]) return geminiMatch[1].trim();
+  const genericMatch = errorMessage.match(
+    /(?:decommissioned|deprecated|no\s+longer\s+available)[^.]*?(?:use|switch\s+to|try)\s+[`"']?([a-zA-Z0-9._\/-]+)[`"']?/i,
+  );
+  if (genericMatch?.[1]) {
+    const candidate = genericMatch[1].trim().replace(/^models\//, "");
+    if (
+      candidate.length >= 4 &&
+      candidate.length <= 80 &&
+      !/^(the|our|a|an|this|that|another|interactions)$/i.test(candidate)
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export async function callGeminiMultimodal({
   apiKey,
   prompt,
@@ -445,14 +470,9 @@ export async function callGeminiMultimodal({
         lastError = errJson.error?.message || `HTTP ${res.status}`;
 
         // If Gemini deprecates a model and names its replacement, try that replacement next!
-        const replacementMatch = lastError.match(
-          /(?:use|update[^.]*to\s+use|replaced?\s+by)\s+models\/([a-zA-Z0-9._-]+)/i,
-        );
-        if (replacementMatch?.[1]) {
-          const replacement = replacementMatch[1].trim();
-          if (replacement && !tried.has(replacement)) {
-            queue.unshift(replacement);
-          }
+        const replacement = extractSuggestedReplacementModel(lastError);
+        if (replacement && !tried.has(replacement)) {
+          queue.unshift(replacement);
         }
 
         if (
@@ -518,7 +538,8 @@ export async function callOpenAIMultimodal({
   timeoutMs?: number;
 }): Promise<string> {
   const discovered = await discoverOpenAIModels(apiKey);
-  const models = discovered.slice(0, 4);
+  const queue = discovered.slice(0, 8);
+  const tried = new Set<string>();
 
   const content: any[] = [{ type: "text", text: prompt }];
   for (const att of attachments) {
@@ -544,9 +565,12 @@ export async function callOpenAIMultimodal({
   }
 
   let lastError = "";
-  let lastModel = models[0] || "gpt-4o";
+  let lastModel = queue[0] || "openai";
 
-  for (const model of models) {
+  while (queue.length > 0 && tried.size < 8) {
+    const model = queue.shift()!;
+    if (tried.has(model)) continue;
+    tried.add(model);
     lastModel = model;
     const isReasoningModel =
       model.startsWith("o1") ||
@@ -614,6 +638,10 @@ export async function callOpenAIMultimodal({
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        const replacement = extractSuggestedReplacementModel(lastError);
+        if (replacement && !tried.has(replacement)) {
+          queue.unshift(replacement);
+        }
         if (res.status === 401 || res.status === 403) {
           throw new Error(
             `OpenAI authentication failed (${model}): ${lastError}`,
@@ -647,7 +675,8 @@ export async function callAnthropicMultimodal({
   timeoutMs?: number;
 }): Promise<string> {
   const discovered = await discoverAnthropicModels(apiKey);
-  const models = discovered.slice(0, 4);
+  const queue = discovered.slice(0, 8);
+  const tried = new Set<string>();
 
   const content: any[] = [];
   for (const att of attachments) {
@@ -676,9 +705,12 @@ export async function callAnthropicMultimodal({
   content.push({ type: "text", text: prompt });
 
   let lastError = "";
-  let lastModel = models[0] || "claude";
+  let lastModel = queue[0] || "claude";
 
-  for (const model of models) {
+  while (queue.length > 0 && tried.size < 8) {
+    const model = queue.shift()!;
+    if (tried.has(model)) continue;
+    tried.add(model);
     lastModel = model;
     try {
       const payload: any = {
@@ -711,6 +743,10 @@ export async function callAnthropicMultimodal({
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        const replacement = extractSuggestedReplacementModel(lastError);
+        if (replacement && !tried.has(replacement)) {
+          queue.unshift(replacement);
+        }
         if (res.status === 401 || res.status === 403) {
           throw new Error(
             `Anthropic authentication failed (${model}): ${lastError}`,
@@ -746,7 +782,8 @@ export async function callGroqMultimodal({
   );
   const isVision = imageAttachments.length > 0;
   const discovered = await discoverGroqModels(apiKey, isVision);
-  const models = discovered.slice(0, 3);
+  const queue = discovered.slice(0, 8);
+  const tried = new Set<string>();
 
   const content: any = isVision
     ? [
@@ -761,9 +798,12 @@ export async function callGroqMultimodal({
     : prompt;
 
   let lastError = "";
-  let lastModel = models[0] || "groq";
+  let lastModel = queue[0] || "groq";
 
-  for (const model of models) {
+  while (queue.length > 0 && tried.size < 8) {
+    const model = queue.shift()!;
+    if (tried.has(model)) continue;
+    tried.add(model);
     lastModel = model;
     try {
       const res = await fetch(
@@ -794,6 +834,10 @@ export async function callGroqMultimodal({
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+        const replacement = extractSuggestedReplacementModel(lastError);
+        if (replacement && !tried.has(replacement)) {
+          queue.unshift(replacement);
+        }
         if (res.status === 401 || res.status === 403) {
           throw new Error(
             `Groq authentication failed (${model}): ${lastError}`,

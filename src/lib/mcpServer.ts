@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { discoverGeminiModels } from "./aiProviders";
 import {
   Attempt,
   ParsedQuestion,
@@ -357,8 +358,10 @@ Respond ONLY with a JSON object in this exact format:
   "collocations": ["natural phrase 1", "natural phrase 2"],
   "nuanceTip": "1 short sentence on register/tone or common usage pitfall."
 }`;
+      const geminiModels = await discoverGeminiModels(apiKey);
+      const modelToUse = geminiModels[0] || "gemini-2.5-flash";
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelToUse.replace(/^models\//, "")}:generateContent?key=${apiKey}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

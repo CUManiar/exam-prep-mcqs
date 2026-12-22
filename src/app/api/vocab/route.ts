@@ -5,6 +5,12 @@ import {
   fetchUserVocabCardsFromSupabase,
   saveUserVocabCardsToSupabase,
 } from "../../../lib/supabase";
+import {
+  discoverAnthropicModels,
+  discoverGeminiModels,
+  discoverGroqModels as discoverGroqModelsShared,
+  discoverOpenAIModels,
+} from "../../../lib/aiProviders";
 
 export const runtime = "nodejs";
 
@@ -30,156 +36,9 @@ function parseJsonFromText(rawText: string): any {
   }
 }
 
-/** Dynamically discover active models from a Groq key */
+/** Wrapper preserving existing call signature */
 async function discoverGroqModels(apiKey: string): Promise<string[]> {
-  try {
-    const res = await fetch("https://api.groq.com/openai/v1/models", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const models: string[] = (data.data || [])
-        .filter((m: any) => m.active !== false)
-        .map((m: any) => m.id as string)
-        .filter(
-          (id: string) =>
-            !id.includes("whisper") &&
-            !id.includes("guard") &&
-            !id.includes("embed") &&
-            !id.includes("tool") &&
-            !id.includes("safeguard"),
-        );
-
-      models.sort((a, b) => {
-        const score = (id: string) => {
-          let s = 0;
-          if (id.includes("8b-instant")) s += 15;
-          if (id.includes("70b")) s += 10;
-          if (id.includes("versatile")) s += 5;
-          if (id.includes("llama")) s += 3;
-          return s;
-        };
-        return score(b) - score(a);
-      });
-
-      if (models.length > 0) return models;
-    }
-  } catch (e: any) {
-    console.warn("Groq model discovery failed:", e?.message);
-  }
-  return [
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-    "mixtral-8x7b-32768",
-  ];
-}
-
-/** Dynamically discover active models from an OpenAI key */
-async function discoverOpenAIModels(apiKey: string): Promise<string[]> {
-  try {
-    const res = await fetch("https://api.openai.com/v1/models", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const models: string[] = (data.data || [])
-        .map((m: any) => m.id as string)
-        .filter(
-          (id: string) =>
-            (id.startsWith("gpt-") ||
-              id.startsWith("o1") ||
-              id.startsWith("o3")) &&
-            !id.includes("instruct") &&
-            !id.includes("realtime") &&
-            !id.includes("audio"),
-        );
-
-      models.sort((a, b) => {
-        const score = (id: string) => {
-          if (id === "gpt-4o-mini") return 100;
-          if (id === "gpt-4o") return 90;
-          return 10;
-        };
-        return score(b) - score(a);
-      });
-
-      if (models.length > 0) return models;
-    }
-  } catch (e: any) {
-    console.warn("OpenAI model discovery failed:", e?.message);
-  }
-  return ["gpt-4o-mini", "gpt-4o"];
-}
-
-/** Dynamically discover active models from an Anthropic key */
-async function discoverAnthropicModels(apiKey: string): Promise<string[]> {
-  try {
-    const res = await fetch("https://api.anthropic.com/v1/models", {
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const models: string[] = (data.data || []).map(
-        (m: any) => m.id as string,
-      );
-      models.sort((a, b) => {
-        const score = (id: string) => {
-          if (id.includes("haiku")) return 20;
-          if (id.includes("sonnet")) return 10;
-          return 5;
-        };
-        return score(b) - score(a);
-      });
-      if (models.length > 0) return models;
-    }
-  } catch (e: any) {
-    console.warn("Anthropic model discovery failed:", e?.message);
-  }
-  return [
-    "claude-3-5-haiku-latest",
-    "claude-3-haiku-20240307",
-    "claude-3-5-sonnet-latest",
-  ];
-}
-
-/** Dynamically discover active models from a Gemini key */
-async function discoverGeminiModels(apiKey: string): Promise<string[]> {
-  try {
-    const listRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
-      { signal: AbortSignal.timeout(10000) },
-    );
-    if (listRes.ok) {
-      const data = await listRes.json();
-      const models = (data.models || [])
-        .filter((m: any) =>
-          m.supportedGenerationMethods?.includes("generateContent"),
-        )
-        .map((m: any) => m.name.replace(/^models\//, "") as string);
-
-      models.sort((a, b) => {
-        const score = (id: string) => {
-          let s = 0;
-          if (id.includes("2.0-flash")) s += 20;
-          if (id.includes("1.5-flash")) s += 10;
-          if (id.includes("flash")) s += 5;
-          return s;
-        };
-        return score(b) - score(a);
-      });
-
-      if (models.length > 0) return models;
-    }
-  } catch (e: any) {
-    console.warn("Gemini model discovery failed:", e?.message);
-  }
-  return ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"];
+  return discoverGroqModelsShared(apiKey, false);
 }
 
 /** Low-level caller for Gemini */
@@ -189,14 +48,7 @@ async function callGeminiRaw(
   temperature: number = 0.4,
 ): Promise<string> {
   const discovered = await discoverGeminiModels(apiKey);
-  const candidateModels = Array.from(
-    new Set([
-      ...discovered,
-      "gemini-1.5-flash",
-      "gemini-2.0-flash",
-      "gemini-1.5-pro",
-    ]),
-  );
+  const candidateModels = Array.from(new Set(discovered));
 
   let lastError = "";
 
@@ -432,14 +284,7 @@ async function executePrompt(
       const discovered = await discoverGroqModels(userApiKey);
       const candidates = Array.from(
         new Set(
-          [
-            providerConfig?.model,
-            ...discovered,
-            "llama-3.1-8b-instant",
-            "llama-3.3-70b-versatile",
-            "mixtral-8x7b-32768",
-            "gemma2-9b-it",
-          ].filter(Boolean) as string[],
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
         ),
       );
       return await callOpenAICompatibleWithFallback(
@@ -454,12 +299,7 @@ async function executePrompt(
       const discovered = await discoverOpenAIModels(userApiKey);
       const candidates = Array.from(
         new Set(
-          [
-            providerConfig?.model,
-            ...discovered,
-            "gpt-4o-mini",
-            "gpt-4o",
-          ].filter(Boolean) as string[],
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
         ),
       );
       return await callOpenAICompatibleWithFallback(
@@ -474,12 +314,7 @@ async function executePrompt(
       const discovered = await discoverAnthropicModels(userApiKey);
       const candidates = Array.from(
         new Set(
-          [
-            providerConfig?.model,
-            ...discovered,
-            "claude-3-5-haiku-latest",
-            "claude-3-haiku-20240307",
-          ].filter(Boolean) as string[],
+          [providerConfig?.model, ...discovered].filter(Boolean) as string[],
         ),
       );
       return await callAnthropicRaw(
