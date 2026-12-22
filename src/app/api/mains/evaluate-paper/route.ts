@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 import { RevisionProviderConfig } from "@/lib/types";
 import {
   MediaAttachment,
@@ -115,8 +116,10 @@ export async function POST(req: NextRequest) {
     const answerAttachments: MediaAttachment[] = Array.isArray(body.attachments)
       ? body.attachments
       : [];
-    const providerConfig = body.providerConfig as
-      RevisionProviderConfig | undefined;
+    const providerConfig = await resolveServerProviderConfig(
+      req,
+      body.providerConfig as RevisionProviderConfig | undefined,
+    );
 
     if (answerAttachments.length === 0 && !typedNotes) {
       return NextResponse.json(

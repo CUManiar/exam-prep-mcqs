@@ -5,7 +5,10 @@ import { signedMarks } from "../lib/markDisplay";
 import { formatDateTime } from "../lib/defaults";
 import { prelimsSyllabus } from "../lib/caQuiz";
 import { getSubjectiveQuestionMaxMarks } from "../lib/subjective";
-import { extractExplicitPyqFromExplanation } from "../lib/markdownPaperParser";
+import {
+  extractExplicitPyqFromExplanation,
+  extractInlineMatchingLists,
+} from "../lib/markdownPaperParser";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
@@ -514,15 +517,38 @@ export function InteractiveQuestionCard({
 
         {/* Question Text Box */}
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
-          <div
-            className={`text-slate-900 ${questionTextSize} font-medium leading-relaxed whitespace-pre-wrap select-text`}
-          >
-            {qData.text}
-          </div>
-          <MatchingItemsTable
-            items={qData.matchingItems}
-            headers={qData.matchingHeaders}
-          />
+          {(() => {
+            const hasExplicitMatching = Boolean(
+              qData.matchingItems && qData.matchingItems.length > 0,
+            );
+            const inlineMatch = !hasExplicitMatching
+              ? extractInlineMatchingLists(qData.text)
+              : null;
+            return (
+              <>
+                <div
+                  className={`text-slate-900 ${questionTextSize} font-medium leading-relaxed whitespace-pre-wrap select-text`}
+                >
+                  {inlineMatch ? inlineMatch.stem : qData.text}
+                </div>
+                <MatchingItemsTable
+                  items={hasExplicitMatching ? qData.matchingItems : inlineMatch?.items}
+                  headers={
+                    hasExplicitMatching
+                      ? qData.matchingHeaders
+                      : inlineMatch?.headers
+                  }
+                />
+                {inlineMatch?.trailing && (
+                  <div
+                    className={`text-slate-900 ${questionTextSize} font-medium leading-relaxed whitespace-pre-wrap select-text`}
+                  >
+                    {inlineMatch.trailing}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
 
         {onSetConfidence && hasOptions && paper.examType !== "subjective" && (

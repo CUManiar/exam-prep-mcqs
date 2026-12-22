@@ -4,6 +4,7 @@ import {
   QuestionEvaluationParams,
 } from "@/lib/questionEvaluation";
 import { RevisionProviderConfig } from "@/lib/types";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -12,8 +13,10 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const questions = body.questions as QuestionEvaluationParams[] | undefined;
-    const providerConfig = body.providerConfig as
-      RevisionProviderConfig | undefined;
+    const providerConfig = await resolveServerProviderConfig(
+      req,
+      body.providerConfig as RevisionProviderConfig | undefined,
+    );
 
     if (!Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(

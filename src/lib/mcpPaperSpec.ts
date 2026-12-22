@@ -65,6 +65,10 @@ export const PAPER_IMPORT_SPEC = {
     chapter: "string",
     topic: "string",
     previousYears: "comma-separated PYQ years e.g. '2017, 2021'",
+    matchingHeaders:
+      "optional { left: string, right: string } headers for Match List-I / List-II tables (e.g. { left: 'List-I (Article)', right: 'List-II (Content)' })",
+    matchingItems:
+      "optional array of { label: string, left: string, rightLabel: string, right: string } rows for Match List-I / List-II tables (leave label/left or rightLabel/right empty for unequal list lengths). Keep only the prompt sentence in `text` when supplying matchingItems.",
   },
   markdownHeaderKeys: [
     "EXAM: <Title>",

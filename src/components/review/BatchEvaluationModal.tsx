@@ -175,9 +175,11 @@ export function BatchEvaluationModal({
 
         const timeoutId = setTimeout(() => controller.abort(), 30000);
         try {
+          const { getAuthHeaders } = await import("../../lib/supabase/client");
+          const authHeaders = await getAuthHeaders();
           const res = await fetch("/api/attempts/evaluate-batch", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHeaders },
             signal: controller.signal,
             body: JSON.stringify({
               questions: [item],

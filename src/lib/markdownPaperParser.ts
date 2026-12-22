@@ -1,4 +1,4 @@
-import type { ParsedQuestion } from "./types";
+import type { MatchingItem, ParsedQuestion } from "./types";
 
 /**
  * Parsed header from the optional exam info block.
@@ -1370,4 +1370,98 @@ export function updateQuestionPreviousYearsInMarkdown(
 
   blocks[targetIndex] = block;
   return blocks.join("\n---\n");
+}
+
+/**
+ * Extracts stacked inline List-I / List-II matching sections inside a question's
+ * plain text into structured MatchingItem rows so they render as a 2-column table.
+ * Handles unequal list lengths (e.g., 4 left items vs 5 right items) and dash/dot/paren separators.
+ */
+export function extractInlineMatchingLists(text?: string | null): {
+  stem: string;
+  trailing: string;
+  headers: { left: string; right: string };
+  items: MatchingItem[];
+} | null {
+  if (!text) return null;
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+
+  const list1Idx = lines.findIndex((l) =>
+    /^\s*(?:\*\*|__)?List[\s\-–—]*(?:I|1)\b/i.test(l),
+  );
+  if (list1Idx === -1) return null;
+
+  const list2RelIdx = lines
+    .slice(list1Idx + 1)
+    .findIndex((l) => /^\s*(?:\*\*|__)?List[\s\-–—]*(?:II|2)\b/i.test(l));
+  if (list2RelIdx === -1) return null;
+  const list2Idx = list1Idx + 1 + list2RelIdx;
+
+  const itemLineRegex =
+    /^\s*([A-Ea-e]|[1-9]|IV|V|III|II|I)\s*(?:[\.\):\-–—])\s*(.+)$/;
+
+  const leftItems: Array<{ label: string; value: string }> = [];
+  for (let i = list1Idx + 1; i < list2Idx; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(itemLineRegex);
+    if (!m) {
+      if (leftItems.length > 0) {
+        leftItems[leftItems.length - 1].value += ` ${trimmed}`;
+      } else {
+        return null;
+      }
+    } else {
+      leftItems.push({ label: m[1].trim(), value: m[2].trim() });
+    }
+  }
+
+  const rightItems: Array<{ label: string; value: string }> = [];
+  let trailingStart = lines.length;
+  for (let i = list2Idx + 1; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    // Stop at common trailing prompt lines like "Codes:", "Select the correct answer...", "How many..."
+    if (
+      /^(?:codes?|select\s+the|which\s+of|how\s+many|choose\s+the|match\s+the)\b/i.test(
+        trimmed,
+      )
+    ) {
+      trailingStart = i;
+      break;
+    }
+    const m = trimmed.match(itemLineRegex);
+    if (!m) {
+      if (rightItems.length > 0) {
+        rightItems[rightItems.length - 1].value += ` ${trimmed}`;
+      } else {
+        return null;
+      }
+    } else {
+      rightItems.push({ label: m[1].trim(), value: m[2].trim() });
+    }
+  }
+
+  if (leftItems.length < 2 || rightItems.length < 2) return null;
+
+  const maxLen = Math.max(leftItems.length, rightItems.length);
+  const items: MatchingItem[] = [];
+  for (let i = 0; i < maxLen; i++) {
+    items.push({
+      label: leftItems[i]?.label || "",
+      left: leftItems[i]?.value || "",
+      rightLabel: rightItems[i]?.label || "",
+      right: rightItems[i]?.value || "",
+    });
+  }
+
+  return {
+    stem: lines.slice(0, list1Idx).join("\n").trim(),
+    trailing: lines.slice(trailingStart).join("\n").trim(),
+    headers: {
+      left: stripMarkdownFormatting(lines[list1Idx]).trim() || "List-I",
+      right: stripMarkdownFormatting(lines[list2Idx]).trim() || "List-II",
+    },
+    items,
+  };
 }

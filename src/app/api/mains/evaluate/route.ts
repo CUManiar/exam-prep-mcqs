@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 import {
   buildMainsEvaluationPrompt,
   MainsEvaluationResult,
@@ -386,8 +387,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const userApiKey = providerConfig?.apiKey?.trim();
-    const provider = providerConfig?.provider;
+    const resolvedConfig = await resolveServerProviderConfig(
+      req,
+      providerConfig,
+    );
+    const userApiKey = resolvedConfig?.apiKey?.trim();
+    const provider = resolvedConfig?.provider || providerConfig?.provider;
     const serverGeminiKey = process.env.GEMINI_API_KEY?.trim();
 
     // Early validation: Groq cannot process image uploads without text

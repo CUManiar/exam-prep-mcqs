@@ -8,7 +8,10 @@ import { formatDateTime } from "../lib/defaults";
 import { useRef, useEffect, useState } from "react";
 
 import { QuestionPaper, ParsedQuestion, QuestionAnswer } from "../lib/types";
-import { ParsedMarkdownHeader } from "../lib/markdownPaperParser";
+import {
+  extractInlineMatchingLists,
+  ParsedMarkdownHeader,
+} from "../lib/markdownPaperParser";
 import { MatchingItemsTable } from "./MatchingItemsTable";
 import { formatTimeSeconds } from "../lib/defaults";
 import {
@@ -638,14 +641,40 @@ export function MarkdownPaperReviewViewer({
                 </div>
 
                 {/* Question Prompt */}
-                <p className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap mt-4">
-                  {q.text}
-                </p>
-
-                <MatchingItemsTable
-                  items={q.matchingItems}
-                  headers={q.matchingHeaders}
-                />
+                {(() => {
+                  const hasExplicitMatching = Boolean(
+                    q.matchingItems && q.matchingItems.length > 0,
+                  );
+                  const inlineMatch = !hasExplicitMatching
+                    ? extractInlineMatchingLists(q.text)
+                    : null;
+                  return (
+                    <div className="mt-4 space-y-3">
+                      <p className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap">
+                        {inlineMatch ? inlineMatch.stem : q.text}
+                      </p>
+                      {(hasExplicitMatching || inlineMatch) && (
+                        <MatchingItemsTable
+                          items={
+                            hasExplicitMatching
+                              ? q.matchingItems
+                              : inlineMatch!.items
+                          }
+                          headers={
+                            hasExplicitMatching
+                              ? q.matchingHeaders
+                              : inlineMatch?.headers
+                          }
+                        />
+                      )}
+                      {inlineMatch?.trailing && (
+                        <p className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap">
+                          {inlineMatch.trailing}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Cloze / Fill-in-the-blank response strip */}
                 {isCloze && (
