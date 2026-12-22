@@ -392,7 +392,8 @@ export async function callGeminiMultimodal({
   timeoutMs?: number;
 }): Promise<string> {
   const discovered = await discoverGeminiModels(apiKey);
-  const models = discovered.slice(0, 4);
+  const queue = discovered.slice(0, 8);
+  const tried = new Set<string>();
 
   const parts: any[] = [{ text: prompt }];
   for (const att of attachments) {
@@ -405,10 +406,13 @@ export async function callGeminiMultimodal({
   }
 
   let lastError = "";
-  let lastModel = models[0] || "gemini";
+  let lastModel = queue[0] || "gemini";
 
-  for (const rawModel of models) {
+  while (queue.length > 0 && tried.size < 8) {
+    const rawModel = queue.shift()!;
     const cleanModel = rawModel.replace(/^models\//, "");
+    if (tried.has(cleanModel)) continue;
+    tried.add(cleanModel);
     lastModel = cleanModel;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
 
@@ -439,6 +443,17 @@ export async function callGeminiMultimodal({
       } else {
         const errJson = await res.json().catch(() => ({}));
         lastError = errJson.error?.message || `HTTP ${res.status}`;
+
+        // If Gemini deprecates a model and names its replacement, try that replacement next!
+        const replacementMatch = lastError.match(
+          /(?:use|update[^.]*to\s+use|replaced?\s+by)\s+models\/([a-zA-Z0-9._-]+)/i,
+        );
+        if (replacementMatch?.[1]) {
+          const replacement = replacementMatch[1].trim();
+          if (replacement && !tried.has(replacement)) {
+            queue.unshift(replacement);
+          }
+        }
 
         if (
           res.status === 401 ||
