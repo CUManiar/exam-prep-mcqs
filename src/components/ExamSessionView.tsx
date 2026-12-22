@@ -4521,9 +4521,16 @@ export function ExamSessionView({
                           );
                           const persistedUrl = uploadedCopy.primaryUrl;
 
+                          const { getAuthHeaders } = await import(
+                            "../lib/supabase/client"
+                          );
+                          const authHeaders = await getAuthHeaders();
                           const res = await fetch("/api/mains/evaluate-paper", {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
+                            headers: {
+                              "Content-Type": "application/json",
+                              ...authHeaders,
+                            },
                             signal: controller.signal,
                             body: JSON.stringify({
                               paperTitle: getPaperDisplayTitle(effectivePaper),

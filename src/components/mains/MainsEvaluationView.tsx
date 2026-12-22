@@ -974,9 +974,11 @@ export function MainsEvaluationView() {
       }));
 
     try {
+      const { getAuthHeaders } = await import("../../lib/supabase/client");
+      const authHeaders = await getAuthHeaders();
       const res = await fetch("/api/mains/evaluate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         signal: controller.signal,
         body: JSON.stringify({
           question: question.trim(),

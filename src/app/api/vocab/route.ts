@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RevisionProviderConfig } from "../../../lib/types";
 import { getAuthenticatedUser } from "@/lib/apiSecurity";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 import {
   fetchUserVocabCardsFromSupabase,
   saveUserVocabCardsToSupabase,
@@ -389,12 +390,16 @@ export async function POST(req: NextRequest) {
       word,
       wordsList = [],
       sentence,
-      providerConfig,
+      providerConfig: rawProviderConfig,
       meaning = "",
       avoidSentence = "",
       avoidSentences = [],
       theme = "",
     } = body;
+    const providerConfig = await resolveServerProviderConfig(
+      req,
+      rawProviderConfig,
+    );
 
     if (!action) {
       return NextResponse.json({ error: "Missing action." }, { status: 400 });

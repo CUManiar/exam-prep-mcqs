@@ -246,11 +246,13 @@ export function QuestionInspector({
     setEvalError(null);
     try {
       const { getRevisionConfig } = await import("../../lib/revisionAi");
+      const { getAuthHeaders } = await import("../../lib/supabase/client");
       const providerConfig = getRevisionConfig();
+      const authHeaders = await getAuthHeaders();
 
       const res = await fetch("/api/attempts/evaluate-question", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           question: {
             questionNo: qNo,

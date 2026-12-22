@@ -33,11 +33,28 @@ export function setActiveAiConfigUserId(userId?: string | null): void {
 
 export interface SyncedAiSettings {
   activeProvider: RevisionProvider;
-  keys: Record<string, string>;
+  /** Masked previews only (never plaintext API keys). */
+  maskedKeys?: Record<string, string>;
+  configuredProviders?: RevisionProvider[];
+  /** Legacy field support during migration only. */
+  keys?: Record<string, string>;
   customName?: string;
   customEndpoint?: string;
   customModel?: string;
   updatedAt?: string;
+}
+
+export const CLOUD_KEY_SENTINEL = "__cloud_key__";
+
+export function isMaskedOrSentinelKey(key?: string | null): boolean {
+  if (!key) return true;
+  const trimmed = key.trim();
+  return (
+    !trimmed ||
+    trimmed === CLOUD_KEY_SENTINEL ||
+    trimmed.includes("••••") ||
+    trimmed.includes("****")
+  );
 }
 
 export type AiSyncStatus = "idle" | "syncing" | "synced" | "error";
@@ -339,7 +356,25 @@ function applyAiSettingsToLocalCache(
     return;
   }
 
-  const keys = settings.keys || {};
+  // Use masked previews from server (never store plaintext keys from cloud responses)
+  const keys: Record<string, string> = {};
+  if (settings.maskedKeys && typeof settings.maskedKeys === "object") {
+    for (const [k, v] of Object.entries(settings.maskedKeys)) {
+      if (typeof v === "string" && v.trim()) {
+        keys[k] = v.trim();
+      }
+    }
+  } else if (Array.isArray(settings.configuredProviders)) {
+    for (const p of settings.configuredProviders) {
+      keys[p] = CLOUD_KEY_SENTINEL;
+    }
+  } else if (settings.keys && typeof settings.keys === "object") {
+    for (const [k, v] of Object.entries(settings.keys)) {
+      if (typeof v === "string" && v.trim()) {
+        keys[k] = CLOUD_KEY_SENTINEL;
+      }
+    }
+  }
   localStorage.setItem(vaultKey, obfuscatePayload(keys));
   localStorage.setItem(lastProvKey, settings.activeProvider || "gemini");
   localStorage.setItem(
@@ -557,11 +592,15 @@ export async function syncAiSettingsWithCloud(
     const scopedVault = getProviderVault();
     const scopedMeta = getCustomMetaFromStorage();
     const scopedKeys = Object.keys(scopedVault);
-    if (scopedKeys.length > 0) {
+    const realKeysToPush: Record<string, string> = {};
+    for (const [k, v] of Object.entries(scopedVault)) {
+      if (!isMaskedOrSentinelKey(v)) realKeysToPush[k] = v;
+    }
+    if (Object.keys(realKeysToPush).length > 0) {
       const ok = await pushAiSettingsToCloud(
         {
           activeProvider: getLastSelectedProvider(),
-          keys: scopedVault,
+          keys: realKeysToPush,
           customName: scopedMeta.customName,
           customEndpoint: scopedMeta.customEndpoint,
           customModel: scopedMeta.model,
@@ -1090,9 +1129,10 @@ export async function sendRevisionQuery(
   // 2. Prune message history to conserve context tokens
   const pruned = pruneRevisionMessages(messages);
 
+  const authHeaders = await getAuthHeaders();
   const res = await fetch("/api/revision/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders },
     signal: options?.signal,
     body: JSON.stringify({
       messages: pruned,

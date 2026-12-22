@@ -4,6 +4,7 @@ import {
   getUpscRevisionSystemPrompt,
   cleanMarkdownContent,
 } from "../../../../lib/revisionAi";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 import {
   RevisionContext,
   RevisionMessage,
@@ -274,8 +275,12 @@ export async function POST(req: NextRequest) {
     }
 
     const systemPrompt = getUpscRevisionSystemPrompt(context);
-    const userApiKey = providerConfig?.apiKey?.trim();
-    const provider = providerConfig?.provider;
+    const resolvedProviderConfig = await resolveServerProviderConfig(
+      req,
+      providerConfig,
+    );
+    const userApiKey = resolvedProviderConfig?.apiKey?.trim();
+    const provider = resolvedProviderConfig?.provider || providerConfig?.provider;
 
     // ── BRANCH 1: User Provided Dedicated API Key ──
     if (userApiKey && provider) {

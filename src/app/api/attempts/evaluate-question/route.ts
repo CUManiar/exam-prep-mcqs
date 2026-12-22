@@ -4,6 +4,7 @@ import {
   QuestionEvaluationParams,
 } from "@/lib/questionEvaluation";
 import { RevisionProviderConfig } from "@/lib/types";
+import { resolveServerProviderConfig } from "@/lib/serverAiSettings";
 
 export const runtime = "nodejs";
 
@@ -11,8 +12,10 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const question = body.question as QuestionEvaluationParams | undefined;
-    const providerConfig = body.providerConfig as
-      RevisionProviderConfig | undefined;
+    const providerConfig = await resolveServerProviderConfig(
+      req,
+      body.providerConfig as RevisionProviderConfig | undefined,
+    );
 
     if (!question || typeof question.questionNo !== "number") {
       return NextResponse.json(
