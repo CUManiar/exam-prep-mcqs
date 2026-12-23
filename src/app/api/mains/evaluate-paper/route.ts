@@ -223,6 +223,7 @@ ${typedNotes ? `CANDIDATE TYPED NOTES / ANSWERS:\n${typedNotes}\n` : ""}
 CRITICAL EVALUATION RULES:
 1. Question Matching: Match each written answer in the candidate's Answer Booklet to its question number (1 to ${totalQuestions}). If a question has sub-parts like 1(a), 1(b), evaluate them together under that parent question number and sum their marks up to that question's exact maxMarks.
 2. Respect Paper Setter Marks Strictly: NEVER invent, standardize, or change a question's maxMarks (e.g. a 1, 2, 5, 10, 15, or 20 mark question MUST keep its exact paper maxMarks in your JSON).
+3. Realistic UPSC Mains Calibration (Subjective questions only): Score on a realistic UPSC Mains scale where an average passable answer gets 4.5/10 (45%), a good structured answer with thinkers/data gets 5.5–6/10 (55%–60%), and 6.5+/10 (65%+) is topper-level. Scale proportionally to each question's maxMarks.
 3. Calibrate Depth to Marks & Word Limit:
    ${
      hasSmallMarkers || subjectiveScope === "unit"
