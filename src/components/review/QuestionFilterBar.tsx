@@ -39,9 +39,13 @@ interface QuestionFilterBarProps {
     altered: number;
     slow: number;
     sure: number;
+    sureCorrect?: number;
     fiftyFifty: number;
+    fiftyFiftyCorrect?: number;
     elimination: number;
+    eliminationCorrect?: number;
     guess: number;
+    guessCorrect?: number;
     hasScratchpad?: number;
     hasEvaluation?: number;
   };
@@ -329,6 +333,7 @@ export function QuestionFilterBar({
     id: string;
     label: string;
     count: number;
+    correctCount?: number;
     icon?: React.ReactNode;
     isActive: boolean;
     onClick: () => void;
@@ -337,6 +342,7 @@ export function QuestionFilterBar({
       id: "sure",
       label: "🎯 Sure",
       count: counts.sure,
+      correctCount: counts.sureCorrect,
       isActive: isConfActive("sure"),
       onClick: () => onToggleConfidence("sure"),
     },
@@ -344,6 +350,7 @@ export function QuestionFilterBar({
       id: "50-50",
       label: "⚖️ 50:50",
       count: counts.fiftyFifty,
+      correctCount: counts.fiftyFiftyCorrect,
       isActive: isConfActive("50-50"),
       onClick: () => onToggleConfidence("50-50"),
     },
@@ -353,6 +360,7 @@ export function QuestionFilterBar({
             id: "elimination",
             label: "✂️ Elim",
             count: counts.elimination,
+            correctCount: counts.eliminationCorrect,
             isActive: isConfActive("elimination"),
             onClick: () => onToggleConfidence("elimination"),
           },
@@ -362,6 +370,7 @@ export function QuestionFilterBar({
       id: "guess",
       label: "🎲 Guess",
       count: counts.guess,
+      correctCount: counts.guessCorrect,
       isActive: isConfActive("guess"),
       onClick: () => onToggleConfidence("guess"),
     },
@@ -728,7 +737,11 @@ export function QuestionFilterBar({
                     ? "border-slate-900 bg-slate-900 text-white font-bold shadow-xs ring-1 ring-slate-900"
                     : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                 }`}
-                title={`Filter by ${tab.label}`}
+                title={
+                  tab.correctCount !== undefined && tab.count > 0
+                    ? `${tab.count} marked ${tab.label} • ${tab.correctCount} correct • ${tab.count - tab.correctCount} wrong/unanswered`
+                    : `Filter by ${tab.label}`
+                }
               >
                 {tab.icon && !tab.isActive && tab.icon}
                 <span>{tab.label}</span>
@@ -740,6 +753,19 @@ export function QuestionFilterBar({
                   }`}
                 >
                   {tab.count}
+                  {tab.correctCount !== undefined && tab.count > 0 && (
+                    <span
+                      className={`ml-0.5 font-semibold ${
+                        tab.isActive
+                          ? "text-white/85"
+                          : tab.correctCount === tab.count
+                            ? "text-emerald-700"
+                            : "text-slate-500"
+                      }`}
+                    >
+                      ({tab.correctCount})
+                    </span>
+                  )}
                 </span>
               </button>
             ))}

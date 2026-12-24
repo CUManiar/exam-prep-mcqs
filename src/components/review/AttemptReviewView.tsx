@@ -1341,9 +1341,21 @@ export function AttemptReviewView({
                   altered: alteredQuestions.length,
                   slow: slowQuestions.length,
                   sure: sureQuestions.length,
+                  sureCorrect: sureQuestions.filter(
+                    (q) => q.selected && q.isCorrect === true,
+                  ).length,
                   fiftyFifty: fiftyFiftyQuestions.length,
+                  fiftyFiftyCorrect: fiftyFiftyQuestions.filter(
+                    (q) => q.selected && q.isCorrect === true,
+                  ).length,
                   elimination: eliminationQuestions.length,
+                  eliminationCorrect: eliminationQuestions.filter(
+                    (q) => q.selected && q.isCorrect === true,
+                  ).length,
                   guess: guessQuestions.length,
+                  guessCorrect: guessQuestions.filter(
+                    (q) => q.selected && q.isCorrect === true,
+                  ).length,
                   hasScratchpad: questionList.filter((q) =>
                     Boolean(q.note && q.note.trim().length > 0),
                   ).length,
