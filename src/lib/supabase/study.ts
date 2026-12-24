@@ -3,6 +3,34 @@ import { VocabCard } from "../vocabTypes";
 import { inferPaperStream } from "../paperStream";
 import { getSupabaseClient } from "./client";
 
+export async function updateUserSyllabusItemsInSupabase(
+  userId: string,
+  items: SyllabusItem[],
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId || items.length === 0) return false;
+  try {
+    const now = new Date().toISOString();
+    const rows = items.map((item) => ({
+      user_id: userId,
+      id: item.id,
+      parent_id: item.parentId || null,
+      title: item.title,
+      due_date: item.dueDate || null,
+      completed: Boolean(item.completed),
+      sort_order: typeof item.order === "number" ? item.order : 0,
+      topic_key: item.topicKey || null,
+      updated_at: item.updatedAt || now,
+    }));
+    const { error } = await supabase
+      .from("syllabus_topics")
+      .upsert(rows, { onConflict: "user_id,id" });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveUserSyllabusToSupabase(
   userId: string,
   items: SyllabusItem[],

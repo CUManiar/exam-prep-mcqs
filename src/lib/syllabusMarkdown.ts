@@ -150,10 +150,15 @@ export function parseSyllabusMarkdown(
 export function getSyllabusCompletion(
   item: SyllabusItem,
   items: SyllabusItem[],
+  visited: Set<string> = new Set(),
 ): boolean {
-  const children = items.filter((candidate) => candidate.parentId === item.id);
+  if (!item?.id || visited.has(item.id)) return Boolean(item?.completed);
+  visited.add(item.id);
+  const children = items.filter(
+    (candidate) => candidate.parentId === item.id && candidate.id !== item.id,
+  );
   return children.length
-    ? children.every((child) => getSyllabusCompletion(child, items))
+    ? children.every((child) => getSyllabusCompletion(child, items, visited))
     : item.completed ||
         items.some(
           (candidate) =>
