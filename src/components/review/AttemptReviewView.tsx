@@ -57,6 +57,7 @@ const MISTAKE_CAUSES = [
   { key: "5", label: "Guess" },
   { key: "6", label: "Time pressure" },
   { key: "7", label: "Wrong mark" },
+  { key: "8", label: "Not read" },
 ] as const;
 
 export function AttemptReviewView({
