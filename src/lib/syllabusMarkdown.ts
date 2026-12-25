@@ -150,10 +150,15 @@ export function parseSyllabusMarkdown(
 export function getSyllabusCompletion(
   item: SyllabusItem,
   items: SyllabusItem[],
+  visited: Set<string> = new Set(),
 ): boolean {
-  const children = items.filter((candidate) => candidate.parentId === item.id);
+  if (!item?.id || visited.has(item.id)) return Boolean(item?.completed);
+  visited.add(item.id);
+  const children = items.filter(
+    (candidate) => candidate.parentId === item.id && candidate.id !== item.id,
+  );
   return children.length
-    ? children.every((child) => getSyllabusCompletion(child, items))
+    ? children.every((child) => getSyllabusCompletion(child, items, visited))
     : item.completed ||
         items.some(
           (candidate) =>
@@ -202,10 +207,15 @@ function dateAtStartOfDay(value?: string): Date | null {
 export function getEffectiveSyllabusDueDate(
   item: SyllabusItem,
   items: SyllabusItem[],
+  visited: Set<string> = new Set(),
 ): string | undefined {
+  if (!item?.id || visited.has(item.id)) return undefined;
+  visited.add(item.id);
   if (item.dueDate) return item.dueDate;
-  const parent = items.find((candidate) => candidate.id === item.parentId);
-  return parent ? getEffectiveSyllabusDueDate(parent, items) : undefined;
+  const parent = items.find(
+    (candidate) => candidate.id === item.parentId && candidate.id !== item.id,
+  );
+  return parent ? getEffectiveSyllabusDueDate(parent, items, visited) : undefined;
 }
 
 export function getSyllabusItemDateStatus(

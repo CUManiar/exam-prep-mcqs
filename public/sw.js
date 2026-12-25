@@ -32,8 +32,13 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  // Only handle GET requests for http(s)
+  // Only handle same-origin GET requests (never intercept Supabase or external APIs)
   if (event.request.method !== 'GET' || !event.request.url.startsWith('http')) return;
+  try {
+    if (new URL(event.request.url).origin !== self.location.origin) return;
+  } catch {
+    return;
+  }
 
   // Don't intercept API endpoints
   if (event.request.url.includes('/api/')) return;

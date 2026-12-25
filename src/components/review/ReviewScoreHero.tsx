@@ -386,11 +386,14 @@ export function ReviewScoreHero({
             {/* Cutoff Benchmark Progress Bar (shown only when paper has an explicit cutoff or is CSAT) */}
             {Boolean(cutoffVerdict.hasCutoff) && (
               <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-xs gap-2">
                   <span className="text-slate-500 text-[11px]">
-                    Target: <strong>{cutoffVerdict.targetLabel}</strong>
+                    Target: <strong>{cutoffVerdict.targetLabel}</strong>{" "}
+                    <span className="font-mono font-semibold text-slate-700">
+                      ({formatReviewNumber(cutoffVerdict.targetScore)} pts)
+                    </span>
                   </span>
-                  <span className="text-slate-700 font-mono font-bold text-[11px]">
+                  <span className="text-slate-700 font-mono font-bold text-[11px] shrink-0">
                     {cutoffVerdict.diff >= 0
                       ? `+${cutoffVerdict.diff}`
                       : cutoffVerdict.diff}{" "}
@@ -410,12 +413,16 @@ export function ReviewScoreHero({
                     style={{
                       left: `${Math.min(100, Math.max(0, (cutoffVerdict.targetScore / (effectiveMaxScore || 200)) * 100))}%`,
                     }}
-                    title={`Benchmark Cutoff: ${cutoffVerdict.targetScore} pts`}
+                    title={`Benchmark Cutoff: ${formatReviewNumber(cutoffVerdict.targetScore)} pts`}
                   />
                 </div>
 
                 <p className="text-[11px] text-slate-600 leading-relaxed pt-0.5">
-                  {cutoffVerdict.message}
+                  {cutoffVerdict.message}{" "}
+                  <span className="font-mono text-slate-500">
+                    (Pass mark: {formatReviewNumber(cutoffVerdict.targetScore)}{" "}
+                    / {effectiveMaxScore || 200} pts)
+                  </span>
                 </p>
               </div>
             )}

@@ -631,8 +631,15 @@ export function QuestionInspector({
                   <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                   Official Answer Key
                 </span>
-                <div className="p-2.5 rounded-lg bg-white font-mono text-sm font-bold text-emerald-950 border border-emerald-100 min-h-[48px] flex items-center">
-                  {displayClozeAnswer || "Refer to Solution Key"}
+                <div className="p-2.5 rounded-lg bg-white text-sm font-bold text-emerald-950 border border-emerald-100 min-h-[48px] flex items-center">
+                  {displayClozeAnswer ? (
+                    <HtmlExplanation
+                      text={displayClozeAnswer}
+                      className="text-sm font-bold text-emerald-950 [&_p]:my-0"
+                    />
+                  ) : (
+                    "Refer to Solution Key"
+                  )}
                 </div>
               </div>
             </div>

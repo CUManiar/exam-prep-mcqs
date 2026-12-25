@@ -701,11 +701,14 @@ export function MarkdownPaperReviewViewer({
                           <span className="text-xs font-semibold text-emerald-700">
                             Expected answer
                           </span>
-                          <p className="whitespace-pre-wrap break-words">
-                            {paper.answerKey?.[q.questionNo] ||
+                          <HtmlExplanation
+                            text={
+                              paper.answerKey?.[q.questionNo] ||
                               q.answer ||
-                              ans?.correctAnswer}
-                          </p>
+                              ans?.correctAnswer
+                            }
+                            className="text-sm text-slate-900 [&_p]:my-0.5"
+                          />
                         </div>
                       )}
                   </div>

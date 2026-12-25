@@ -103,6 +103,7 @@ import {
   updateOnlyCustomPapersInSupabase,
   saveUserSyllabusToSupabase,
   saveUserSyllabusMarkdownToSupabase,
+  updateUserSyllabusItemsInSupabase,
 } from "../lib/supabase";
 import {
   getSyllabusCompletion,
@@ -1103,17 +1104,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
     }
-    await persistSyllabus(
-      syllabusItems.map((existing) =>
-        affectedIds.has(existing.id)
-          ? {
-              ...existing,
-              completed: nextCompleted,
-              updatedAt: new Date().toISOString(),
-            }
-          : existing,
-      ),
+    const now = new Date().toISOString();
+    const nextItems = syllabusItems.map((existing) =>
+      affectedIds.has(existing.id)
+        ? {
+            ...existing,
+            completed: nextCompleted,
+            updatedAt: now,
+          }
+        : existing,
     );
+    const changedItems = nextItems.filter((existing) =>
+      affectedIds.has(existing.id),
+    );
+    setSyllabusItems(nextItems);
+    saveCustomSyllabus(nextItems, currentUser?.id);
+    if (currentUser && changedItems.length > 0) {
+      await updateUserSyllabusItemsInSupabase(currentUser.id, changedItems);
+    }
   };
 
   // Delete / Hide paper handler

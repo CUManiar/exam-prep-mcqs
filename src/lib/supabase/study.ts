@@ -3,6 +3,34 @@ import { VocabCard } from "../vocabTypes";
 import { inferPaperStream } from "../paperStream";
 import { getSupabaseClient } from "./client";
 
+export async function updateUserSyllabusItemsInSupabase(
+  userId: string,
+  items: SyllabusItem[],
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId || items.length === 0) return false;
+  try {
+    const now = new Date().toISOString();
+    const rows = items.map((item) => ({
+      user_id: userId,
+      id: item.id,
+      parent_id: item.parentId || null,
+      title: item.title,
+      due_date: item.dueDate || null,
+      completed: Boolean(item.completed),
+      sort_order: typeof item.order === "number" ? item.order : 0,
+      topic_key: item.topicKey || null,
+      updated_at: item.updatedAt || now,
+    }));
+    const { error } = await supabase
+      .from("syllabus_topics")
+      .upsert(rows, { onConflict: "user_id,id" });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveUserSyllabusToSupabase(
   userId: string,
   items: SyllabusItem[],
@@ -99,11 +127,8 @@ export async function saveUserVocabCardsToSupabase(
   if (!supabase) return false;
   try {
     if (cards.length === 0) {
-      const { error } = await supabase
-        .from("vocab_cards")
-        .delete()
-        .eq("user_id", userId);
-      return !error;
+      // Never wipe all remote vocab cards during a bulk sync; deletions must be explicit.
+      return true;
     }
 
     const rows = cards.map((card) => ({
@@ -120,22 +145,6 @@ export async function saveUserVocabCardsToSupabase(
       .from("vocab_cards")
       .upsert(rows, { onConflict: "user_id,id" });
     if (error) return false;
-
-    const { data: existingRows } = await supabase
-      .from("vocab_cards")
-      .select("id")
-      .eq("user_id", userId);
-    const keepIds = new Set(cards.map((c) => c.id));
-    const staleIds = (existingRows || [])
-      .map((r) => r.id)
-      .filter((id) => !keepIds.has(id));
-    if (staleIds.length > 0) {
-      await supabase
-        .from("vocab_cards")
-        .delete()
-        .eq("user_id", userId)
-        .in("id", staleIds);
-    }
 
     return true;
   } catch {
