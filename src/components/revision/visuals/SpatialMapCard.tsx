@@ -16,13 +16,28 @@ interface SpatialMapCardProps {
   lang?: string;
 }
 
+function sanitizeSvg(raw: string): string {
+  return raw
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/<(iframe|object|embed|link|meta|base)[^>]*\/?>/gi, "")
+    .replace(/<\/(iframe|object|embed)>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(
+      /(href|xlink:href|src)\s*=\s*(["'])\s*(?:javascript:|vbscript:|data:text\/html)[^"']*\2/gi,
+      '$1="#"',
+    );
+}
+
 export function SpatialMapCard({ code, lang = "map" }: SpatialMapCardProps) {
   const [copied, setCopied] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
 
+  const trimmed = code.trim();
   const isSvg =
-    code.trim().startsWith("<svg") && code.trim().endsWith("</svg>");
+    /^<svg[\s>]/i.test(trimmed) && /<\/svg>$/i.test(trimmed);
+  const safeSvg = isSvg ? sanitizeSvg(trimmed) : "";
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code);
@@ -74,7 +89,7 @@ export function SpatialMapCard({ code, lang = "map" }: SpatialMapCardProps) {
         {isSvg ? (
           <div
             className="max-w-full [&_svg]:max-w-full [&_svg]:h-auto"
-            dangerouslySetInnerHTML={{ __html: code }}
+            dangerouslySetInnerHTML={{ __html: safeSvg }}
           />
         ) : (
           <pre className="font-mono text-xs sm:text-[13px] leading-relaxed text-emerald-400 whitespace-pre">
@@ -129,7 +144,7 @@ export function SpatialMapCard({ code, lang = "map" }: SpatialMapCardProps) {
                 className="max-w-full"
               >
                 {isSvg ? (
-                  <div dangerouslySetInnerHTML={{ __html: code }} />
+                  <div dangerouslySetInnerHTML={{ __html: safeSvg }} />
                 ) : (
                   <pre className="font-mono text-sm leading-relaxed text-emerald-400 whitespace-pre">
                     {code}

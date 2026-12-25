@@ -127,11 +127,8 @@ export async function saveUserVocabCardsToSupabase(
   if (!supabase) return false;
   try {
     if (cards.length === 0) {
-      const { error } = await supabase
-        .from("vocab_cards")
-        .delete()
-        .eq("user_id", userId);
-      return !error;
+      // Never wipe all remote vocab cards during a bulk sync; deletions must be explicit.
+      return true;
     }
 
     const rows = cards.map((card) => ({
@@ -148,22 +145,6 @@ export async function saveUserVocabCardsToSupabase(
       .from("vocab_cards")
       .upsert(rows, { onConflict: "user_id,id" });
     if (error) return false;
-
-    const { data: existingRows } = await supabase
-      .from("vocab_cards")
-      .select("id")
-      .eq("user_id", userId);
-    const keepIds = new Set(cards.map((c) => c.id));
-    const staleIds = (existingRows || [])
-      .map((r) => r.id)
-      .filter((id) => !keepIds.has(id));
-    if (staleIds.length > 0) {
-      await supabase
-        .from("vocab_cards")
-        .delete()
-        .eq("user_id", userId)
-        .in("id", staleIds);
-    }
 
     return true;
   } catch {
