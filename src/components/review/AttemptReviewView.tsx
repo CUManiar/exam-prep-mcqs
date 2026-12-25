@@ -50,15 +50,46 @@ interface AttemptReviewViewProps {
 }
 
 const MISTAKE_CAUSES = [
-  { key: "1", label: "Concept gap" },
-  { key: "2", label: "Recall" },
-  { key: "3", label: "Misread" },
-  { key: "4", label: "Elimination" },
-  { key: "5", label: "Guess" },
-  { key: "6", label: "Time pressure" },
-  { key: "7", label: "Wrong mark" },
-  { key: "8", label: "Not read" },
+  {
+    key: "1",
+    label: "Concept / Not read",
+    hint: "Concept gap + Not read — Learn the topic (new study)",
+  },
+  {
+    key: "2",
+    label: "Recall",
+    hint: "Forgot something you studied — Revise / spaced repetition",
+  },
+  {
+    key: "3",
+    label: "Silly slip",
+    hint: "Misread + Wrong mark + Time pressure — Slow down & check option/qualifiers",
+  },
+  {
+    key: "4",
+    label: "Elimination",
+    hint: "Narrowed wrong — Sharpen 50:50 & trap logic",
+  },
+  {
+    key: "5",
+    label: "Bad guess",
+    hint: "Pure guess — Skip below breakeven",
+  },
 ] as const;
+
+const LEGACY_MISTAKE_CAUSE_MAP: Record<string, string> = {
+  "Concept gap": "Concept / Not read",
+  "Not read": "Concept / Not read",
+  Misread: "Silly slip",
+  "Wrong mark": "Silly slip",
+  "Time pressure": "Silly slip",
+  Guess: "Bad guess",
+};
+
+function normalizeMistakeCause(raw?: string): string {
+  if (!raw) return "";
+  return LEGACY_MISTAKE_CAUSE_MAP[raw] || raw;
+}
 
 export function AttemptReviewView({
   attempt,
@@ -762,9 +793,12 @@ export function AttemptReviewView({
         const currentAns = attempt.answers[activeQuestionNo];
         if (!currentAns) return;
         const matchedCause = MISTAKE_CAUSES.find((c) => c.key === key);
+        const normalizedCurrent = normalizeMistakeCause(
+          currentAns.mistakeCause,
+        );
         const nextCause =
           key === "0" ||
-          (matchedCause && currentAns.mistakeCause === matchedCause.label)
+          (matchedCause && normalizedCurrent === matchedCause.label)
             ? undefined
             : matchedCause?.label;
         onUpdate({
@@ -1375,7 +1409,9 @@ export function AttemptReviewView({
               attempt.answers[activeQuestionNo]?.isCorrect === false &&
               (() => {
                 const currentAns = attempt.answers[activeQuestionNo];
-                const activeCause = currentAns.mistakeCause || "";
+                const activeCause = normalizeMistakeCause(
+                  currentAns.mistakeCause,
+                );
                 const detected = mistakeSignal(currentAns);
                 const setCause = (cause?: string) => {
                   onUpdate({
@@ -1407,7 +1443,7 @@ export function AttemptReviewView({
                           type="button"
                           onClick={() => setCause(cause.label)}
                           aria-pressed={isActive}
-                          title={`Press ${cause.key} to ${isActive ? "clear" : "select"} "${cause.label}"`}
+                          title={`${cause.hint}. Press ${cause.key} to ${isActive ? "clear" : "select"}.`}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
                             isActive
                               ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
