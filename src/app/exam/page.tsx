@@ -111,6 +111,7 @@ function ExamSessionContent() {
     (searchParams.get("mode") as "practice" | "mock") ||
     effectiveActiveDraft?.mode ||
     "mock";
+  const shuffleParam = searchParams.get("shuffle") === "1";
 
   const basePaper = papers.find((p) => p.id === paperId);
   const isCustomOrLocal = Boolean(
@@ -308,6 +309,7 @@ function ExamSessionContent() {
       paper={paper}
       mode={modeParam}
       initialDraft={resolvedDraft}
+      defaultShuffle={shuffleParam}
       onFinish={handleFinishExamSession}
       onExit={() => router.push("/papers")}
     />

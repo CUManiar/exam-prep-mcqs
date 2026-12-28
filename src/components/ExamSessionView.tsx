@@ -17,7 +17,17 @@ import {
   ActiveSessionDraft,
   ConfidenceLevel,
   SubjectiveAssessment,
+  ExamShuffleState,
 } from "../lib/types";
+import {
+  canShufflePaper,
+  createExamShuffleState,
+  getAdjacentOriginalQuestion,
+  getDisplayPositionForQuestion,
+  getQuestionOrderList,
+  getVisualOptionLabel,
+} from "../lib/shuffleUtils";
+import { isEphemeralPracticePaper } from "../lib/retestUtils";
 import {
   formatTimeSeconds,
   parseAnswerKeyDetailed,
@@ -97,6 +107,7 @@ interface ExamSessionViewProps {
   paper: QuestionPaper;
   mode: "practice" | "mock";
   initialDraft?: ActiveSessionDraft | null;
+  defaultShuffle?: boolean;
   onFinish: (attempt: Attempt) => void | Promise<void>;
   onExit: () => void;
 }
@@ -111,11 +122,12 @@ export function ExamSessionView({
   paper,
   mode,
   initialDraft,
+  defaultShuffle = false,
   onFinish,
   onExit,
 }: ExamSessionViewProps) {
   const router = useRouter();
-  const { currentUser } = useApp();
+  const { currentUser, attempts } = useApp();
 
   const isolated = separatePractice(paper.id);
   const owner = currentUser?.id || "guest";
@@ -173,6 +185,24 @@ export function ExamSessionView({
   const [currentQuestion, setCurrentQuestion] = useState<number | null>(() => {
     return effectiveDraft?.currentQuestion ?? null;
   });
+  const [shuffleState, setShuffleState] = useState<ExamShuffleState | null>(
+    () => effectiveDraft?.shuffleState ?? null,
+  );
+  const [shuffleEnabled, setShuffleEnabled] = useState<boolean>(() =>
+    Boolean(effectiveDraft?.shuffleState?.enabled ?? defaultShuffle),
+  );
+  const isReattemptPaper = useMemo(
+    () => attempts.some((a) => a.paperId === paper.id),
+    [attempts, paper.id],
+  );
+  const paperCanShuffle = useMemo(
+    () =>
+      canShufflePaper(effectivePaper) &&
+      (isReattemptPaper ||
+        defaultShuffle ||
+        isEphemeralPracticePaper(effectivePaper)),
+    [effectivePaper, isReattemptPaper, defaultShuffle],
+  );
   const [answers, setAnswers] = useState<Record<number, QuestionAnswer>>(() => {
     if (
       effectiveDraft?.answers &&
@@ -465,14 +495,28 @@ export function ExamSessionView({
       if (deltaX < 0) {
         // Swipe Left: Next question
         if (currentQuestion === null) {
-          navigateToQuestion(1);
-        } else if (currentQuestion < paper.totalQuestions) {
-          navigateToQuestion(currentQuestion + 1);
+          navigateToQuestion(
+            getQuestionOrderList(shuffleState, paper.totalQuestions)[0] ?? 1,
+          );
+        } else {
+          const nextQ = getAdjacentOriginalQuestion(
+            shuffleState,
+            currentQuestion,
+            1,
+            paper.totalQuestions,
+          );
+          if (nextQ !== null) navigateToQuestion(nextQ);
         }
       } else {
         // Swipe Right: Previous question
-        if (currentQuestion !== null && currentQuestion > 1) {
-          navigateToQuestion(currentQuestion - 1);
+        if (currentQuestion !== null) {
+          const prevQ = getAdjacentOriginalQuestion(
+            shuffleState,
+            currentQuestion,
+            -1,
+            paper.totalQuestions,
+          );
+          if (prevQ !== null) navigateToQuestion(prevQ);
         }
       }
     }
@@ -905,10 +949,15 @@ export function ExamSessionView({
       if (
         (mode === "mock" || (mode === "practice" && isMarkdownPaper)) &&
         autoAdvance &&
-        !wasDeselecting &&
-        qNo < paper.totalQuestions
+        !wasDeselecting
       ) {
-        setCurrentQuestion(qNo + 1);
+        const nextQ = getAdjacentOriginalQuestion(
+          shuffleState,
+          qNo,
+          1,
+          paper.totalQuestions,
+        );
+        if (nextQ !== null) setCurrentQuestion(nextQ);
       }
     },
     [
@@ -917,6 +966,7 @@ export function ExamSessionView({
       autoAdvance,
       paper.totalQuestions,
       getCorrectAnswerForQ,
+      shuffleState,
     ],
   );
 
@@ -1289,14 +1339,16 @@ export function ExamSessionView({
       // Previous Question: ArrowLeft or J (J is to the left of K)
       if (e.key === "ArrowLeft" || key === "J") {
         e.preventDefault();
+        const order = getQuestionOrderList(shuffleState, paper.totalQuestions);
+        const curIdx = order.indexOf(currentQuestion);
         if (filterMode === "all") {
-          if (currentQuestion > 1) {
-            navigateToQuestion(currentQuestion - 1);
+          if (curIdx > 0) {
+            navigateToQuestion(order[curIdx - 1]);
           }
         } else {
-          for (let qNo = currentQuestion - 1; qNo >= 1; qNo--) {
-            if (matchesFilter(qNo)) {
-              navigateToQuestion(qNo);
+          for (let i = curIdx - 1; i >= 0; i--) {
+            if (matchesFilter(order[i])) {
+              navigateToQuestion(order[i]);
               break;
             }
           }
@@ -1307,14 +1359,16 @@ export function ExamSessionView({
       // Next Question: ArrowRight or K (K is to the right of J)
       if (e.key === "ArrowRight" || key === "K") {
         e.preventDefault();
+        const order = getQuestionOrderList(shuffleState, paper.totalQuestions);
+        const curIdx = order.indexOf(currentQuestion);
         if (filterMode === "all") {
-          if (currentQuestion < paper.totalQuestions) {
-            navigateToQuestion(currentQuestion + 1);
+          if (curIdx >= 0 && curIdx < order.length - 1) {
+            navigateToQuestion(order[curIdx + 1]);
           }
         } else {
-          for (let qNo = currentQuestion + 1; qNo <= paper.totalQuestions; qNo++) {
-            if (matchesFilter(qNo)) {
-              navigateToQuestion(qNo);
+          for (let i = curIdx + 1; i < order.length; i++) {
+            if (matchesFilter(order[i])) {
+              navigateToQuestion(order[i]);
               break;
             }
           }
@@ -1402,6 +1456,7 @@ export function ExamSessionView({
         idleTimeSeconds,
         pausedAt: isPaused ? new Date().toISOString() : "",
         isExited: false,
+        shuffleState: shuffleState ?? undefined,
         ...overrides,
       };
       // Local storage keeps the current tab resilient. Authenticated users
@@ -1433,6 +1488,7 @@ export function ExamSessionView({
       idleTimeSeconds,
       isPaused,
       currentUser?.id,
+      shuffleState,
     ],
   );
 
@@ -1572,10 +1628,10 @@ export function ExamSessionView({
     (a) => (a.changesCount || 0) > 0,
   ).length;
 
-  // Filtered question numbers for the grid
-  const filteredQuestionNumbers = Array.from(
-    { length: paper.totalQuestions },
-    (_, i) => i + 1,
+  // Filtered question numbers for the grid (respects active shuffle order)
+  const filteredQuestionNumbers = getQuestionOrderList(
+    shuffleState,
+    paper.totalQuestions,
   ).filter((qNo) => {
     const a = answers[qNo];
     if (filterMode === "attempted") return isQuestionAnswered(a);
@@ -2284,7 +2340,36 @@ export function ExamSessionView({
                   onUpdateAnswer={handleUpdateAnswer}
                   onClearOption={handleClearSelection}
                   onNavigateQuestion={navigateToQuestion}
-                  onStartExam={() => navigateToQuestion(1)}
+                  onStartExam={() => {
+                    if (paperCanShuffle && shuffleEnabled) {
+                      const nextShuffle =
+                        shuffleState?.enabled
+                          ? shuffleState
+                          : createExamShuffleState(effectivePaper, {
+                              shuffleQuestions: true,
+                              shuffleOptions: true,
+                            });
+                      setShuffleState(nextShuffle);
+                      const firstQ = nextShuffle.questionOrder[0] ?? 1;
+                      persistSessionDraft({
+                        shuffleState: nextShuffle,
+                        currentQuestion: firstQ,
+                      });
+                      navigateToQuestion(firstQ);
+                    } else {
+                      setShuffleState(null);
+                      persistSessionDraft({
+                        shuffleState: undefined,
+                        currentQuestion: 1,
+                      });
+                      navigateToQuestion(1);
+                    }
+                  }}
+                  shuffleState={shuffleState}
+                  canShuffle={paperCanShuffle}
+                  isReattempt={isReattemptPaper}
+                  shuffleEnabled={shuffleEnabled}
+                  onToggleShuffle={() => setShuffleEnabled((prev) => !prev)}
                   onToggleFlag={() =>
                     currentQuestion !== null &&
                     handleToggleFlag(currentQuestion)
@@ -3641,6 +3726,20 @@ export function ExamSessionView({
                         " ring-2 ring-indigo-600 border-indigo-600 scale-105 font-bold";
                     }
 
+                    const displayQNo = getDisplayPositionForQuestion(
+                      shuffleState,
+                      qNo,
+                      paper.totalQuestions,
+                    );
+                    const visualSelected = q?.selected
+                      ? getVisualOptionLabel(
+                          shuffleState,
+                          qNo,
+                          q.selected,
+                          paletteQuestionData?.options,
+                        )
+                      : "";
+
                     return (
                       <button
                         key={qNo}
@@ -3653,12 +3752,12 @@ export function ExamSessionView({
                         title={
                           q?.selected
                             ? paletteQuestionHasOptions
-                              ? `Question ${qNo} (Selected: Option ${q.selected}${q.confidence ? ` - ${q.confidence}` : ""})`
-                              : `Question ${qNo} (Answer recorded${q.confidence ? ` - ${q.confidence}` : ""})`
-                            : `Question ${qNo} (Unattempted)`
+                              ? `Question ${displayQNo}${shuffleState?.enabled ? ` (Orig Q${qNo})` : ""} (Selected: Option ${visualSelected}${q.confidence ? ` - ${q.confidence}` : ""})`
+                              : `Question ${displayQNo}${shuffleState?.enabled ? ` (Orig Q${qNo})` : ""} (Answer recorded${q.confidence ? ` - ${q.confidence}` : ""})`
+                            : `Question ${displayQNo}${shuffleState?.enabled ? ` (Orig Q${qNo})` : ""} (Unattempted)`
                         }
                       >
-                        <span className="font-bold leading-none">{qNo}</span>
+                        <span className="font-bold leading-none">{displayQNo}</span>
                         {q?.selected && paletteQuestionHasOptions && (
                           <span
                             className={`inline-flex items-center justify-center min-w-[18px] sm:min-w-[20px] h-5 sm:h-5.5 px-1 rounded-md text-xs sm:text-[13px] font-black uppercase leading-none shadow-xs border ${
@@ -3667,7 +3766,7 @@ export function ExamSessionView({
                                 : "bg-white text-slate-900 border-black/15"
                             }`}
                           >
-                            {q.selected}
+                            {visualSelected}
                           </span>
                         )}
                         {q?.note && (
@@ -4834,6 +4933,20 @@ export function ExamSessionView({
                       " ring-2 ring-indigo-600 border-indigo-600 font-bold scale-105";
                   }
 
+                  const displayQNo = getDisplayPositionForQuestion(
+                    shuffleState,
+                    qNo,
+                    paper.totalQuestions,
+                  );
+                  const visualSelected = q?.selected
+                    ? getVisualOptionLabel(
+                        shuffleState,
+                        qNo,
+                        q.selected,
+                        paletteQuestionData?.options,
+                      )
+                    : "";
+
                   return (
                     <button
                       key={qNo}
@@ -4844,7 +4957,7 @@ export function ExamSessionView({
                       }}
                       className={`relative flex h-11 items-center justify-center gap-1 rounded-xl border text-xs transition-all ${badgeColor}`}
                     >
-                      <span className="font-bold leading-none">{qNo}</span>
+                      <span className="font-bold leading-none">{displayQNo}</span>
                       {q?.selected && paletteQuestionHasOptions && (
                         <span
                           className={`inline-flex items-center justify-center min-w-[18px] h-5 px-1 rounded-md text-[11px] font-black uppercase leading-none shadow-xs border ${
@@ -4853,7 +4966,7 @@ export function ExamSessionView({
                               : "bg-white text-slate-900 border-black/15"
                           }`}
                         >
-                          {q.selected}
+                          {visualSelected}
                         </span>
                       )}
                       {isFlagged && (

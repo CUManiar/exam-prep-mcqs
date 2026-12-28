@@ -734,7 +734,7 @@ export function AttemptReviewView({
 
       const key = e.key;
 
-      if (key === "j" || key === "J") {
+      if (key === "j" || key === "J" || key === "ArrowLeft") {
         if (isMarkdownPaper && showPaperSplit && reviewViewMode === "all") {
           return;
         }
@@ -742,7 +742,7 @@ export function AttemptReviewView({
           e.preventDefault();
           handleNavigatePrev();
         }
-      } else if (key === "k" || key === "K") {
+      } else if (key === "k" || key === "K" || key === "ArrowRight") {
         if (isMarkdownPaper && showPaperSplit && reviewViewMode === "all") {
           return;
         }
@@ -750,6 +750,21 @@ export function AttemptReviewView({
           e.preventDefault();
           handleNavigateNext();
         }
+      } else if (
+        (key === "ArrowUp" || key === "ArrowDown") &&
+        isMarkdownPaper &&
+        showPaperSplit &&
+        reviewViewMode === "all"
+      ) {
+        const scroller = reviewSectionRef.current?.querySelector<HTMLElement>(
+          "[data-review-scroll-canvas]",
+        );
+        if (!scroller) return;
+        e.preventDefault();
+        scroller.scrollBy({
+          top: key === "ArrowUp" ? -160 : 160,
+          behavior: "smooth",
+        });
       } else if (key === "r" || key === "R") {
         e.preventDefault();
         handleToggleReviewed(activeQuestionNo);
@@ -787,12 +802,18 @@ export function AttemptReviewView({
         setFiltersVisible(false);
       } else if (
         attempt.category === "prelims" &&
-        attempt.answers[activeQuestionNo]?.isCorrect === false &&
+        (() => {
+          const a = attempt.answers[activeQuestionNo];
+          const isSkipped = !a || !a.selected || !a.selected.trim();
+          return a?.isCorrect === false || isSkipped;
+        })() &&
         (key === "0" || MISTAKE_CAUSES.some((c) => c.key === key))
       ) {
         e.preventDefault();
-        const currentAns = attempt.answers[activeQuestionNo];
-        if (!currentAns) return;
+        const currentAns = attempt.answers[activeQuestionNo] || {
+          questionNo: activeQuestionNo,
+          selected: null,
+        };
         const matchedCause = MISTAKE_CAUSES.find((c) => c.key === key);
         const normalizedCurrent = normalizeMistakeCause(
           currentAns.mistakeCause,
@@ -925,6 +946,7 @@ export function AttemptReviewView({
   const handleStartMistakeReTest = (
     selectedQuestions: QuestionAnswer[],
     mode: "practice" | "mock",
+    shuffle = false,
   ) => {
     if (!matchedPaper || selectedQuestions.length === 0) return;
     const retestPaper = createMistakeReTestPaper(
@@ -932,6 +954,12 @@ export function AttemptReviewView({
       selectedQuestions,
     );
     saveEphemeralPracticePaper(retestPaper);
+    if (shuffle) {
+      router.push(
+        `/exam?paperId=${encodeURIComponent(retestPaper.id)}&mode=${mode}&shuffle=1`,
+      );
+      return;
+    }
     handleStartExam(retestPaper, mode);
   };
 
@@ -1407,9 +1435,16 @@ export function AttemptReviewView({
 
             {attempt.category === "prelims" &&
               !(hasActiveFilters && filteredQuestions.length === 0) &&
-              attempt.answers[activeQuestionNo]?.isCorrect === false &&
               (() => {
-                const currentAns = attempt.answers[activeQuestionNo];
+                const a = attempt.answers[activeQuestionNo];
+                const isSkipped = !a || !a.selected || !a.selected.trim();
+                return a?.isCorrect === false || isSkipped;
+              })() &&
+              (() => {
+                const currentAns = attempt.answers[activeQuestionNo] || {
+                  questionNo: activeQuestionNo,
+                  selected: null,
+                };
                 const activeCause = normalizeMistakeCause(
                   currentAns.mistakeCause,
                 );

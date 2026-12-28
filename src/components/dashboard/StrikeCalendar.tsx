@@ -397,8 +397,8 @@ export function StrikeCalendar({
       </div>
 
       {/* 7-column calendar grid */}
-      <div className="w-full min-w-0 overflow-hidden">
-        <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 sm:mb-2 text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+      <div className="w-full min-w-0">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 px-1 mb-1.5 sm:mb-2 text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
           <span>Mon</span>
           <span>Tue</span>
           <span>Wed</span>
@@ -408,7 +408,7 @@ export function StrikeCalendar({
           <span className="text-rose-400 font-extrabold">Sun</span>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 p-1">
           {calendarDays.map((day) => {
             const hasActivity = day.mcqCount > 0;
 
