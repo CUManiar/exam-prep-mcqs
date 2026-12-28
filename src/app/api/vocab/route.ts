@@ -9,38 +9,12 @@ import {
 import {
   discoverAnthropicModels,
   discoverGeminiModels,
-  discoverGroqModels as discoverGroqModelsShared,
+  discoverGroqModels,
   discoverOpenAIModels,
+  parseJsonFromText,
 } from "../../../lib/aiProviders";
 
 export const runtime = "nodejs";
-
-/** Helper to extract JSON from AI response */
-function parseJsonFromText(rawText: string): any {
-  let cleaned = rawText.trim();
-  if (cleaned.startsWith("```json")) {
-    cleaned = cleaned.replace(/^```json\s*/, "").replace(/\s*```$/, "");
-  } else if (cleaned.startsWith("```")) {
-    cleaned = cleaned.replace(/^```\s*/, "").replace(/\s*```$/, "");
-  }
-  try {
-    return JSON.parse(cleaned);
-  } catch (e) {
-    const firstBrace = cleaned.indexOf("{");
-    const lastBrace = cleaned.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-      try {
-        return JSON.parse(cleaned.substring(firstBrace, lastBrace + 1));
-      } catch (inner) {}
-    }
-    throw new Error("Could not parse structured response from AI.");
-  }
-}
-
-/** Wrapper preserving existing call signature */
-async function discoverGroqModels(apiKey: string): Promise<string[]> {
-  return discoverGroqModelsShared(apiKey, false);
-}
 
 /** Low-level caller for Gemini */
 async function callGeminiRaw(
@@ -529,6 +503,9 @@ Respond ONLY with a JSON object in this exact format:
 
       const raw = await executePrompt(prompt, providerConfig, 0.85);
       const parsed = parseJsonFromText(raw);
+      if (!parsed) {
+        throw new Error("Could not parse structured response from AI.");
+      }
 
       if (Array.isArray(parsed.options)) {
         // Ensure the target word is included

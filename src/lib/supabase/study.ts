@@ -268,20 +268,6 @@ export async function fetchUserMainsSessionsFromSupabase(
       });
     }
 
-    const { data: profileData } = await supabase
-      .from("profiles")
-      .select("mains_sessions")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (profileData && Array.isArray(profileData.mains_sessions)) {
-      return [...profileData.mains_sessions].sort(
-        (a, b) =>
-          new Date(b.updatedAt || 0).getTime() -
-          new Date(a.updatedAt || 0).getTime(),
-      );
-    }
-
     return [];
   } catch (err) {
     console.warn("Failed fetching mains sessions from Supabase:", err);

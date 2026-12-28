@@ -14,16 +14,11 @@ import { generatePaperPerformanceReport } from "../../../../lib/revisionDossiers
 import {
   discoverAnthropicModels,
   discoverGeminiModels,
-  discoverGroqModels as discoverGroqModelsShared,
+  discoverGroqModels,
   discoverOpenAIModels,
 } from "../../../../lib/aiProviders";
 
 export const runtime = "nodejs";
-
-/** Wrapper preserving existing call signature */
-async function discoverGroqModels(apiKey: string): Promise<string[]> {
-  return discoverGroqModelsShared(apiKey, false);
-}
 
 /** Generic chat execution on OpenAI-compatible providers using discovered models */
 async function callOpenAICompatible(
