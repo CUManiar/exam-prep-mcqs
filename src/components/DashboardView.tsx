@@ -126,7 +126,7 @@ export function DashboardView({
   >("objective");
   const [dashboardSection, setDashboardSection] = useState<
     "overview" | "daily-prep" | "diagnostics"
-  >("overview");
+  >("diagnostics");
 
   const paperMap = useMemo(
     () => new Map(papers.map((p) => [p.id, p])),
@@ -498,6 +498,12 @@ export function DashboardView({
             {(
               [
                 {
+                  id: "diagnostics",
+                  label: "Insights",
+                  desc: "Predictions, trends and calendar",
+                  icon: BarChart3,
+                },
+                {
                   id: "overview",
                   label: "Overview",
                   desc: "Readiness and recent tests",
@@ -508,12 +514,6 @@ export function DashboardView({
                   label: "Daily prep",
                   desc: "Goals, study log, quiz and recall",
                   icon: BookOpenCheck,
-                },
-                {
-                  id: "diagnostics",
-                  label: "Insights",
-                  desc: "Predictions, trends and calendar",
-                  icon: BarChart3,
                 },
               ] as const
             ).map((tab) => {
