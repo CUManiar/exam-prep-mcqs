@@ -734,7 +734,7 @@ export function AttemptReviewView({
 
       const key = e.key;
 
-      if (key === "j" || key === "J") {
+      if (key === "j" || key === "J" || key === "ArrowLeft") {
         if (isMarkdownPaper && showPaperSplit && reviewViewMode === "all") {
           return;
         }
@@ -742,7 +742,7 @@ export function AttemptReviewView({
           e.preventDefault();
           handleNavigatePrev();
         }
-      } else if (key === "k" || key === "K") {
+      } else if (key === "k" || key === "K" || key === "ArrowRight") {
         if (isMarkdownPaper && showPaperSplit && reviewViewMode === "all") {
           return;
         }
@@ -750,6 +750,21 @@ export function AttemptReviewView({
           e.preventDefault();
           handleNavigateNext();
         }
+      } else if (
+        (key === "ArrowUp" || key === "ArrowDown") &&
+        isMarkdownPaper &&
+        showPaperSplit &&
+        reviewViewMode === "all"
+      ) {
+        const scroller = reviewSectionRef.current?.querySelector<HTMLElement>(
+          "[data-review-scroll-canvas]",
+        );
+        if (!scroller) return;
+        e.preventDefault();
+        scroller.scrollBy({
+          top: key === "ArrowUp" ? -160 : 160,
+          behavior: "smooth",
+        });
       } else if (key === "r" || key === "R") {
         e.preventDefault();
         handleToggleReviewed(activeQuestionNo);
