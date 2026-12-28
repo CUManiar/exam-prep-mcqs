@@ -70,6 +70,7 @@ function ClozeAnswerInput({
   const [draft, setDraft] = useState<string>(initialValue);
   const draftRef = useRef<string>(initialValue);
   const savedRef = useRef<string>(initialValue);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const onSaveRef = useRef(onSave);
   useEffect(() => {
     onSaveRef.current = onSave;
@@ -80,6 +81,20 @@ function ClozeAnswerInput({
     draftRef.current = initialValue;
     savedRef.current = initialValue;
   }, [initialValue, questionNo]);
+
+  // Auto-focus the answer input on test start and when moving to a new question
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      try {
+        el.setSelectionRange(len, len);
+      } catch {}
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [questionNo]);
 
   const handleFlush = useCallback(() => {
     const current = draftRef.current.trim();
@@ -113,6 +128,7 @@ function ClozeAnswerInput({
         </span>
       </div>
       <textarea
+        ref={textareaRef}
         id={`cloze-answer-${questionNo}`}
         value={draft}
         onChange={(event) => {
