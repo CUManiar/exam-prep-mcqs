@@ -15,7 +15,16 @@ import type {
   QuestionPaper,
   QuestionAnswer,
   ConfidenceLevel,
+  ExamShuffleState,
 } from "../lib/types";
+import {
+  getAdjacentOriginalQuestion,
+  getDisplayOptionLetter,
+  getDisplayPositionForQuestion,
+  getOrderedOptionKeys,
+  getVisualOptionLabel,
+  shouldKeepOptionsFixed,
+} from "../lib/shuffleUtils";
 import { MatchingItemsTable } from "./MatchingItemsTable";
 import { HtmlExplanation } from "./HtmlExplanation";
 import { InlineQuestionAiChat } from "./InlineQuestionAiChat";
@@ -35,6 +44,7 @@ import {
   History,
   Grid3X3,
   Edit3,
+  Shuffle,
 } from "lucide-react";
 
 interface InteractiveQuestionCardProps {
@@ -54,6 +64,11 @@ interface InteractiveQuestionCardProps {
   onOpenPalette?: () => void;
   onOpenScratchpad?: () => void;
   hasScratchpadNote?: boolean;
+  shuffleState?: ExamShuffleState | null;
+  canShuffle?: boolean;
+  isReattempt?: boolean;
+  shuffleEnabled?: boolean;
+  onToggleShuffle?: () => void;
 }
 
 interface ClozeAnswerInputProps {
@@ -177,6 +192,11 @@ export function InteractiveQuestionCard({
   onOpenPalette,
   onOpenScratchpad,
   hasScratchpadNote,
+  shuffleState,
+  canShuffle = false,
+  isReattempt = false,
+  shuffleEnabled = false,
+  onToggleShuffle,
 }: InteractiveQuestionCardProps) {
   const [showExplanationManual, setShowExplanationManual] =
     useState<boolean>(false);
@@ -282,12 +302,62 @@ export function InteractiveQuestionCard({
             </span>
           </div>
 
+          {/* Optional Shuffle Toggle (zero mutation, zero duplication) */}
+          {canShuffle && onToggleShuffle && (
+            <button
+              type="button"
+              onClick={onToggleShuffle}
+              aria-pressed={shuffleEnabled}
+              className={`w-full rounded-2xl border p-4 text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                shuffleEnabled
+                  ? "border-indigo-400 bg-indigo-50/80 ring-2 ring-indigo-500/20"
+                  : "border-slate-200 bg-slate-50/60 hover:bg-slate-100/70"
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                    shuffleEnabled
+                      ? "bg-indigo-600 text-white border-indigo-700"
+                      : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  <Shuffle className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">
+                      Shuffle questions &amp; options
+                    </span>
+                    {isReattempt && (
+                      <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        Re-attempt
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
+                    Randomizes display order only. Original paper, answer key, and solutions stay untouched and exact.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider border transition-colors ${
+                  shuffleEnabled
+                    ? "bg-indigo-600 text-white border-indigo-700"
+                    : "bg-white text-slate-600 border-slate-300"
+                }`}
+              >
+                {shuffleEnabled ? "ON" : "OFF"}
+              </span>
+            </button>
+          )}
+
           {/* Start Action */}
           <button
             onClick={onStartExam}
             className="w-full rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white py-3.5 px-6 font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>Begin</span>
+            <span>{shuffleEnabled ? "Begin Shuffled" : "Begin"}</span>
             <ArrowRight className="h-4 w-4" />
             <kbd className="hidden sm:inline-block rounded bg-indigo-500/80 border border-indigo-400/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-50">
               Enter
@@ -343,6 +413,38 @@ export function InteractiveQuestionCard({
         getSubjectiveQuestionMaxMarks(currentQuestion || 1, paper)
       : qData.maxMarks;
 
+  const isShuffled = Boolean(shuffleState?.enabled);
+  const displayQNo = getDisplayPositionForQuestion(
+    shuffleState,
+    currentQuestion,
+    paper.totalQuestions,
+  );
+  const orderedOptionKeys = getOrderedOptionKeys(
+    shuffleState,
+    currentQuestion,
+    qData.options,
+  );
+  const optionsFixedDueToPosition =
+    isShuffled && hasOptions && shouldKeepOptionsFixed(qData.options);
+  const visualSelectedOpt = selectedOpt
+    ? getVisualOptionLabel(shuffleState, currentQuestion, selectedOpt, qData.options)
+    : null;
+  const visualCorrectOpt = correctOpt
+    ? getVisualOptionLabel(shuffleState, currentQuestion, correctOpt, qData.options)
+    : null;
+  const prevOrigQNo = getAdjacentOriginalQuestion(
+    shuffleState,
+    currentQuestion,
+    -1,
+    paper.totalQuestions,
+  );
+  const nextOrigQNo = getAdjacentOriginalQuestion(
+    shuffleState,
+    currentQuestion,
+    1,
+    paper.totalQuestions,
+  );
+
   // In Practice mode, show explanation automatically once answered or manually requested
   const shouldShowExplanation =
     mode === "practice" &&
@@ -363,11 +465,20 @@ export function InteractiveQuestionCard({
         <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center justify-center px-3 py-1 rounded-xl bg-indigo-600 text-white font-black text-xs shadow-xs">
-              Q{currentQuestion}
+              Q{displayQNo}
             </span>
             <span className="text-xs font-semibold text-slate-500">
               of {paper.totalQuestions}
             </span>
+            {isShuffled && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200"
+                title={`Display position ${displayQNo} corresponds to original Question ${currentQuestion}`}
+              >
+                <Shuffle className="h-2.5 w-2.5" />
+                <span>Orig Q{currentQuestion}</span>
+              </span>
+            )}
             {paper.examType === "subjective" ? (
               <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
                 Subjective
@@ -438,7 +549,7 @@ export function InteractiveQuestionCard({
                     <CheckCircle2 className="h-3.5 w-3.5 text-indigo-600" />
                     <span>
                       {hasOptions
-                        ? `Option ${selectedOpt} Selected`
+                        ? `Option ${visualSelectedOpt || selectedOpt} Selected`
                         : "Answer recorded"}
                     </span>
                   </>
@@ -579,10 +690,11 @@ export function InteractiveQuestionCard({
             <div
               className={`grid grid-cols-1 gap-2 ${Object.values(qData.options ?? {}).every((text) => text.length <= 42) ? "sm:grid-cols-2" : ""}`}
             >
-              {["A", "B", "C", "D"].map((optKey) => {
-                const optText = qData.options?.[optKey] || `Option ${optKey}`;
-                const isSelected = selectedOpt === optKey;
-                const isOptionCorrect = correctOpt === optKey;
+              {orderedOptionKeys.map((origOptKey, idx) => {
+                const visualLetter = getDisplayOptionLetter(idx);
+                const optText = qData.options?.[origOptKey] || `Option ${origOptKey}`;
+                const isSelected = selectedOpt === origOptKey;
+                const isOptionCorrect = correctOpt === origOptKey;
 
                 let cardStyle =
                   "border-slate-200 hover:border-indigo-300 hover:bg-slate-50/80 text-slate-800 bg-white";
@@ -611,16 +723,16 @@ export function InteractiveQuestionCard({
 
                 return (
                   <button
-                    key={optKey}
+                    key={origOptKey}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => onSelectOption(currentQuestion, optKey)}
+                    onClick={() => onSelectOption(currentQuestion, origOptKey)}
                     className={`group w-full rounded-xl border p-2.5 sm:p-3 text-left transition-all duration-150 flex items-start gap-3.5 cursor-pointer shadow-2xs ${cardStyle}`}
                   >
                     <span
                       className={`inline-flex items-center justify-center h-7 w-7 rounded-xl font-black text-xs shrink-0 border transition-all mt-0.5 ${badgeStyle}`}
                     >
-                      {optKey}
+                      {visualLetter}
                     </span>
                     <div
                       className={`flex-1 ${optionTextSize} leading-relaxed self-center font-normal`}
@@ -732,11 +844,21 @@ export function InteractiveQuestionCard({
                       <>
                         Correct Option:{" "}
                         <strong className="text-emerald-700 font-bold">
-                          {correctOpt}
+                          {visualCorrectOpt || correctOpt}
                         </strong>
+                        {isShuffled && visualCorrectOpt !== correctOpt && (
+                          <span className="ml-1.5 text-slate-400">
+                            (Original: {correctOpt})
+                          </span>
+                        )}
                       </>
                     ) : (
                       "Reference explanation"
+                    )}
+                    {optionsFixedDueToPosition && (
+                      <span className="ml-2 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                        Options fixed
+                      </span>
                     )}
                   </span>
                 </div>
@@ -781,8 +903,10 @@ export function InteractiveQuestionCard({
       <div className="question-navigation sticky bottom-0 z-10 shrink-0 bg-slate-50 max-w-3xl w-full mx-auto pt-2 pb-2 flex items-center justify-between gap-2 sm:gap-3 border-t border-slate-200/80 mt-4 sm:mt-6">
         <button
           type="button"
-          disabled={currentQuestion <= 1}
-          onClick={() => onNavigateQuestion(Math.max(1, currentQuestion - 1))}
+          disabled={prevOrigQNo === null}
+          onClick={() =>
+            prevOrigQNo !== null && onNavigateQuestion(prevOrigQNo)
+          }
           className="flex items-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:pointer-events-none transition-colors shadow-2xs cursor-pointer"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -816,11 +940,9 @@ export function InteractiveQuestionCard({
 
         <button
           type="button"
-          disabled={currentQuestion >= paper.totalQuestions}
+          disabled={nextOrigQNo === null}
           onClick={() =>
-            onNavigateQuestion(
-              Math.min(paper.totalQuestions, currentQuestion + 1),
-            )
+            nextOrigQNo !== null && onNavigateQuestion(nextOrigQNo)
           }
           className="flex items-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs hover:shadow-sm disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer"
         >

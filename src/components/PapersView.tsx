@@ -22,6 +22,7 @@ import { getObjectiveQuestionFormat } from "../lib/attemptAnalytics";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
 import { useApp } from "../context/AppContext";
 import { PageHeader } from "./PageHeader";
+import { RandomTopicReattemptModal } from "./papers/RandomTopicReattemptModal";
 import { isRetestPaper } from "../lib/retestUtils";
 import {
   getSubjectiveScopeLabel,
@@ -61,6 +62,7 @@ import {
   Scale,
   RotateCcw,
   Target,
+  Shuffle,
 } from "lucide-react";
 
 interface PapersViewProps {
@@ -247,6 +249,7 @@ export function PapersView({
   } = useApp();
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
+  const [isRandomModalOpen, setIsRandomModalOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<
     "all" | "prelims" | "mains"
   >("all");
@@ -844,14 +847,25 @@ export function PapersView({
         title="Question Papers & Mock Tests"
         description="Comprehensive collection of UPSC Civil Services past exams and imported mock sets. Practice with instant feedback or simulate timed exam conditions."
         actions={
-          <button
-            type="button"
-            onClick={onNavigateUpload}
-            className="button-primary cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Upload Paper</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsRandomModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-600 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:text-white transition-colors shadow-2xs cursor-pointer"
+              title="Pull a random topic revision test or matching papers"
+            >
+              <Shuffle className="h-4 w-4" />
+              <span>Random Re-attempt</span>
+            </button>
+            <button
+              type="button"
+              onClick={onNavigateUpload}
+              className="button-primary cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Upload Paper</span>
+            </button>
+          </div>
         }
       />
 
@@ -2759,6 +2773,14 @@ export function PapersView({
         onClose={() => setViewingSolutionPaper(null)}
         pdfUrl={viewingSolutionPaper?.exsUrl}
         paperTitle={`${viewingSolutionPaper?.label || ""} - Solution Key`}
+      />
+
+      {/* Random Topic Re-attempt Add-on */}
+      <RandomTopicReattemptModal
+        isOpen={isRandomModalOpen}
+        onClose={() => setIsRandomModalOpen(false)}
+        papers={papers}
+        onStartPaper={onStartExam}
       />
     </div>
   );

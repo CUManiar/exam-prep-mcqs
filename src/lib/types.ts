@@ -161,6 +161,15 @@ export type ActivePage =
   | "syllabus"
   | "attempt-detail";
 
+export interface ExamShuffleState {
+  enabled: boolean;
+  /** Original question numbers in display order (length = totalQuestions). */
+  questionOrder: number[];
+  /** Maps original questionNo -> shuffled original option keys (e.g. ["C", "A", "D", "B"]). */
+  optionOrderByQuestion: Record<number, string[]>;
+  seed?: string;
+}
+
 export interface ActiveSessionDraft {
   paperId: string;
   paperLabel: string;
@@ -172,6 +181,7 @@ export interface ActiveSessionDraft {
   idleTimeSeconds?: number;
   pausedAt: string;
   isExited?: boolean;
+  shuffleState?: ExamShuffleState;
 }
 
 export type AppNotificationType = "result" | "paper" | "session" | "system";
