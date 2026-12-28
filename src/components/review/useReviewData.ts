@@ -651,7 +651,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
             : "Below Target"
           : isQualified
             ? "Qualified"
-            : "Not Qualified",
+            : "Revise Further",
         statusColor: isQualified
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
           : isSubjectiveAttempt
@@ -679,7 +679,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         targetScore: target,
         targetLabel: "33.3% (Qualifying)",
         diff,
-        status: isQualified ? "Qualified" : "Not Qualified",
+        status: isQualified ? "Qualified" : "Revise Further",
         statusColor: isQualified
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
           : "bg-rose-50 text-rose-800 border-rose-200",
