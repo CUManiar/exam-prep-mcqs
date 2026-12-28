@@ -27,6 +27,7 @@ import {
   getQuestionOrderList,
   getVisualOptionLabel,
 } from "../lib/shuffleUtils";
+import { isEphemeralPracticePaper } from "../lib/retestUtils";
 import {
   formatTimeSeconds,
   parseAnswerKeyDetailed,
@@ -195,8 +196,12 @@ export function ExamSessionView({
     [attempts, paper.id],
   );
   const paperCanShuffle = useMemo(
-    () => canShufflePaper(effectivePaper),
-    [effectivePaper],
+    () =>
+      canShufflePaper(effectivePaper) &&
+      (isReattemptPaper ||
+        defaultShuffle ||
+        isEphemeralPracticePaper(effectivePaper)),
+    [effectivePaper, isReattemptPaper, defaultShuffle],
   );
   const [answers, setAnswers] = useState<Record<number, QuestionAnswer>>(() => {
     if (

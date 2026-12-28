@@ -787,12 +787,18 @@ export function AttemptReviewView({
         setFiltersVisible(false);
       } else if (
         attempt.category === "prelims" &&
-        attempt.answers[activeQuestionNo]?.isCorrect === false &&
+        (() => {
+          const a = attempt.answers[activeQuestionNo];
+          const isSkipped = !a || !a.selected || !a.selected.trim();
+          return a?.isCorrect === false || isSkipped;
+        })() &&
         (key === "0" || MISTAKE_CAUSES.some((c) => c.key === key))
       ) {
         e.preventDefault();
-        const currentAns = attempt.answers[activeQuestionNo];
-        if (!currentAns) return;
+        const currentAns = attempt.answers[activeQuestionNo] || {
+          questionNo: activeQuestionNo,
+          selected: null,
+        };
         const matchedCause = MISTAKE_CAUSES.find((c) => c.key === key);
         const normalizedCurrent = normalizeMistakeCause(
           currentAns.mistakeCause,
@@ -1407,9 +1413,16 @@ export function AttemptReviewView({
 
             {attempt.category === "prelims" &&
               !(hasActiveFilters && filteredQuestions.length === 0) &&
-              attempt.answers[activeQuestionNo]?.isCorrect === false &&
               (() => {
-                const currentAns = attempt.answers[activeQuestionNo];
+                const a = attempt.answers[activeQuestionNo];
+                const isSkipped = !a || !a.selected || !a.selected.trim();
+                return a?.isCorrect === false || isSkipped;
+              })() &&
+              (() => {
+                const currentAns = attempt.answers[activeQuestionNo] || {
+                  questionNo: activeQuestionNo,
+                  selected: null,
+                };
                 const activeCause = normalizeMistakeCause(
                   currentAns.mistakeCause,
                 );
