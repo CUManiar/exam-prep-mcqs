@@ -931,6 +931,7 @@ export function AttemptReviewView({
   const handleStartMistakeReTest = (
     selectedQuestions: QuestionAnswer[],
     mode: "practice" | "mock",
+    shuffle = false,
   ) => {
     if (!matchedPaper || selectedQuestions.length === 0) return;
     const retestPaper = createMistakeReTestPaper(
@@ -938,6 +939,12 @@ export function AttemptReviewView({
       selectedQuestions,
     );
     saveEphemeralPracticePaper(retestPaper);
+    if (shuffle) {
+      router.push(
+        `/exam?paperId=${encodeURIComponent(retestPaper.id)}&mode=${mode}&shuffle=1`,
+      );
+      return;
+    }
     handleStartExam(retestPaper, mode);
   };
 

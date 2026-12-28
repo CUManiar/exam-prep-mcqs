@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Target, X, Play, Zap, Clock } from "lucide-react";
+import { Target, X, Play, Zap, Clock, Shuffle } from "lucide-react";
 import { QuestionAnswer, QuestionPaper } from "../../lib/types";
 
 interface MistakeReTestModalProps {
@@ -13,6 +13,7 @@ interface MistakeReTestModalProps {
   onStartReTest: (
     selectedQuestions: QuestionAnswer[],
     mode: "practice" | "mock",
+    shuffle?: boolean,
   ) => void;
 }
 
@@ -26,6 +27,7 @@ export function MistakeReTestModal({
 }: MistakeReTestModalProps) {
   const [includeSkipped, setIncludeSkipped] = useState(false);
   const [targetMode, setTargetMode] = useState<"practice" | "mock">("practice");
+  const [shuffleEnabled, setShuffleEnabled] = useState(true);
 
   if (!isOpen) return null;
 
@@ -188,6 +190,34 @@ export function MistakeReTestModal({
           </div>
         </div>
 
+        {/* Shuffle Toggle */}
+        <button
+          type="button"
+          onClick={() => setShuffleEnabled((prev) => !prev)}
+          aria-pressed={shuffleEnabled}
+          className={`w-full rounded-xl border p-3 text-left transition-all flex items-center justify-between gap-2 cursor-pointer ${
+            shuffleEnabled
+              ? "border-indigo-300 bg-indigo-50/70 ring-1 ring-indigo-400/50"
+              : "border-slate-200 bg-slate-50/60 hover:bg-slate-100"
+          }`}
+        >
+          <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+            <Shuffle
+              className={`h-3.5 w-3.5 ${shuffleEnabled ? "text-indigo-600" : "text-slate-400"}`}
+            />
+            <span>Shuffle questions &amp; options</span>
+          </span>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider border ${
+              shuffleEnabled
+                ? "bg-indigo-600 text-white border-indigo-700"
+                : "bg-white text-slate-500 border-slate-300"
+            }`}
+          >
+            {shuffleEnabled ? "ON" : "OFF"}
+          </span>
+        </button>
+
         {/* Actions */}
         <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
           <button
@@ -201,13 +231,16 @@ export function MistakeReTestModal({
             type="button"
             disabled={activeQuestions.length === 0}
             onClick={() => {
-              onStartReTest(activeQuestions, targetMode);
+              onStartReTest(activeQuestions, targetMode, shuffleEnabled);
               onClose();
             }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>Start Re-Test ({activeQuestions.length} Qs)</span>
+            <span>
+              Start Re-Test ({activeQuestions.length} Qs
+              {shuffleEnabled ? " · Shuffled" : ""})
+            </span>
           </button>
         </div>
       </div>
