@@ -1232,7 +1232,7 @@ export function LongitudinalTrendChart({
                     </div>
                     <div className="rounded-lg bg-white/80 border border-slate-200/80 px-2.5 py-1.5">
                       <span className="text-[10px] text-slate-400 block">
-                        {isSubjective ? "Needs Work" : "Negative Penalty"}
+                        {isSubjective ? "Revisit" : "Negative Penalty"}
                       </span>
                       <span
                         className={`font-mono font-bold ${isSubjective ? "text-amber-700" : "text-rose-600"}`}

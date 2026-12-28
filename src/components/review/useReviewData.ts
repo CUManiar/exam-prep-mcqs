@@ -664,7 +664,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
             : "bg-rose-500",
         message: isQualified
           ? `Met target benchmark by +${diff} pts (${val}${isPercentage ? "%" : " pts"} target).`
-          : `Short of target by ${Math.abs(diff)} pts (target ${val}${isPercentage ? "%" : " pts"}).`,
+          : `${Math.abs(diff)} pts to target (target ${val}${isPercentage ? "%" : " pts"}).`,
       };
     }
 

@@ -72,7 +72,7 @@ const MISTAKE_CAUSES = [
   },
   {
     key: "5",
-    label: "Bad guess",
+    label: "Wild guess",
     hint: "Pure guess — Skip below breakeven",
   },
 ] as const;
@@ -83,7 +83,8 @@ const LEGACY_MISTAKE_CAUSE_MAP: Record<string, string> = {
   Misread: "Silly slip",
   "Wrong mark": "Silly slip",
   "Time pressure": "Silly slip",
-  Guess: "Bad guess",
+  Guess: "Wild guess",
+  "Bad guess": "Wild guess",
 };
 
 function normalizeMistakeCause(raw?: string): string {

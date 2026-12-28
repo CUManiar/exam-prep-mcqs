@@ -170,7 +170,7 @@ export function SubjectiveAnalyticsSection({
                 pill: "text-amber-700 bg-amber-50 border-amber-200",
               },
               {
-                label: "Needs Work",
+                label: "Revisit",
                 count: bandStats.needsWork,
                 color: "bg-rose-500",
                 pill: "text-rose-700 bg-rose-50 border-rose-200",

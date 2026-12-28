@@ -237,7 +237,7 @@ export function QuestionPalette({
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-rose-500" />
-            {isSubjective ? "Needs Work" : "Wrong"}
+            {isSubjective ? "Revisit" : "Incorrect"}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
@@ -433,7 +433,7 @@ export function QuestionPalette({
                     <XCircle className="h-3 w-3 text-rose-600 shrink-0" />
                   )}
                   <span>
-                    {isSubjective ? "Needs Work" : "Wrong"} (
+                    {isSubjective ? "Revisit" : "Incorrect"} (
                     {expandedQuestion.subjectiveMarks !== undefined
                       ? expandedQuestion.subjectiveMarks > 0
                         ? `+${expandedQuestion.subjectiveMarks.toFixed(2)}`

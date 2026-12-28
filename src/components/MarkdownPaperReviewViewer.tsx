@@ -568,7 +568,7 @@ export function MarkdownPaperReviewViewer({
                           <XCircle className="h-3 w-3 text-rose-600" />
                         )}
                         <span>
-                          {isSubjPaper ? "Needs Work" : "Incorrect"} ·{" "}
+                          {isSubjPaper ? "Revisit" : "Incorrect"} ·{" "}
                           {ans?.subjectiveMarks !== undefined
                             ? ans.subjectiveMarks > 0
                               ? `+${Number(ans.subjectiveMarks.toFixed(2))}`
