@@ -61,7 +61,7 @@ export function SubjectiveAssessmentWidget({
     },
     {
       value: "needs-work" as const,
-      label: "Needs Work",
+      label: "Revisit",
       points: isSubjective
         ? `+${(value === "needs-work" && partialMarks !== undefined ? partialMarks : 0).toFixed(2)} pts`
         : penaltyMarks
@@ -112,7 +112,7 @@ export function SubjectiveAssessmentWidget({
               : value === "partial"
                 ? "Partial"
                 : value === "needs-work"
-                  ? "Needs Work"
+                  ? "Revisit"
                   : "No Attempt"}
           </span>
         )}

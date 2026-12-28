@@ -1071,11 +1071,22 @@ export function ExamSessionView({
       }
 
       const target = e.target as HTMLElement | null;
-      const isInputOrTextarea =
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable);
+      const activeEl =
+        typeof document !== "undefined"
+          ? (document.activeElement as HTMLElement | null)
+          : null;
+      const isEditableEl = (el: HTMLElement | null) => {
+        if (!el) return false;
+        const tag = el.tagName?.toUpperCase();
+        return (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          el.isContentEditable ||
+          el.getAttribute("role") === "textbox"
+        );
+      };
+      const isInputOrTextarea = isEditableEl(target) || isEditableEl(activeEl);
 
       // In input or textarea:
       if (isInputOrTextarea) {

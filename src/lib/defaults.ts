@@ -215,7 +215,7 @@ export function getPaperCutoffStatus(
       cutoffType,
       cutoffValue,
       cutoffCleared,
-      badgeText: cutoffCleared ? "Qualified" : "Not Qualified",
+      badgeText: cutoffCleared ? "Qualified" : "Revise Further",
     };
   }
 
@@ -231,7 +231,7 @@ export function getPaperCutoffStatus(
       cutoffType: "percentage",
       cutoffValue: 33.33,
       cutoffCleared,
-      badgeText: cutoffCleared ? "Qualified" : "Not Qualified",
+      badgeText: cutoffCleared ? "Qualified" : "Revise Further",
     };
   }
 

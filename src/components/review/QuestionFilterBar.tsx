@@ -98,7 +98,7 @@ export function QuestionFilterBar({
       if (out === "incorrect") {
         chips.push({
           id: "incorrect",
-          label: isSubjective ? "Needs Work" : "Mistakes",
+          label: isSubjective ? "Revisit" : "Incorrect",
           count: counts.incorrect,
           icon: <XCircle className="h-3 w-3 text-rose-600" />,
           badgeStyle: "bg-rose-50 text-rose-800 border-rose-200",
@@ -275,7 +275,7 @@ export function QuestionFilterBar({
   }[] = [
     {
       id: "incorrect",
-      label: isSubjective ? "Needs Work" : "Mistakes",
+      label: isSubjective ? "Revisit" : "Incorrect",
       count: counts.incorrect,
       icon: <XCircle className="h-3.5 w-3.5 text-rose-600" />,
       isActive: isOutcomeActive("incorrect"),

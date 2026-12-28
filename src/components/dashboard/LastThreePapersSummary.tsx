@@ -153,7 +153,7 @@ export function LastThreePapersSummary({
                         {cutoffInfo.badgeText ||
                           (cutoffInfo.cutoffCleared
                             ? "Qualified"
-                            : "Below Cutoff")}
+                            : "Revise Further")}
                       </span>
                     )}
                   </div>

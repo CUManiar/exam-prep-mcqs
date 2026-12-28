@@ -48,11 +48,17 @@ export function mergeAttemptPreserveNewerNotes(
 
     const existingHasComment = isNonEmpty(exAns.evaluationComment);
     const incomingHasComment = isNonEmpty(incAns.evaluationComment);
+    const existingEvalMs = parseIsoMs(exAns.evaluationUpdatedAt);
+    const incomingEvalMs = parseIsoMs(incAns.evaluationUpdatedAt);
+    const existingIsNewerEval =
+      existingEvalMs > incomingEvalMs &&
+      (exAns.evaluationSource === "mcp" ||
+        existingHasComment ||
+        exAns.subjectiveMarks !== undefined ||
+        exAns.subjectiveAssessment !== undefined);
     const existingIsNewerComment =
       existingHasComment &&
-      (!incomingHasComment ||
-        parseIsoMs(exAns.evaluationUpdatedAt) >
-          parseIsoMs(incAns.evaluationUpdatedAt));
+      (!incomingHasComment || existingEvalMs > incomingEvalMs);
 
     const preservedCommentFields = existingIsNewerComment
       ? {
@@ -66,6 +72,23 @@ export function mergeAttemptPreserveNewerNotes(
           evaluationUpdatedAt: incAns.evaluationUpdatedAt,
         };
 
+    // If the existing remote row has a newer MCP/evaluator grade timestamp,
+    // never let a stale tab or pending local retry overwrite its score/marks.
+    const preservedGradeFields = existingIsNewerEval
+      ? {
+          ...(exAns.subjectiveMarks !== undefined
+            ? { subjectiveMarks: exAns.subjectiveMarks }
+            : {}),
+          ...(exAns.subjectiveAssessment !== undefined
+            ? { subjectiveAssessment: exAns.subjectiveAssessment }
+            : {}),
+          ...(exAns.isCorrect !== undefined
+            ? { isCorrect: exAns.isCorrect }
+            : {}),
+          ...(exAns.maxMarks !== undefined ? { maxMarks: exAns.maxMarks } : {}),
+        }
+      : {};
+
     const note =
       !isNonEmpty(incAns.note) && isNonEmpty(exAns.note)
         ? exAns.note
@@ -75,14 +98,41 @@ export function mergeAttemptPreserveNewerNotes(
       ...exAns,
       ...incAns,
       ...preservedCommentFields,
+      ...preservedGradeFields,
       note,
       submissionFileUrl: incAns.submissionFileUrl || exAns.submissionFileUrl,
       submissionFileName: incAns.submissionFileName || exAns.submissionFileName,
     };
   }
 
+  // If any answer on `existing` had a strictly newer evaluation timestamp,
+  // keep `existing`'s top-level aggregate score fields aligned so stale writes don't regress totals.
+  let hasNewerExistingEval = false;
+  for (const [key, exAns] of Object.entries(existing.answers || {})) {
+    const incAns = incoming.answers?.[Number(key)];
+    if (
+      parseIsoMs(exAns?.evaluationUpdatedAt) >
+      parseIsoMs(incAns?.evaluationUpdatedAt)
+    ) {
+      hasNewerExistingEval = true;
+      break;
+    }
+  }
+
   return {
     ...incoming,
+    ...(hasNewerExistingEval
+      ? {
+          score: existing.score,
+          maxScore: existing.maxScore,
+          accuracyPct: existing.accuracyPct,
+          percentagePct: existing.percentagePct ?? incoming.percentagePct,
+          correct: existing.correct,
+          partial: existing.partial ?? incoming.partial,
+          incorrect: existing.incorrect,
+          unattempted: existing.unattempted,
+        }
+      : {}),
     generalNotes,
     userSubmissionPdfUrl,
     userSubmissionPageUrls,

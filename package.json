@@ -10,7 +10,8 @@
     "mcp:setup": "node scripts/setup-mcp-auth.mjs",
     "mcp:login": "node scripts/mcp-login.mjs",
     "mcp:desktop": "node scripts/mcp-desktop-bridge.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "verify": "node --experimental-strip-types scripts/verify.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

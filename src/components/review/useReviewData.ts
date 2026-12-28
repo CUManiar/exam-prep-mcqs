@@ -1,4 +1,5 @@
 import { reviewMarks } from "../../lib/markDisplay";
+import { computeMixedAttemptRollup } from "../../lib/attemptRollup";
 import { useMemo } from "react";
 import {
   Attempt,
@@ -447,21 +448,45 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
   }, [isSubjectiveAttempt, attempt, matchedPaper]);
 
   const normalizedAttempt: Attempt = useMemo(() => {
-    if (!subjectiveMetrics) return attempt;
+    if (subjectiveMetrics) {
+      return {
+        ...attempt,
+        score: subjectiveMetrics.score,
+        maxScore: subjectiveMetrics.maxScore,
+        totalMarks: subjectiveMetrics.maxScore,
+        answered: subjectiveMetrics.answered,
+        unattempted: subjectiveMetrics.unattempted,
+        correct: subjectiveMetrics.strongCount,
+        partial: subjectiveMetrics.partialCount,
+        incorrect: subjectiveMetrics.needsWorkCount,
+        percentagePct: subjectiveMetrics.percentagePct,
+        accuracyPct: subjectiveMetrics.attemptYieldPct,
+      };
+    }
+
+    const rollup = computeMixedAttemptRollup({
+      questionList,
+      totalQuestions: attempt.totalQuestions,
+      maxScore: effectiveMaxScore || attempt.maxScore || attempt.totalMarks || 0,
+      correctMarksPerQ,
+      incorrectMarksPerQ,
+      isClozeQuestion,
+      isQuestionAnswered,
+      getAssessmentMarks,
+    });
+    if (!rollup) return attempt;
     return {
       ...attempt,
-      score: subjectiveMetrics.score,
-      maxScore: subjectiveMetrics.maxScore,
-      totalMarks: subjectiveMetrics.maxScore,
-      answered: subjectiveMetrics.answered,
-      unattempted: subjectiveMetrics.unattempted,
-      correct: subjectiveMetrics.strongCount,
-      partial: subjectiveMetrics.partialCount,
-      incorrect: subjectiveMetrics.needsWorkCount,
-      percentagePct: subjectiveMetrics.percentagePct,
-      accuracyPct: subjectiveMetrics.attemptYieldPct,
+      ...rollup,
     };
-  }, [attempt, subjectiveMetrics]);
+  }, [
+    attempt,
+    subjectiveMetrics,
+    questionList,
+    correctMarksPerQ,
+    incorrectMarksPerQ,
+    effectiveMaxScore,
+  ]);
 
   // Derived metrics
   const { grossCorrectMarks, negativePenaltyMarks } = reviewMarks(
@@ -651,7 +676,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
             : "Below Target"
           : isQualified
             ? "Qualified"
-            : "Not Qualified",
+            : "Revise Further",
         statusColor: isQualified
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
           : isSubjectiveAttempt
@@ -664,7 +689,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
             : "bg-rose-500",
         message: isQualified
           ? `Met target benchmark by +${diff} pts (${val}${isPercentage ? "%" : " pts"} target).`
-          : `Short of target by ${Math.abs(diff)} pts (target ${val}${isPercentage ? "%" : " pts"}).`,
+          : `${Math.abs(diff)} pts to target (target ${val}${isPercentage ? "%" : " pts"}).`,
       };
     }
 
@@ -679,7 +704,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
         targetScore: target,
         targetLabel: "33.3% (Qualifying)",
         diff,
-        status: isQualified ? "Qualified" : "Not Qualified",
+        status: isQualified ? "Qualified" : "Revise Further",
         statusColor: isQualified
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
           : "bg-rose-50 text-rose-800 border-rose-200",

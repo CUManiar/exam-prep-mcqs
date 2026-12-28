@@ -10,93 +10,11 @@ import {
   callOpenAIMultimodal,
   callAnthropicMultimodal,
   callGroqMultimodal,
+  parseJsonFromText,
 } from "@/lib/aiProviders";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
-
-function cleanJsonString(str: string): string {
-  return str
-    .replace(/"((?:[^"\\]|\\.)*)"/gs, (_, content) => {
-      return (
-        '"' +
-        content
-          .replace(/\n/g, "\\n")
-          .replace(/\r/g, "\\r")
-          .replace(/\t/g, "\\t") +
-        '"'
-      );
-    })
-    .replace(/,\s*([}\]])/g, "$1");
-}
-
-function tryRepairTruncatedJson(str: string): any {
-  let s = str.trim();
-  // Strip opening markdown fences if present
-  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
-  const firstBrace = s.indexOf("{");
-  if (firstBrace !== -1) {
-    s = s.slice(firstBrace);
-  }
-
-  // Count unescaped quotes
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\" && inString) {
-      escaped = !escaped;
-    } else if (c === '"' && !escaped) {
-      inString = !inString;
-    } else {
-      escaped = false;
-    }
-  }
-
-  // If truncated inside a string literal, close the quote
-  if (inString) {
-    s += '"';
-  }
-
-  // Count unclosed braces and brackets
-  let openBraces = 0;
-  let openBrackets = 0;
-  inString = false;
-  escaped = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\" && inString) {
-      escaped = !escaped;
-    } else if (c === '"' && !escaped) {
-      inString = !inString;
-    } else if (!inString) {
-      if (c === "{") openBraces++;
-      if (c === "}") openBraces--;
-      if (c === "[") openBrackets++;
-      if (c === "]") openBrackets--;
-    } else {
-      escaped = false;
-    }
-  }
-
-  while (openBrackets > 0) {
-    s += "]";
-    openBrackets--;
-  }
-  while (openBraces > 0) {
-    s += "}";
-    openBraces--;
-  }
-
-  try {
-    return JSON.parse(s);
-  } catch {
-    try {
-      return JSON.parse(cleanJsonString(s));
-    } catch {}
-  }
-  return null;
-}
 
 function formatCleanModelAnswer(
   text: string,
@@ -166,52 +84,6 @@ function formatCleanModelAnswer(
     .trim();
 
   return cleaned;
-}
-
-function parseJsonFromText(raw: string): any {
-  if (!raw || typeof raw !== "string") return null;
-
-  // 1. Try direct parse
-  try {
-    return JSON.parse(raw);
-  } catch {}
-
-  // 2. Try sanitize + direct parse
-  try {
-    return JSON.parse(cleanJsonString(raw));
-  } catch {}
-
-  // 3. Try markdown code block extraction
-  const match = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  if (match && match[1]) {
-    try {
-      return JSON.parse(match[1]);
-    } catch {
-      try {
-        return JSON.parse(cleanJsonString(match[1]));
-      } catch {}
-    }
-  }
-
-  // 4. Try finding outermost { ... }
-  const firstBrace = raw.indexOf("{");
-  const lastBrace = raw.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    const candidate = raw.slice(firstBrace, lastBrace + 1);
-    try {
-      return JSON.parse(candidate);
-    } catch {
-      try {
-        return JSON.parse(cleanJsonString(candidate));
-      } catch {}
-    }
-  }
-
-  // 5. Try auto-repairing truncated JSON
-  const repaired = tryRepairTruncatedJson(raw);
-  if (repaired) return repaired;
-
-  return null;
 }
 
 /** Execute with Google Gemini */

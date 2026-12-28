@@ -496,7 +496,7 @@ export function ReviewScoreHero({
                       <div
                         style={{ width: `${incorrectPct}%` }}
                         className="bg-rose-500 h-full"
-                        title={`${isSubjective ? "Needs Work" : "Incorrect"}: ${attempt.incorrect}`}
+                        title={`${isSubjective ? "Revisit" : "Incorrect"}: ${attempt.incorrect}`}
                       />
                     )}
                     {skippedPct > 0 && (

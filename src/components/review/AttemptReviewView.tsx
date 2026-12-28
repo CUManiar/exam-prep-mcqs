@@ -72,7 +72,7 @@ const MISTAKE_CAUSES = [
   },
   {
     key: "5",
-    label: "Bad guess",
+    label: "Wild guess",
     hint: "Pure guess — Skip below breakeven",
   },
 ] as const;
@@ -83,7 +83,8 @@ const LEGACY_MISTAKE_CAUSE_MAP: Record<string, string> = {
   Misread: "Silly slip",
   "Wrong mark": "Silly slip",
   "Time pressure": "Silly slip",
-  Guess: "Bad guess",
+  Guess: "Wild guess",
+  "Bad guess": "Wild guess",
 };
 
 function normalizeMistakeCause(raw?: string): string {
@@ -1437,30 +1438,50 @@ export function AttemptReviewView({
                     </span>
                     {MISTAKE_CAUSES.map((cause) => {
                       const isActive = activeCause === cause.label;
+                      const [coversText, fixText] = cause.hint.split(" — ");
                       return (
-                        <button
-                          key={cause.label}
-                          type="button"
-                          onClick={() => setCause(cause.label)}
-                          aria-pressed={isActive}
-                          title={`${cause.hint}. Press ${cause.key} to ${isActive ? "clear" : "select"}.`}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                            isActive
-                              ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60"
-                          }`}
-                        >
-                          <kbd
-                            className={`inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded text-[10px] font-mono font-bold ${
+                        <div key={cause.label} className="relative group/chip">
+                          <button
+                            type="button"
+                            onClick={() => setCause(cause.label)}
+                            aria-pressed={isActive}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
                               isActive
-                                ? "bg-indigo-500 text-white"
-                                : "bg-slate-100 text-slate-500 border border-slate-200"
+                                ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60"
                             }`}
                           >
-                            {cause.key}
-                          </kbd>
-                          <span>{cause.label}</span>
-                        </button>
+                            <kbd
+                              className={`inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded text-[10px] font-mono font-bold ${
+                                isActive
+                                  ? "bg-indigo-500 text-white"
+                                  : "bg-slate-100 text-slate-500 border border-slate-200"
+                              }`}
+                            >
+                              {cause.key}
+                            </kbd>
+                            <span>{cause.label}</span>
+                          </button>
+                          <div
+                            role="tooltip"
+                            className="pointer-events-none invisible opacity-0 group-hover/chip:visible group-hover/chip:opacity-100 group-focus-within/chip:visible group-focus-within/chip:opacity-100 transition-opacity duration-100 absolute left-0 top-full mt-1.5 z-40 w-64 rounded-xl bg-slate-900 px-3 py-2 text-left text-xs leading-snug text-white shadow-xl border border-slate-700"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-semibold text-white">
+                              <span>{cause.label}</span>
+                              <span className="font-mono text-[10px] text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded">
+                                Key {cause.key}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-300">
+                              {coversText}
+                            </p>
+                            {fixText && (
+                              <p className="mt-1 text-[11px] font-medium text-emerald-300">
+                                Fix: {fixText}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       );
                     })}
                     {!activeCause && detected && (
