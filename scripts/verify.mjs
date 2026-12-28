@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mergeAttemptPreserveNewerNotes } from "../src/lib/attemptMerge.ts";
+import { computeMixedAttemptRollup } from "../src/lib/attemptRollup.ts";
 import {
   extractExplicitPyqFromExplanation,
   extractInlineMatchingLists,
@@ -160,5 +161,52 @@ assert.equal(
   extractExplicitPyqFromExplanation("<p>SC case (1996) ruled that...</p>"),
   "",
 );
+
+// 5. Shared Cloze / mixed attempt rollup
+const rollup = computeMixedAttemptRollup({
+  questionList: [
+    {
+      questionNo: 1,
+      selected: "Constraint",
+      isCorrect: null,
+      subjectiveMarks: 1,
+      subjectiveAssessment: "strong",
+    },
+    {
+      questionNo: 2,
+      selected: "Repress",
+      isCorrect: null,
+      subjectiveMarks: 0.5,
+      subjectiveAssessment: "partial",
+    },
+    {
+      questionNo: 3,
+      selected: "Fatalistic",
+      isCorrect: null,
+      subjectiveMarks: 0,
+      subjectiveAssessment: "needs-work",
+    },
+    {
+      questionNo: 4,
+      selected: null,
+      isCorrect: null,
+    },
+  ],
+  totalQuestions: 4,
+  maxScore: 4,
+  correctMarksPerQ: 1,
+  incorrectMarksPerQ: 0,
+  isClozeQuestion: () => true,
+  isQuestionAnswered: (q) => Boolean(q.selected && q.selected.trim()),
+  getAssessmentMarks: (_qNo, _a, m) => m ?? 0,
+});
+assert.ok(rollup, "Rollup should compute for graded Cloze questions");
+assert.equal(rollup.score, 1.5);
+assert.equal(rollup.correct, 1);
+assert.equal(rollup.partial, 1);
+assert.equal(rollup.incorrect, 1);
+assert.equal(rollup.unattempted, 1);
+assert.equal(rollup.percentagePct, 37.5);
+assert.equal(rollup.accuracyPct, 50);
 
 console.log("ALL VERIFY ASSERTIONS PASSED");

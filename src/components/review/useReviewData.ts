@@ -1,4 +1,5 @@
 import { reviewMarks } from "../../lib/markDisplay";
+import { computeMixedAttemptRollup } from "../../lib/attemptRollup";
 import { useMemo } from "react";
 import {
   Attempt,
@@ -463,72 +464,20 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
       };
     }
 
-    // For Cloze / mixed attempts with per-question MCP or self-assessed grades,
-    // derive the hero totals directly from question grades so stale top-level
-    // fields can never show "0 / 40" when questions are visibly graded.
-    const hasClozeGrades = questionList.some(
-      (q) =>
-        isClozeQuestion(q.questionNo) &&
-        (q.subjectiveAssessment !== undefined ||
-          q.subjectiveMarks !== undefined),
-    );
-    if (!hasClozeGrades) return attempt;
-
-    let score = 0;
-    let answered = 0;
-    let correct = 0;
-    let partial = 0;
-    let incorrect = 0;
-    let fractionPoints = 0;
-
-    for (const q of questionList) {
-      const qAnswered = isQuestionAnswered(q);
-      if (qAnswered) answered += 1;
-
-      if (isClozeQuestion(q.questionNo)) {
-        if (qAnswered) {
-          score += getAssessmentMarks(
-            q.questionNo,
-            q.subjectiveAssessment,
-            q.subjectiveMarks,
-          );
-          if (q.subjectiveAssessment === "strong") {
-            correct += 1;
-            fractionPoints += 1;
-          } else if (q.subjectiveAssessment === "partial") {
-            partial += 1;
-            fractionPoints += 0.5;
-          } else if (q.subjectiveAssessment === "needs-work") {
-            incorrect += 1;
-          }
-        }
-      } else if (q.isCorrect === true) {
-        score += correctMarksPerQ;
-        correct += 1;
-        fractionPoints += 1;
-      } else if (q.isCorrect === false) {
-        score -= incorrectMarksPerQ;
-        incorrect += 1;
-      }
-    }
-
-    const roundedScore = Math.round(score * 100) / 100;
-    const maxScore = effectiveMaxScore || attempt.maxScore || attempt.totalMarks || 0;
+    const rollup = computeMixedAttemptRollup({
+      questionList,
+      totalQuestions: attempt.totalQuestions,
+      maxScore: effectiveMaxScore || attempt.maxScore || attempt.totalMarks || 0,
+      correctMarksPerQ,
+      incorrectMarksPerQ,
+      isClozeQuestion,
+      isQuestionAnswered,
+      getAssessmentMarks,
+    });
+    if (!rollup) return attempt;
     return {
       ...attempt,
-      score: roundedScore,
-      maxScore,
-      answered,
-      unattempted: Math.max(0, attempt.totalQuestions - answered),
-      correct,
-      partial,
-      incorrect,
-      percentagePct:
-        maxScore > 0 ? Math.round((roundedScore / maxScore) * 100 * 10) / 10 : 0,
-      accuracyPct:
-        answered > 0
-          ? Math.round((fractionPoints / answered) * 100 * 10) / 10
-          : 0,
+      ...rollup,
     };
   }, [
     attempt,
