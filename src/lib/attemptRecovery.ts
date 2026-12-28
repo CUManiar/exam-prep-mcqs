@@ -1,4 +1,5 @@
 import type { Attempt } from "./types";
+import { mergeAttemptPreserveNewerNotes } from "./attemptMerge";
 type Writer = (a: Attempt, user: string) => Promise<boolean>;
 const prefix = (user: string) =>
   "upsc:pending:" + encodeURIComponent(user) + ":";
@@ -31,7 +32,10 @@ export function mergeAttempts(
   deleted: Set<string>,
 ) {
   const map = new Map(remote.map((a) => [a.id, a]));
-  for (const a of pending(user)) map.set(a.id, a);
+  for (const a of pending(user)) {
+    const existing = map.get(a.id);
+    map.set(a.id, existing ? mergeAttemptPreserveNewerNotes(a, existing) : a);
+  }
   return [...map.values()]
     .filter((a) => !deleted.has(a.id))
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
