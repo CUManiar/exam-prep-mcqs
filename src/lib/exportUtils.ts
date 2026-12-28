@@ -1209,9 +1209,18 @@ export function exportQuestionPaperAsPDF(
   if (pdfWindow) {
     pdfWindow.location.replace(pdfUrl);
   } else {
-    // Popup blocking is controlled by the browser. Avoid interrupting the
-    // assessment with a repeated alert when the browser declines the tab.
-    console.warn("Question paper PDF tab was blocked by the browser.");
+    // Popup blocker prevented opening a new tab — fall back to a direct download
+    const safeName =
+      title
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 80) || "question-paper";
+    const a = document.createElement("a");
+    a.href = pdfUrl;
+    a.download = `${safeName}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
   window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60_000);
 }
