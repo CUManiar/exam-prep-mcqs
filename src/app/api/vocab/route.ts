@@ -11,6 +11,7 @@ import {
   discoverGeminiModels,
   discoverGroqModels,
   discoverOpenAIModels,
+  extractSuggestedReplacementModel,
   parseJsonFromText,
 } from "../../../lib/aiProviders";
 
@@ -27,7 +28,12 @@ async function callGeminiRaw(
 
   let lastError = "";
 
-  for (const rawModel of candidateModels.slice(0, 4)) {
+  const geminiQueue = candidateModels.slice(0, 8);
+  const triedGemini = new Set<string>();
+  while (geminiQueue.length > 0 && triedGemini.size < 8) {
+    const rawModel = geminiQueue.shift()!;
+    if (triedGemini.has(rawModel)) continue;
+    triedGemini.add(rawModel);
     const cleanModel = rawModel.replace(/^models\//, "");
     const endpoints = [
       `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`,
@@ -57,6 +63,10 @@ async function callGeminiRaw(
         } else {
           const errJson = await res.json().catch(() => ({}));
           lastError = errJson.error?.message || `HTTP ${res.status}`;
+          const replacement = extractSuggestedReplacementModel(lastError);
+          if (replacement && !triedGemini.has(replacement)) {
+            geminiQueue.unshift(replacement);
+          }
 
           // If responseMimeType is rejected with 400 Bad Request, retry without it
           if (
@@ -178,7 +188,7 @@ async function callAnthropicRaw(
   temperature: number = 0.4,
 ): Promise<string> {
   let lastError = "";
-  for (const model of candidateModels.slice(0, 3)) {
+  for (const model of candidateModels.slice(0, 8)) {
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",

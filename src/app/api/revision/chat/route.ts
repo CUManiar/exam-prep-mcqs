@@ -16,6 +16,7 @@ import {
   discoverGeminiModels,
   discoverGroqModels,
   discoverOpenAIModels,
+  extractSuggestedReplacementModel,
 } from "../../../../lib/aiProviders";
 
 export const runtime = "nodejs";
@@ -39,7 +40,7 @@ async function callOpenAICompatible(
 
   let lastError = "";
 
-  for (const model of models.slice(0, 3)) {
+  for (const model of models.slice(0, 8)) {
     try {
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
@@ -94,7 +95,7 @@ async function callAnthropic(
 
   let lastError = "";
 
-  for (const model of models.slice(0, 3)) {
+  for (const model of models.slice(0, 8)) {
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -152,7 +153,12 @@ async function callGemini(
 
   let lastError = "";
 
-  for (const model of candidateModels.slice(0, 3)) {
+  const geminiQueue = candidateModels.slice(0, 8);
+  const triedGemini = new Set<string>();
+  while (geminiQueue.length > 0 && triedGemini.size < 8) {
+    const model = geminiQueue.shift()!;
+    if (triedGemini.has(model)) continue;
+    triedGemini.add(model);
     try {
       const cleanModel = model.replace(/^models\//, "");
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
@@ -174,6 +180,10 @@ async function callGemini(
       if (res.status === 400) {
         const errJson = await res.json().catch(() => ({}));
         const errMsg = errJson.error?.message || "";
+        const replacement = extractSuggestedReplacementModel(errMsg);
+        if (replacement && !triedGemini.has(replacement)) {
+          geminiQueue.unshift(replacement);
+        }
         if (
           errMsg.toLowerCase().includes("systeminstruction") ||
           errMsg.toLowerCase().includes("system_instruction")
