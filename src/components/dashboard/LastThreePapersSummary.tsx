@@ -2,7 +2,8 @@
 import { formatDateTime } from "@/lib/defaults";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { getPaperCutoffStatus } from "../../lib/defaults";
-import { ArrowRight, Award, BookOpen, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, Award, BookOpen, FileText, RotateCcw, Sparkles } from "lucide-react";
+import { exportAttemptAsPrintPDF } from "../../lib/exportUtils";
 
 interface LastThreePapersSummaryProps {
   attempts: Attempt[];
@@ -257,6 +258,28 @@ export function LastThreePapersSummary({
                     className="flex-1 button-secondary text-xs py-1.5 justify-center font-bold cursor-pointer"
                   >
                     Review Paper <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportAttemptAsPrintPDF(
+                        attempt,
+                        matchedPaper?.explanations,
+                        attempt.paperLabel,
+                        attempt.maxScore,
+                        "",
+                        {
+                          parsedQuestions: matchedPaper?.parsedQuestions,
+                          answerKey: matchedPaper?.answerKey,
+                        },
+                      )
+                    }
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                    title="Export full report PDF (analytics, overall feedback, Q&A, solutions)"
+                    aria-label={`Export ${attempt.paperLabel} report PDF`}
+                  >
+                    <FileText className="h-4 w-4" />
                   </button>
 
                   {matchedPaper && onStartExam && (

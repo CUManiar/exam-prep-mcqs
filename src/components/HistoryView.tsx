@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  FileText,
   Grid2X2,
   History,
   Layers,
@@ -35,6 +36,7 @@ import {
   isRetestAttempt,
 } from "../lib/defaults";
 import { Attempt } from "../lib/types";
+import { exportAttemptAsPrintPDF } from "../lib/exportUtils";
 import { LongitudinalTrendChart } from "./history/LongitudinalTrendChart";
 import { MistakeNotebook } from "./history/MistakeNotebook";
 
@@ -1323,22 +1325,45 @@ export function HistoryView({
                             : "border-t border-slate-100 pt-3 md:mt-0 md:border-l md:border-t-0 md:pl-5 md:pt-0 md:self-stretch md:flex md:flex-col md:justify-center"
                         }`}
                       >
-                        {matchedPaper ? (
+                        <div className="flex items-center gap-1.5">
+                          {matchedPaper ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStartExam(matchedPaper, "mock");
+                              }}
+                              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-xs font-medium transition-colors"
+                              title={`Re-attempt ${group.paperLabel} in Mock Exam mode`}
+                            >
+                              <RotateCcw className="h-3 w-3 text-slate-500 group-hover:text-indigo-600" />
+                              <span>Re-attempt</span>
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleStartExam(matchedPaper, "mock");
+                              exportAttemptAsPrintPDF(
+                                activeAttempt,
+                                matchedPaper?.explanations,
+                                group.paperLabel,
+                                activeAttempt.maxScore,
+                                "",
+                                {
+                                  parsedQuestions: matchedPaper?.parsedQuestions,
+                                  answerKey: matchedPaper?.answerKey,
+                                },
+                              );
                             }}
-                            className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-xs font-medium transition-colors"
-                            title={`Re-attempt ${group.paperLabel} in Mock Exam mode`}
+                            className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 text-slate-600 hover:text-indigo-700 text-xs font-medium transition-colors"
+                            title="Export full report PDF (analytics, overall feedback, Q&A, solutions)"
+                            aria-label={`Export ${group.paperLabel} report PDF`}
                           >
-                            <RotateCcw className="h-3 w-3 text-slate-500 group-hover:text-indigo-600" />
-                            <span>Re-attempt</span>
+                            <FileText className="h-3 w-3" />
+                            <span>PDF</span>
                           </button>
-                        ) : (
-                          <span />
-                        )}
+                        </div>
                         {paperDeleted && (
                           <button
                             type="button"

@@ -473,6 +473,36 @@ export interface ExportPrintPDFOptions {
   filteredQuestionNos?: number[];
   subtitle?: string;
   reportCategory?: string;
+  parsedQuestions?: ParsedQuestion[];
+  answerKey?: Record<number, string>;
+}
+
+/**
+ * Renders safe inline formatting (<b>, <strong>, <i>, <em>, <br>) while
+ * escaping all other HTML tags so raw "<b>" never appears in print.
+ */
+function renderSafeRichText(raw: string): string {
+  const escaped = escapeHtml(raw);
+  return escaped
+    .replace(/&lt;(\/?)(b|strong|i|em)&gt;/gi, "<$1$2>")
+    .replace(/&lt;br\s*\/?&gt;/gi, "<br/>")
+    .replace(/\r?\n/g, "<br/>");
+}
+
+/**
+ * Forces every collapsible <details> block open so hidden explanations
+ * (such as "Why (c)") are always fully readable in printed/PDF output.
+ */
+function expandDetailsForPrint(html: string): string {
+  return html
+    .replace(/<details\b([^>]*)>/gi, (_match, attrs: string) =>
+      /\bopen\b/i.test(attrs) ? `<details${attrs}>` : `<details open${attrs}>`,
+    )
+    .replace(
+      /<summary\b[^>]*>([\s\S]*?)<\/summary>/gi,
+      (_match, inner: string) =>
+        `<div class="expl-subhead">${inner}</div>`,
+    );
 }
 
 /**
@@ -558,76 +588,146 @@ export function exportAttemptAsPrintPDF(
       ? options.filteredQuestionNos
       : Array.from({ length: attempt.totalQuestions }, (_, i) => i + 1);
 
-  // Build question rows
-  const rows = targetQNos
+  const parsedMap = new Map<number, ParsedQuestion>();
+  if (options?.parsedQuestions?.length) {
+    for (const pq of options.parsedQuestions) {
+      parsedMap.set(pq.questionNo, pq);
+    }
+  }
+
+  // Build alive, print-ready Question-by-Question Revision Cards
+  const cardsHtml = targetQNos
     .map((qNo) => {
       const q = attempt.answers[qNo];
-      const isAnswered = q?.selected !== null && q?.selected !== undefined;
+      const pq = parsedMap.get(qNo);
+      const isAnswered =
+        q?.selected !== null &&
+        q?.selected !== undefined &&
+        String(q.selected).trim().length > 0;
       const isCorrect = isAnswered && q?.isCorrect === true;
       const isWrong = isAnswered && q?.isCorrect === false;
 
-      const tagLabel =
-        q?.confidence === "sure"
-          ? "🎯 Sure"
-          : q?.confidence === "50-50"
-            ? "⚖️ 50:50"
-            : q?.confidence === "elimination"
-              ? "✂️ Elimination"
-              : q?.confidence === "guess"
-                ? "🎲 Guess"
-                : "—";
-
-      const statusLabel = isCorrect
-        ? "✅ Correct"
+      const accentColor = isCorrect
+        ? "#059669"
         : isWrong
-          ? "❌ Wrong"
-          : "⚪ Skipped";
+          ? "#e11d48"
+          : "#94a3b8";
+      const statusBg = isCorrect
+        ? "#ecfdf5"
+        : isWrong
+          ? "#fff1f2"
+          : "#f1f5f9";
       const statusColor = isCorrect
         ? "#047857"
         : isWrong
-          ? "#b91c1c"
-          : "#64748b";
+          ? "#be123c"
+          : "#475569";
+      const statusLabel = isCorrect
+        ? "✓ Correct"
+        : isWrong
+          ? "✗ Wrong"
+          : "○ Skipped";
+
+      const tagLabel =
+        q?.confidence === "sure"
+          ? "Sure"
+          : q?.confidence === "50-50"
+            ? "50:50"
+            : q?.confidence === "elimination"
+              ? "Elimination"
+              : q?.confidence === "guess"
+                ? "Guess"
+                : "";
+
       const marksLabel = isCorrect
         ? `+${correctMarksPerQ}`
         : isWrong
           ? `-${incorrectMarksPerQ}`
-          : "0.00";
+          : "0";
       const marksColor = isCorrect
         ? "#047857"
         : isWrong
-          ? "#b91c1c"
-          : "#94a3b8";
+          ? "#be123c"
+          : "#64748b";
+      const timeText = q?.timeSpentSeconds ? `${q.timeSpentSeconds}s` : "";
 
-      const timeText = q?.timeSpentSeconds ? `${q.timeSpentSeconds}s` : "—";
+      const questionText = (q?.questionText || pq?.text || "").trim();
+      const optionsObj =
+        q?.options && Object.keys(q.options).length > 0
+          ? q.options
+          : pq?.options || {};
+      const optionEntries = Object.entries(optionsObj).sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      const selectedKey = q?.selected?.trim().toUpperCase() || "";
+      const correctKey = (
+        q?.correctAnswer ||
+        options?.answerKey?.[qNo] ||
+        pq?.answer ||
+        ""
+      )
+        .trim()
+        .toUpperCase();
 
-      const expl = q?.explanation || paperExplanations?.[qNo] || "";
+      const optionsHtml =
+        optionEntries.length > 0
+          ? `<div class="q-options">${optionEntries
+              .map(([k, v]) => {
+                const keyU = k.toUpperCase();
+                const isSel = selectedKey === keyU;
+                const isCor = correctKey === keyU;
+                let cls = "q-opt";
+                let badge = "";
+                if (isCor && isSel) {
+                  cls += " q-opt-correct";
+                  badge = `<span class="opt-tag opt-tag-good">✓ Your pick</span>`;
+                } else if (isCor) {
+                  cls += " q-opt-correct";
+                  badge = `<span class="opt-tag opt-tag-good">✓ Correct</span>`;
+                } else if (isSel && !isCor) {
+                  cls += " q-opt-wrong";
+                  badge = `<span class="opt-tag opt-tag-bad">✗ Your pick</span>`;
+                }
+                return `<div class="${cls}"><span class="opt-letter">${escapeHtml(keyU)}</span><span class="opt-text">${escapeHtml(v)}</span>${badge}</div>`;
+              })
+              .join("")}</div>`
+          : "";
+
+      const rawExpl =
+        q?.explanation || paperExplanations?.[qNo] || pq?.explanation || "";
+      const expandedExpl = rawExpl.trim()
+        ? expandDetailsForPrint(rawExpl.trim())
+        : "";
       const note = q?.note?.trim() || "";
       const evalComment = q?.evaluationComment?.trim() || "";
-      let noteCell = "—";
-      const cellParts: string[] = [];
-      if (expl) cellParts.push(`<strong>Expl:</strong> ${expl}`);
-      if (note)
-        cellParts.push(
-          `<span style="color:#475569;"><em>Scratchpad:</em> ${note}</span>`,
-        );
-      if (evalComment)
-        cellParts.push(
-          `<span style="color:#4f46e5;font-weight:600;"><em>Evaluation:</em> ${evalComment}</span>`,
-        );
-      if (cellParts.length > 0) {
-        noteCell = cellParts.join("<br/>");
-      }
 
-      return `<tr>
-      <td style="text-align:center;font-weight:700;font-family:monospace;">Q${qNo}</td>
-      <td style="text-align:center;font-size:10px;">${tagLabel}</td>
-      <td style="text-align:center;color:${statusColor};font-weight:700;font-size:11px;">${statusLabel}</td>
-      <td style="text-align:center;font-family:monospace;font-weight:700;font-size:11px;">${q?.selected ? `Option ${q.selected}` : "—"}</td>
-      <td style="text-align:center;font-family:monospace;font-weight:700;font-size:11px;color:#047857;">${q?.correctAnswer ? `Option ${q.correctAnswer}` : "—"}</td>
-      <td style="text-align:center;font-family:monospace;color:${marksColor};font-weight:700;">${marksLabel}</td>
-      <td style="text-align:center;font-size:10px;color:#64748b;font-family:monospace;">${timeText}</td>
-      <td style="font-size:11px;color:#334155;line-height:1.4;">${noteCell}</td>
-    </tr>`;
+      return `<article class="q-card" style="border-left-color:${accentColor};">
+        <div class="q-card-head">
+          <div class="q-head-left">
+            <span class="q-num">Q${qNo}</span>
+            <span class="q-pill" style="background:${statusBg};color:${statusColor};border-color:${accentColor}40;">${statusLabel}</span>
+            ${tagLabel ? `<span class="q-meta-pill">${tagLabel}</span>` : ""}
+            ${q?.mistakeCause ? `<span class="q-meta-pill q-cause">${escapeHtml(q.mistakeCause)}</span>` : ""}
+          </div>
+          <div class="q-head-right">
+            ${timeText ? `<span class="q-time">${timeText}</span>` : ""}
+            <span class="q-marks" style="color:${marksColor};">${marksLabel}</span>
+          </div>
+        </div>
+        ${questionText ? `<div class="q-stem">${escapeHtml(questionText).replace(/\r?\n/g, "<br/>")}</div>` : ""}
+        ${optionsHtml}
+        ${
+          optionEntries.length === 0
+            ? `<div class="q-ans-stack">
+                <div class="q-ans-item"><span class="q-ans-label">Your answer:</span> <span>${selectedKey ? escapeHtml(q?.selected?.trim() || selectedKey) : "Skipped"}</span></div>
+                <div class="q-ans-item"><span class="q-ans-label">Correct answer:</span> <span style="color:#047857;font-weight:600;">${correctKey ? escapeHtml(correctKey) : "—"}</span></div>
+              </div>`
+            : ""
+        }
+        ${expandedExpl ? `<div class="q-box q-expl"><div class="q-box-label">Explanation</div><div class="q-box-body">${expandedExpl}</div></div>` : ""}
+        ${note ? `<div class="q-box q-note"><div class="q-box-label">Your Note / Scratchpad</div><div class="q-box-body">${escapeHtml(note).replace(/\r?\n/g, "<br/>")}</div></div>` : ""}
+        ${evalComment ? `<div class="q-box q-eval"><div class="q-box-label">Feedback &amp; Evaluation</div><div class="q-box-body">${renderSafeRichText(evalComment)}</div></div>` : ""}
+      </article>`;
     })
     .join("\n");
 
@@ -643,16 +743,52 @@ export function exportAttemptAsPrintPDF(
   <title>${paperTitle} — Assessment Report</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 11px; color: #0f172a; background: #fff; padding: 10mm; }
-    h1 { font-size: 16px; font-weight: 900; margin-bottom: 2px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 12.5px; color: #0f172a; background: #fff; padding: 10mm; line-height: 1.5; }
+    h1 { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
     .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; }
-    .header .label { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.15em; color: #334155; }
-    .header .subtitle { font-size: 16px; font-weight: 900; letter-spacing: -0.01em; margin: 3px 0; color: #0f172a; }
-    .meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 10px; color: #475569; font-weight: 600; margin-top: 6px; border-top: 1px solid #e2e8f0; padding-top: 6px; }
+    .header .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: #334155; }
+    .header .subtitle { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin: 3px 0; color: #0f172a; }
+    .meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 11px; color: #475569; font-weight: 500; margin-top: 6px; border-top: 1px solid #e2e8f0; padding-top: 6px; }
     .widgets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
     .widget { border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; padding: 8px 6px; text-align: center; }
-    .widget-label { font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; display: block; margin-bottom: 2px; }
-    .widget-value { font-size: 16px; font-weight: 900; font-family: monospace; color: #0f172a; }
+    .widget-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; display: block; margin-bottom: 2px; }
+    .widget-value { font-size: 17px; font-weight: 700; font-family: monospace; color: #0f172a; }
+    .q-list { display: flex; flex-direction: column; gap: 11px; }
+    .q-card { border: 1px solid #e2e8f0; border-left: 4px solid #94a3b8; border-radius: 10px; padding: 11px 13px; background: #fff; break-inside: avoid; page-break-inside: avoid; }
+    .q-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #f1f5f9; }
+    .q-head-left, .q-head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .q-num { font-family: monospace; font-weight: 700; font-size: 13px; color: #0f172a; }
+    .q-pill { display: inline-block; padding: 1.5px 7px; border-radius: 999px; border: 1px solid transparent; font-size: 10.5px; font-weight: 600; }
+    .q-meta-pill { display: inline-block; padding: 1.5px 6px; border-radius: 999px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 10px; font-weight: 600; }
+    .q-cause { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+    .q-time { font-family: monospace; font-size: 10.5px; color: #64748b; }
+    .q-marks { font-family: monospace; font-size: 12px; font-weight: 700; }
+    .q-stem { font-size: 12.5px; font-weight: 500; color: #0f172a; line-height: 1.55; margin-bottom: 9px; }
+    .q-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .q-opt { display: flex; align-items: flex-start; gap: 6px; border: 1px solid #e2e8f0; border-radius: 7px; padding: 6px 9px; background: #f8fafc; font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+    .q-opt-correct { background: #ecfdf5; border-color: #6ee7b7; color: #064e3b; }
+    .q-opt-wrong { background: #fff1f2; border-color: #fda4af; color: #881337; }
+    .opt-letter { font-family: monospace; font-weight: 700; font-size: 11px; min-width: 14px; }
+    .opt-text { flex: 1; }
+    .opt-tag { font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+    .opt-tag-good { color: #047857; }
+    .opt-tag-bad { color: #be123c; }
+    .q-ans-stack { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: #1e293b; padding: 7px 10px; border-radius: 7px; background: #f8fafc; border: 1px solid #e2e8f0; margin-bottom: 7px; }
+    .q-ans-item { line-height: 1.45; }
+    .q-ans-label { color: #64748b; font-weight: 600; margin-right: 4px; }
+    .q-box { border-radius: 7px; padding: 8px 10px; margin-top: 7px; border: 1px solid #e2e8f0; }
+    .q-box-label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+    .q-box-body { font-size: 11.5px; font-weight: 400; line-height: 1.55; color: #1e293b; }
+    .q-expl { background: #f8fafc; border-color: #cbd5e1; }
+    .q-expl .q-box-label { color: #334155; }
+    .q-note { background: #fffbeb; border-color: #fde68a; }
+    .q-note .q-box-label { color: #92400e; }
+    .q-eval { background: #eef2ff; border-color: #c7d2fe; }
+    .q-eval .q-box-label { color: #3730a3; }
+    .expl-subhead { font-weight: 600; color: #0f172a; margin: 5px 0 2px; font-size: 11.5px; }
+    .q-expl details { display: block; margin-top: 3px; }
+    .general-note-body { margin-top: 4px; font-size: 11.5px; font-weight: 400; line-height: 1.55; color: #1e293b; }
+    @media print { body { padding: 6mm; } .q-card { break-inside: avoid; page-break-inside: avoid; } }
     .widget-sub { font-size: 8.5px; color: #64748b; margin-top: 1px; }
     .section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #334155; margin-bottom: 6px; }
     .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
@@ -792,7 +928,11 @@ export function exportAttemptAsPrintPDF(
     </div>
   </div>
 
-  ${attempt.generalNotes?.trim() ? `<div class="general-note"><strong>Candidate Notes:</strong> ${attempt.generalNotes.trim()}</div>` : ""}
+  ${
+    attempt.generalNotes?.trim()
+      ? `<div class="general-note"><strong>Candidate Notes</strong><div class="general-note-body">${escapeHtml(attempt.generalNotes.trim()).replace(/\r?\n/g, "<br/>")}</div></div>`
+      : ""
+  }
 
   ${
     isFiltered
@@ -803,27 +943,13 @@ export function exportAttemptAsPrintPDF(
       : ""
   }
 
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-    <div class="section-title" style="margin-bottom:0;">${isFiltered ? `Filtered Question Evaluation Sheet (${targetQNos.length} Questions)` : `Question-by-Question Evaluation Sheet (${attempt.totalQuestions} Questions)`}</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+    <div class="section-title" style="margin-bottom:0;">${isFiltered ? `Filtered Question Review (${targetQNos.length} Questions)` : `Question-by-Question Review (${attempt.totalQuestions} Questions)`}</div>
     <div style="font-size:9.5px;color:#64748b;font-weight:600;">Correct: +${correctMarksPerQ}m | Negative: -${incorrectMarksPerQ}m</div>
   </div>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:42px;">Q#</th>
-        <th style="width:55px;">Tag</th>
-        <th style="width:68px;">Result</th>
-        <th style="width:72px;">Candidate Ans</th>
-        <th style="width:72px;">Answer Key</th>
-        <th style="width:48px;">Marks</th>
-        <th style="width:44px;">Time</th>
-        <th>Explanation &amp; Candidate Notes</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rows}
-    </tbody>
-  </table>
+  <div class="q-list">
+    ${cardsHtml}
+  </div>
 
   <div class="footer">
     <span>Candidate Assessment Record</span>
@@ -837,6 +963,7 @@ export function exportAttemptAsPrintPDF(
         if (triggered) return;
         triggered = true;
         try {
+          document.querySelectorAll('details').forEach(function(d) { d.open = true; });
           window.focus();
           window.print();
         } catch(e) {}
@@ -971,10 +1098,16 @@ export function exportMistakesAsPrintPDF(
  * Markdown papers use a local marker instead of a downloadable PDF URL, so
  * they are laid out directly from their persisted questions here.
  */
+export interface ExportQuestionPaperPdfOptions {
+  includeSolutions?: boolean;
+}
+
 export function exportQuestionPaperAsPDF(
   paper: QuestionPaper,
   existingWindow?: Window | null,
+  options?: ExportQuestionPaperPdfOptions,
 ): void {
+  const includeSolutions = Boolean(options?.includeSolutions);
   const questions = paper.parsedQuestions?.length
     ? paper.parsedQuestions
     : paper.markdownContent
@@ -1077,7 +1210,9 @@ export function exportQuestionPaperAsPDF(
   doc.setFontSize(9.5);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    `${questions.length} questions  |  ${paper.totalMarks} marks  |  ${paper.timeMinutes} minutes`,
+    `${questions.length} questions  |  ${paper.totalMarks} marks  |  ${paper.timeMinutes} minutes${
+      includeSolutions ? "  |  With Answers & Explanations" : ""
+    }`,
     margin,
     y,
   );
@@ -1200,6 +1335,65 @@ export function exportQuestionPaperAsPDF(
       y += rowHeight + 4;
     }
 
+    // Optional integrated Answer + Explanation block (Question -> Answer -> Explanation)
+    if (includeSolutions) {
+      const answerKeyVal =
+        paper.answerKey?.[question.questionNo] || question.answer || "";
+      const explVal =
+        paper.explanations?.[question.questionNo] || question.explanation || "";
+
+      if (answerKeyVal.trim()) {
+        const ansLine = `Answer: ${answerKeyVal.trim()}`;
+        const ansLines = wrap(ansLine, contentWidth - 18, 9);
+        const ansBoxH = ansLines.length * getLineHeight(9) + 5;
+        ensureSpace(ansBoxH + 3);
+        doc.setFillColor(236, 253, 245);
+        doc.setDrawColor(167, 243, 208);
+        doc.roundedRect(
+          margin + 11,
+          y,
+          contentWidth - 11,
+          ansBoxH,
+          1.5,
+          1.5,
+          "FD",
+        );
+        drawLines(ansLines, margin + 14.5, y + 4.5, 9, [4, 120, 87], "bold");
+        y += ansBoxH + 3;
+      }
+
+      if (explVal.trim()) {
+        const cleanExpl = explVal
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        const explLines = wrap(
+          `Explanation: ${cleanExpl}`,
+          contentWidth - 18,
+          8.8,
+        );
+        const chunkSize = 26;
+        for (let offset = 0; offset < explLines.length; offset += chunkSize) {
+          const slice = explLines.slice(offset, offset + chunkSize);
+          const sliceH = slice.length * getLineHeight(8.8) + 6;
+          ensureSpace(sliceH + 3);
+          doc.setFillColor(248, 250, 252);
+          doc.setDrawColor(226, 232, 240);
+          doc.roundedRect(
+            margin + 11,
+            y,
+            contentWidth - 11,
+            sliceH,
+            1.5,
+            1.5,
+            "FD",
+          );
+          drawLines(slice, margin + 14.5, y + 4.5, 8.8, [51, 65, 85], "normal");
+          y += sliceH + 3;
+        }
+      }
+    }
+
     doc.setDrawColor(226, 232, 240);
     doc.line(margin, y, pageWidth - margin, y);
     y += 7;
@@ -1217,7 +1411,7 @@ export function exportQuestionPaperAsPDF(
         .slice(0, 80) || "question-paper";
     const a = document.createElement("a");
     a.href = pdfUrl;
-    a.download = `${safeName}.pdf`;
+    a.download = `${safeName}${includeSolutions ? "-with-solutions" : ""}.pdf`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2342,6 +2536,7 @@ export function exportSyllabusAsPrintPDF(
         if (triggered) return;
         triggered = true;
         try {
+          document.querySelectorAll('details').forEach(function(d) { d.open = true; });
           window.focus();
           window.print();
         } catch(e) {}
