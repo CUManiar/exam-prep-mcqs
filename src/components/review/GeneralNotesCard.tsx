@@ -79,12 +79,11 @@ export function GeneralNotesCard({
             </button>
           </div>
         </div>
-      ) : (
+      ) : notes.trim() ? (
         <p className="text-xs text-slate-600 leading-relaxed font-normal bg-slate-50/60 p-3 rounded-xl border border-slate-200/80 whitespace-pre-wrap">
-          {notes.trim() ||
-            "No overall strategy notes recorded for this attempt. Click '+ Add Note' to record conceptual blindspots or elimination rules for next time."}
+          {notes.trim()}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }

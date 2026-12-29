@@ -329,6 +329,14 @@ export function QuestionPalette({
               "bg-violet-50 text-violet-700 border-violet-300 border-dashed hover:bg-violet-100";
           }
 
+          const isSlow = (q.timeSpentSeconds || 0) >= 90;
+          const titleParts = [`Question ${q.questionNo}`];
+          if (q.timeSpentSeconds) {
+            titleParts.push(`${q.timeSpentSeconds}s${isSlow ? " (Slow)" : ""}`);
+          }
+          if (q.mistakeCause) titleParts.push(q.mistakeCause);
+          if (q.reviewed) titleParts.push("Reviewed");
+
           return (
             <button
               key={q.questionNo}
@@ -347,7 +355,7 @@ export function QuestionPalette({
                       ? "ring-2 ring-slate-800/75 ring-offset-1"
                       : ""
               }`}
-              title={`Question ${q.questionNo}${q.reviewed ? " (Reviewed)" : ""} - Click to ${isCurrentExpanded ? "collapse" : "view details"}`}
+              title={`${titleParts.join(" · ")} - Click to ${isCurrentExpanded ? "collapse" : "view details"}`}
             >
               <span>{q.questionNo}</span>
               {q.reviewed && (
@@ -360,6 +368,12 @@ export function QuestionPalette({
               )}
               {q.flagged && (
                 <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-1 ring-white" />
+              )}
+              {isSlow && (
+                <span
+                  className="absolute -bottom-0.5 -left-0.5 h-2 w-2 rounded-full bg-orange-500 ring-1 ring-white"
+                  title={`Slow (${q.timeSpentSeconds}s)`}
+                />
               )}
               {q.evaluationComment && (
                 <span
