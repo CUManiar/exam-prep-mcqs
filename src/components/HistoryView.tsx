@@ -35,10 +35,20 @@ import {
   isCompletedMockAttempt,
   isRetestAttempt,
 } from "../lib/defaults";
+import dynamic from "next/dynamic";
 import { Attempt } from "../lib/types";
 import { exportAttemptAsPrintPDF } from "../lib/exportUtils";
-import { LongitudinalTrendChart } from "./history/LongitudinalTrendChart";
-import { MistakeNotebook } from "./history/MistakeNotebook";
+const LongitudinalTrendChart = dynamic(
+  () =>
+    import("./history/LongitudinalTrendChart").then(
+      (mod) => mod.LongitudinalTrendChart,
+    ),
+  { ssr: false },
+);
+const MistakeNotebook = dynamic(
+  () => import("./history/MistakeNotebook").then((mod) => mod.MistakeNotebook),
+  { ssr: false },
+);
 
 interface HistoryViewProps {
   attempts: Attempt[];

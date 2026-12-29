@@ -32,17 +32,29 @@ import {
 } from "lucide-react";
 import { PageHeader } from "./PageHeader";
 import { StrikeCalendar } from "./dashboard/StrikeCalendar";
-import { McqAndMockTrendsChart } from "./dashboard/McqAndMockTrendsChart";
 import { LastThreePapersSummary } from "./dashboard/LastThreePapersSummary";
 import { GoalsAndRemindersBoard } from "./dashboard/GoalsAndRemindersBoard";
 import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
-import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
 import dynamic from "next/dynamic";
 const PracticeBuilder = dynamic(() =>
   import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
+);
+const McqAndMockTrendsChart = dynamic(
+  () =>
+    import("./dashboard/McqAndMockTrendsChart").then(
+      (m) => m.McqAndMockTrendsChart,
+    ),
+  { ssr: false },
+);
+const SubjectiveAnalyticsSection = dynamic(
+  () =>
+    import("./dashboard/SubjectiveAnalyticsSection").then(
+      (m) => m.SubjectiveAnalyticsSection,
+    ),
+  { ssr: false },
 );
 import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
 import { PracticeDiagnostics } from "./dashboard/PracticeDiagnostics";
