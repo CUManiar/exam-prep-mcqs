@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { isEphemeralPracticePaper } from "../lib/retestUtils";
+import { ShortcutBar } from "./ui/ShortcutBar";
 
 interface PaletteItem {
   id: string;
@@ -253,10 +254,14 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-[10px] text-slate-500">
-          <span>↑↓ navigate · Enter open</span>
-          <span>⌘K / Ctrl+K to toggle</span>
-        </div>
+        <ShortcutBar
+          items={[
+            { keys: ["↑", "↓"], label: "navigate" },
+            { keys: ["Enter"], label: "open" },
+            { keys: ["Esc"], label: "close" },
+          ]}
+          rightText="⌘K / Ctrl+K"
+        />
       </div>
     </div>
   );
