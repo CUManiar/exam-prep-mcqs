@@ -60,14 +60,29 @@ import {
 } from "../lib/subjective";
 import { uploadSubmissionFiles } from "../lib/submissionUpload";
 import { saveUserDraftToSupabase } from "../lib/supabase";
+import dynamic from "next/dynamic";
 import { useApp } from "../context/AppContext";
-import { DetailedSolutionModal } from "./DetailedSolutionModal";
-import { ConfirmationModal } from "./ConfirmationModal";
-import { PdfViewer } from "./PdfViewer";
 import { ConfidencePicker } from "./ConfidencePicker";
 import { InteractiveQuestionCard } from "./InteractiveQuestionCard";
 import { HtmlExplanation } from "./HtmlExplanation";
-import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
+const DetailedSolutionModal = dynamic(
+  () =>
+    import("./DetailedSolutionModal").then((m) => m.DetailedSolutionModal),
+  { ssr: false },
+);
+const ConfirmationModal = dynamic(
+  () => import("./ConfirmationModal").then((m) => m.ConfirmationModal),
+  { ssr: false },
+);
+const PdfViewer = dynamic(
+  () => import("./PdfViewer").then((m) => m.PdfViewer),
+  { ssr: false },
+);
+const KeyboardShortcutsModal = dynamic(
+  () =>
+    import("./KeyboardShortcutsModal").then((m) => m.KeyboardShortcutsModal),
+  { ssr: false },
+);
 import {
   getProviderVault,
   getRevisionConfig,
