@@ -16,7 +16,6 @@ import {
   getPaperCutoffStatus,
 } from "../lib/defaults";
 import { attachToPaperOnServer } from "../lib/storage";
-import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
 import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
 import { getObjectiveQuestionFormat } from "../lib/attemptAnalytics";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
@@ -816,6 +815,7 @@ export function PapersView({
   ) => {
     setOpenPdfMenuId(null);
     if (paper.parsedQuestions?.length || paper.markdownContent) {
+      const { exportQuestionPaperAsPDF } = await import("../lib/exportUtils");
       exportQuestionPaperAsPDF(paper, undefined, { includeSolutions });
       return;
     }
@@ -846,6 +846,7 @@ export function PapersView({
       } catch {}
     }
 
+    const { exportQuestionPaperAsPDF } = await import("../lib/exportUtils");
     exportQuestionPaperAsPDF(hydrated || paper, pdfWindow, {
       includeSolutions,
     });

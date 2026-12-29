@@ -4,7 +4,6 @@ import { formatDateTime } from "@/lib/defaults";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { getPaperCutoffStatus } from "../../lib/defaults";
 import { ArrowRight, Award, BookOpen, FileText, RotateCcw, Sparkles } from "lucide-react";
-import { exportAttemptAsPrintPDF } from "../../lib/exportUtils";
 
 interface LastThreePapersSummaryProps {
   attempts: Attempt[];
@@ -267,19 +266,22 @@ export function LastThreePapersSummary({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      exportAttemptAsPrintPDF(
-                        attempt,
-                        matchedPaper?.explanations,
-                        attempt.paperLabel,
-                        attempt.maxScore,
-                        "",
-                        {
-                          parsedQuestions: matchedPaper?.parsedQuestions,
-                          answerKey: matchedPaper?.answerKey,
-                        },
-                      )
-                    }
+                    onClick={() => {
+                      void import("../../lib/exportUtils").then(
+                        ({ exportAttemptAsPrintPDF }) =>
+                          exportAttemptAsPrintPDF(
+                            attempt,
+                            matchedPaper?.explanations,
+                            attempt.paperLabel,
+                            attempt.maxScore,
+                            "",
+                            {
+                              parsedQuestions: matchedPaper?.parsedQuestions,
+                              answerKey: matchedPaper?.answerKey,
+                            },
+                          ),
+                      );
+                    }}
                     className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
                     title="Export full report PDF (analytics, overall feedback, Q&A, solutions)"
                     aria-label={`Export ${attempt.paperLabel} report PDF`}

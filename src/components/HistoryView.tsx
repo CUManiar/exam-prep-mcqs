@@ -37,7 +37,6 @@ import {
 } from "../lib/defaults";
 import dynamic from "next/dynamic";
 import { Attempt } from "../lib/types";
-import { exportAttemptAsPrintPDF } from "../lib/exportUtils";
 const LongitudinalTrendChart = dynamic(
   () =>
     import("./history/LongitudinalTrendChart").then(
@@ -1356,16 +1355,20 @@ export function HistoryView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              exportAttemptAsPrintPDF(
-                                activeAttempt,
-                                matchedPaper?.explanations,
-                                group.paperLabel,
-                                activeAttempt.maxScore,
-                                "",
-                                {
-                                  parsedQuestions: matchedPaper?.parsedQuestions,
-                                  answerKey: matchedPaper?.answerKey,
-                                },
+                              void import("../lib/exportUtils").then(
+                                ({ exportAttemptAsPrintPDF }) =>
+                                  exportAttemptAsPrintPDF(
+                                    activeAttempt,
+                                    matchedPaper?.explanations,
+                                    group.paperLabel,
+                                    activeAttempt.maxScore,
+                                    "",
+                                    {
+                                      parsedQuestions:
+                                        matchedPaper?.parsedQuestions,
+                                      answerKey: matchedPaper?.answerKey,
+                                    },
+                                  ),
                               );
                             }}
                             className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 text-slate-600 hover:text-indigo-700 text-xs font-medium transition-colors"
