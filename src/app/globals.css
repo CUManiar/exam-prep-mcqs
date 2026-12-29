@@ -317,6 +317,15 @@ dialog.vocab-modal-dialog::backdrop {
   box-shadow: var(--card-shadow);
 }
 
+/* Flatten redundant shadows when cards are nested inside other cards */
+:is(.surface-card, .bi-card) :is(.surface-card, .bi-card) {
+  box-shadow: none;
+  border-color: #e2e8f0;
+}
+:is(.surface-card, .bi-card) :is(.surface-card, .bi-card):hover {
+  box-shadow: none;
+}
+
 .button-primary,
 .button-secondary {
   display: inline-flex;
