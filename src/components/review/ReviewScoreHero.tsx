@@ -626,7 +626,8 @@ export function ReviewScoreHero({
                     </div>
 
                     {/* Time-vs-Accuracy Matrix */}
-                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+                      <div className="min-w-[280px]">
                       <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         Time vs Accuracy
                       </div>
@@ -683,10 +684,12 @@ export function ReviewScoreHero({
                           </span>
                         </div>
                       ))}
+                      </div>
                     </div>
 
                     {/* Paper Pacing Curve */}
-                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+                      <div className="min-w-[280px]">
                       <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         Paper Pacing Curve
                       </div>
@@ -739,11 +742,13 @@ export function ReviewScoreHero({
                           </span>
                         </div>
                       ))}
+                      </div>
                     </div>
 
                     {/* Confidence Tier ROI Table (when tagged) */}
                     {techniqueStats.confidenceRows.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+                        <div className="min-w-[280px]">
                         <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                           Confidence ROI (Click to Filter)
                         </div>
@@ -799,6 +804,7 @@ export function ReviewScoreHero({
                             </span>
                           </button>
                         ))}
+                        </div>
                       </div>
                     )}
 
