@@ -84,6 +84,7 @@ export function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedPaper, setSelectedPaper] = useState<(typeof papers)[number] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -95,17 +96,22 @@ export function CommandPalette() {
           if (next) {
             setQuery("");
             setActiveIndex(0);
+            setSelectedPaper(null);
           }
           return next;
         });
       } else if (e.key === "Escape" && isOpen) {
         e.preventDefault();
-        setIsOpen(false);
+        if (selectedPaper) {
+          setSelectedPaper(null);
+        } else {
+          setIsOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen]);
+  }, [isOpen, selectedPaper]);
 
   useEffect(() => {
     if (isOpen) {
@@ -151,8 +157,7 @@ export function CommandPalette() {
             group: "Papers",
             icon: FileText,
             onSelect: () => {
-              setIsOpen(false);
-              handleStartExam(p, "practice");
+              setSelectedPaper(p);
             },
           }))
       : [];
@@ -178,6 +183,68 @@ export function CommandPalette() {
         className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        {selectedPaper ? (
+          <div className="p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Choose mode
+                </p>
+                <h3 className="text-sm font-bold text-slate-900 truncate">
+                  {selectedPaper.label}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {selectedPaper.subject} · {selectedPaper.totalQuestions} Qs ·{" "}
+                  {selectedPaper.timeMinutes}m
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPaper(null)}
+                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0"
+              >
+                Back
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedPaper;
+                  setSelectedPaper(null);
+                  setIsOpen(false);
+                  handleStartExam(target, "practice");
+                }}
+                className="rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-600 hover:text-white p-3 text-left transition-colors cursor-pointer group"
+              >
+                <span className="block text-xs font-bold text-emerald-900 group-hover:text-white">
+                  Practice Mode
+                </span>
+                <span className="block text-[11px] text-emerald-700/80 group-hover:text-emerald-50 mt-0.5">
+                  Instant feedback &amp; solutions
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedPaper;
+                  setSelectedPaper(null);
+                  setIsOpen(false);
+                  handleStartExam(target, "mock");
+                }}
+                className="rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-600 hover:text-white p-3 text-left transition-colors cursor-pointer group"
+              >
+                <span className="block text-xs font-bold text-indigo-900 group-hover:text-white">
+                  Mock Exam
+                </span>
+                <span className="block text-[11px] text-indigo-700/80 group-hover:text-indigo-50 mt-0.5">
+                  Timed test &amp; full report
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
           <Search className="h-4 w-4 text-slate-400 shrink-0" />
           <input
@@ -262,6 +329,8 @@ export function CommandPalette() {
           ]}
           rightText="⌘K / Ctrl+K"
         />
+        </>
+        )}
       </div>
     </div>
   );
