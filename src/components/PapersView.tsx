@@ -251,6 +251,7 @@ export function PapersView({
   const [searchQuery, setSearchQuery] = useState("");
   const [isRandomModalOpen, setIsRandomModalOpen] = useState(false);
   const [openPdfMenuId, setOpenPdfMenuId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(24);
   const [selectedCategory, setSelectedCategory] = useState<
     "all" | "prelims" | "mains"
   >("all");
@@ -806,6 +807,7 @@ export function PapersView({
     setCustomStartDate("");
     setCustomEndDate("");
     setSelectedAttemptFilter("all");
+    setVisibleCount(24);
   };
 
   const handleExportMarkdownPdf = async (
@@ -1697,6 +1699,7 @@ export function PapersView({
           )}
         </div>
       ) : (
+        <>
         <div
           className={
             paperViewMode === "grid"
@@ -1704,7 +1707,7 @@ export function PapersView({
               : "flex flex-col gap-3"
           }
         >
-          {filteredPapers.map((paper) => {
+          {filteredPapers.slice(0, visibleCount).map((paper) => {
             const keyPresent = hasAnswerKey(paper);
             const solutionPresent = hasSolution(paper);
             const objFormat = formatByPaperId.get(paper.id) ?? null;
@@ -2115,6 +2118,18 @@ export function PapersView({
             );
           })}
         </div>
+        {filteredPapers.length > visibleCount && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 24)}
+              className="cursor-pointer rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors"
+            >
+              Show more ({filteredPapers.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
 
       {/* Attach Answer Key / Solution Modal */}

@@ -76,6 +76,7 @@ export function HistoryView({
   const [performanceViewMode, setPerformanceViewMode] = useState<
     "grid" | "list"
   >("grid");
+  const [visibleGroupCount, setVisibleGroupCount] = useState(20);
   const [selectedAttemptByPaper, setSelectedAttemptByPaper] = useState<
     Record<string, string>
   >({});
@@ -1028,6 +1029,7 @@ export function HistoryView({
               </p>
             </div>
           ) : (
+            <>
             <div
               className={
                 performanceViewMode === "grid"
@@ -1035,7 +1037,7 @@ export function HistoryView({
                   : "flex flex-col gap-3"
               }
             >
-              {filteredGrouped.map((group) => {
+              {filteredGrouped.slice(0, visibleGroupCount).map((group) => {
                 const hasMultiple = group.attempts.length > 1;
                 const activeAttemptId =
                   selectedAttemptByPaper[group.paperId] ||
@@ -1397,6 +1399,18 @@ export function HistoryView({
                 );
               })}
             </div>
+            {filteredGrouped.length > visibleGroupCount && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleGroupCount((prev) => prev + 20)}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors"
+                >
+                  Show more ({filteredGrouped.length - visibleGroupCount} remaining)
+                </button>
+              </div>
+            )}
+            </>
           )}
         </>
       )}
