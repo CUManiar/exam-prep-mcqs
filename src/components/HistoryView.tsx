@@ -37,6 +37,7 @@ import {
 } from "../lib/defaults";
 import dynamic from "next/dynamic";
 import { Attempt } from "../lib/types";
+import { ExportPdfButton } from "./ui/ExportPdfButton";
 const LongitudinalTrendChart = dynamic(
   () =>
     import("./history/LongitudinalTrendChart").then(
@@ -1351,33 +1352,11 @@ export function HistoryView({
                               <span>Re-attempt</span>
                             </button>
                           ) : null}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void import("../lib/exportUtils").then(
-                                ({ exportAttemptAsPrintPDF }) =>
-                                  exportAttemptAsPrintPDF(
-                                    activeAttempt,
-                                    matchedPaper?.explanations,
-                                    group.paperLabel,
-                                    activeAttempt.maxScore,
-                                    "",
-                                    {
-                                      parsedQuestions:
-                                        matchedPaper?.parsedQuestions,
-                                      answerKey: matchedPaper?.answerKey,
-                                    },
-                                  ),
-                              );
-                            }}
-                            className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 text-slate-600 hover:text-indigo-700 text-xs font-medium transition-colors"
-                            title="Export full report PDF (analytics, overall feedback, Q&A, solutions)"
-                            aria-label={`Export ${group.paperLabel} report PDF`}
-                          >
-                            <FileText className="h-3 w-3" />
-                            <span>PDF</span>
-                          </button>
+                          <ExportPdfButton
+                            attempt={activeAttempt}
+                            paper={matchedPaper}
+                            label={group.paperLabel}
+                          />
                         </div>
                         {paperDeleted && (
                           <button
