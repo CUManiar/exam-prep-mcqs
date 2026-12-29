@@ -1,4 +1,5 @@
 "use client";
+import { useMemo } from "react";
 import { formatDateTime } from "@/lib/defaults";
 import { Attempt, QuestionPaper } from "../../lib/types";
 import { getPaperCutoffStatus } from "../../lib/defaults";
@@ -36,6 +37,10 @@ export function LastThreePapersSummary({
   onNavigatePapers,
   onStartExam,
 }: LastThreePapersSummaryProps) {
+  const paperMap = useMemo(
+    () => new Map(papers.map((p) => [p.id, p])),
+    [papers],
+  );
   // Sort completed attempts newest first
   const completedAttempts = [...attempts]
     .filter((a) => Boolean(a.finishedAt))
@@ -95,7 +100,7 @@ export function LastThreePapersSummary({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 w-full min-w-0">
           {lastThree.map((attempt, index) => {
-            const matchedPaper = papers.find((p) => p.id === attempt.paperId);
+            const matchedPaper = paperMap.get(attempt.paperId);
             const cutoffInfo = getPaperCutoffStatus(matchedPaper, attempt);
             const accuracy = Math.round(attempt.accuracyPct || 0);
 

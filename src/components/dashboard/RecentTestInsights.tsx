@@ -90,8 +90,9 @@ export function RecentTestInsights({
       }
     > = {};
 
+    const paperMap = new Map(papers.map((p) => [p.id, p]));
     completed.forEach((att) => {
-      const matched = papers.find((p) => p.id === att.paperId);
+      const matched = paperMap.get(att.paperId);
       const paperSubject =
         matched?.subject || att.paperLabel || att.category || "General Studies";
       const isSingleSubject = isSpecificSingleSubject(paperSubject);

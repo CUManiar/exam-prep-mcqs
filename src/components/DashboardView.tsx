@@ -711,9 +711,7 @@ export function DashboardView({
             ) : (
               <ul className="divide-y divide-slate-100">
                 {activeCompleted.slice(0, 5).map((attempt) => {
-                  const matchedPaper = papers.find(
-                    (p) => p.id === attempt.paperId,
-                  );
+                  const matchedPaper = paperMap.get(attempt.paperId);
                   const cutoffStatus = getPaperCutoffStatus(
                     matchedPaper,
                     attempt,

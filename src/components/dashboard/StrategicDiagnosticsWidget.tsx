@@ -340,8 +340,9 @@ export function StrategicDiagnosticsWidget({
       { subject: string; correct: number; total: number }
     > = {};
 
+    const paperMap = new Map(papers.map((p) => [p.id, p]));
     activeAttempts.forEach((att) => {
-      const matchedPaper = papers.find((p) => p.id === att.paperId);
+      const matchedPaper = paperMap.get(att.paperId);
       const defaultSubj = normalizeSubject(
         matchedPaper?.subject || att.paperLabel || "",
       );
