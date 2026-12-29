@@ -589,13 +589,13 @@ export function DashboardView({
 
           {dashboardSection === "daily-prep" && (
             <>
+              <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && <PracticeBuilder />}
               <GoalsAndRemindersBoard
                 todayAnsweredCount={todayAnsweredCount}
                 weekMocksCount={weekMocksCount}
                 onNavigatePapers={onNavigatePapers}
               />
-              <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && (
                 <>
                   <WeeklyCaQuizWidget onStartExam={onStartExam} />
