@@ -218,7 +218,7 @@ export function WordPracticeView({
           });
           return;
         }
-        throw new Error("No sentence returned from API");
+        throw new Error(json?.error || "No sentence returned from API");
       } catch (e) {
         console.warn("Using diverse fallback question generator:", e);
         const fallback = generateFallbackQuestion(targetCard, cards, avoidList);

@@ -226,29 +226,45 @@ async function callFreePollinations(
   prompt: string,
   temperature: number = 0.4,
 ): Promise<string> {
-  const res = await fetch("https://text.pollinations.ai/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are an expert tutor. Always respond ONLY with valid JSON.",
-        },
-        { role: "user", content: prompt },
-      ],
-      model: "openai-fast",
-      temperature,
-    }),
-    signal: AbortSignal.timeout(45000),
-  });
+  let lastStatus: number | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch("https://text.pollinations.ai/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are an expert tutor. Always respond ONLY with valid JSON.",
+          },
+          { role: "user", content: prompt },
+        ],
+        model: "openai-fast",
+        temperature,
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
 
-  const raw = await res.text();
-  if (res.ok && raw && raw.trim() && !raw.startsWith("<!DOCTYPE")) {
-    return raw;
+    lastStatus = res.status;
+    const raw = await res.text();
+    if (res.ok && raw && raw.trim() && !raw.startsWith("<!DOCTYPE")) {
+      return raw;
+    }
+
+    const transient =
+      res.status === 429 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504;
+    if (!transient || attempt === 1) break;
+    await new Promise((r) => setTimeout(r, 600));
   }
-  throw new Error("Free AI service is temporarily busy. Please try again.");
+  const err = new Error(
+    `Free AI service is temporarily busy${lastStatus ? ` (HTTP ${lastStatus})` : ""}. Add a Gemini/Groq/OpenAI API key in Profile & Settings for reliable generation.`,
+  );
+  (err as any).status = 503;
+  throw err;
 }
 
 async function executePrompt(
@@ -662,10 +678,14 @@ Respond ONLY with a JSON object in this exact format:
 
     return NextResponse.json({ error: "Invalid action." }, { status: 400 });
   } catch (err: any) {
+    const status =
+      typeof err?.status === "number" && err.status >= 400 && err.status < 600
+        ? err.status
+        : 500;
     console.error("Vocab API error:", err);
     return NextResponse.json(
       { error: err.message || "Failed to process vocabulary request." },
-      { status: 500 },
+      { status },
     );
   }
 }
