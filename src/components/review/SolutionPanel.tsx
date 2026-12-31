@@ -22,7 +22,7 @@ export function SolutionPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3
-          className={`flex items-center gap-1.5 font-bold uppercase tracking-wider text-violet-900 ${compact ? "text-[10px]" : "text-xs"}`}
+          className={`flex items-center gap-1.5 font-bold uppercase tracking-wider text-violet-900 ${compact ? "text-[11px]" : "text-[13px]"}`}
         >
           <Lightbulb
             size={compact ? 14 : 16}

@@ -8,6 +8,7 @@ import {
   X,
   AlertCircle,
   Plus,
+  Lightbulb,
 } from "lucide-react";
 import { VocabCard } from "../../lib/vocabTypes";
 import { getRevisionConfig } from "../../lib/revisionAi";
@@ -28,6 +29,7 @@ export function VocabMasteryCheckModal({
   const [synonymsAnswer, setSynonymsAnswer] = useState("");
   const [antonymsAnswer, setAntonymsAnswer] = useState("");
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
     passed: boolean;
@@ -163,18 +165,69 @@ export function VocabMasteryCheckModal({
                   (min 2, up to 5)
                 </span>
               </label>
-              {exampleSentences.length < 5 && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={handleAddSentence}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer shrink-0"
-                  title="Add another practice sentence (max 5)"
+                  onClick={() => setShowHint((prev) => !prev)}
+                  aria-pressed={showHint}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    showHint
+                      ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-amber-50 hover:text-amber-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                  title="Show sentence starter & context hint"
                 >
-                  <Plus className="h-3 w-3" />
-                  <span>Add ({exampleSentences.length}/5)</span>
+                  <Lightbulb className="h-3 w-3" />
+                  <span>{showHint ? "Hide hint" : "Show hint"}</span>
                 </button>
-              )}
+                {exampleSentences.length < 5 && (
+                  <button
+                    type="button"
+                    onClick={handleAddSentence}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer shrink-0"
+                    title="Add another practice sentence (max 5)"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Add ({exampleSentences.length}/5)</span>
+                  </button>
+                )}
+              </div>
             </div>
+            {showHint && (
+              <div className="rounded-xl border border-amber-200/90 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/30 p-3 text-[11px] text-amber-950 dark:text-amber-200 space-y-1.5">
+                {card.collocations && card.collocations.length > 0 ? (
+                  <p>
+                    <span className="font-semibold">Useful phrases:</span>{" "}
+                    {card.collocations.slice(0, 3).join(" · ")}
+                  </p>
+                ) : (
+                  <p>
+                    <span className="font-semibold">Starter idea:</span>{" "}
+                    Describe a real situation where{" "}
+                    <span className="font-semibold">{card.word}</span> applies
+                    {card.partOfSpeech ? ` (use it as a ${card.partOfSpeech})` : ""}.
+                  </p>
+                )}
+                {card.nuanceTip && (
+                  <p>
+                    <span className="font-semibold">Tone clue:</span>{" "}
+                    {card.nuanceTip}
+                  </p>
+                )}
+                {card.memoryHook && (
+                  <p>
+                    <span className="font-semibold">Memory hook:</span>{" "}
+                    {card.memoryHook}
+                  </p>
+                )}
+                {card.antonyms && card.antonyms.length > 0 && (
+                  <p>
+                    <span className="font-semibold">Contrast clue:</span>{" "}
+                    Opposite of {card.antonyms.slice(0, 2).join(", ")}.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="space-y-2">
               {exampleSentences.map((sent, idx) => (
                 <div key={idx} className="flex items-center gap-1.5">

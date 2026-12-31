@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { AppProvider } from "../context/AppContext";
 import { Navbar } from "./Navbar";
+import { CommandPalette } from "./CommandPalette";
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -86,6 +87,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AppProvider>
       {!hideNavbar && <Navbar />}
+      {!isExamView && <CommandPalette />}
       {isNavigating && (
         <div
           className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/15 backdrop-blur-[1.5px]"

@@ -100,6 +100,7 @@ export function WordPracticeView({
   // Shuffled practice queue for Mode 1
   const [queue, setQueue] = useState<VocabCard[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
+  const [focusedWord, setFocusedWord] = useState<string | null>(null);
 
   // Mode 1 Question state
   const [practiceQuestion, setPracticeQuestion] =
@@ -138,11 +139,9 @@ export function WordPracticeView({
         );
         if (foundIdx !== -1) {
           const target = cards[foundIdx];
-          const remaining = shuffleArray(
-            cards.filter((_, i) => i !== foundIdx),
-          );
-          setQueue([target, ...remaining]);
+          setQueue([target]);
           setQueueIndex(0);
+          setFocusedWord(target.word);
           setFormWordCard(target);
           if (onClearInitialWord) onClearInitialWord();
           return;
@@ -153,6 +152,7 @@ export function WordPracticeView({
       const shuffled = shuffleArray(cards);
       setQueue(shuffled);
       setQueueIndex(0);
+      setFocusedWord(null);
       if (!formWordCard && shuffled.length > 0) {
         setFormWordCard(shuffled[0]);
       }
@@ -218,7 +218,7 @@ export function WordPracticeView({
           });
           return;
         }
-        throw new Error("No sentence returned from API");
+        throw new Error(json?.error || "No sentence returned from API");
       } catch (e) {
         console.warn("Using diverse fallback question generator:", e);
         const fallback = generateFallbackQuestion(targetCard, cards, avoidList);
@@ -372,15 +372,35 @@ export function WordPracticeView({
                 Word {queueIndex + 1} of {queue.length || cards.length}
               </span>
               <span className="text-slate-300 dark:text-slate-700">·</span>
-              <button
-                type="button"
-                onClick={handleShuffleQueue}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 flex items-center gap-1 font-medium cursor-pointer transition-colors"
-                title="Shuffle word queue randomly"
-              >
-                <Shuffle className="w-3.5 h-3.5" />
-                <span>Shuffle Order</span>
-              </button>
+              {focusedWord ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    Focused: {focusedWord}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusedWord(null);
+                      const shuffled = shuffleArray(cards);
+                      setQueue(shuffled);
+                      setQueueIndex(0);
+                    }}
+                    className="text-xs text-slate-500 hover:text-indigo-600 font-medium underline underline-offset-2 cursor-pointer"
+                  >
+                    Practice all ({cards.length})
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleShuffleQueue}
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 flex items-center gap-1 font-medium cursor-pointer transition-colors"
+                  title="Shuffle word queue randomly"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Shuffle Order</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-3">

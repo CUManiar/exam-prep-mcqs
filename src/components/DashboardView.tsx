@@ -32,17 +32,30 @@ import {
 } from "lucide-react";
 import { PageHeader } from "./PageHeader";
 import { StrikeCalendar } from "./dashboard/StrikeCalendar";
-import { McqAndMockTrendsChart } from "./dashboard/McqAndMockTrendsChart";
 import { LastThreePapersSummary } from "./dashboard/LastThreePapersSummary";
 import { GoalsAndRemindersBoard } from "./dashboard/GoalsAndRemindersBoard";
 import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
-import { SubjectiveAnalyticsSection } from "./dashboard/SubjectiveAnalyticsSection";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
+import { DailyRevisionWordsWidget } from "./dashboard/DailyRevisionWordsWidget";
 import dynamic from "next/dynamic";
 const PracticeBuilder = dynamic(() =>
   import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
+);
+const McqAndMockTrendsChart = dynamic(
+  () =>
+    import("./dashboard/McqAndMockTrendsChart").then(
+      (m) => m.McqAndMockTrendsChart,
+    ),
+  { ssr: false },
+);
+const SubjectiveAnalyticsSection = dynamic(
+  () =>
+    import("./dashboard/SubjectiveAnalyticsSection").then(
+      (m) => m.SubjectiveAnalyticsSection,
+    ),
+  { ssr: false },
 );
 import { WeeklyCaQuizWidget } from "./dashboard/WeeklyCaQuizWidget";
 import { PracticeDiagnostics } from "./dashboard/PracticeDiagnostics";
@@ -577,13 +590,14 @@ export function DashboardView({
 
           {dashboardSection === "daily-prep" && (
             <>
+              <StudyHoursWidget attempts={analyticsAttempts} />
+              <DailyRevisionWordsWidget />
               {onStartExam && <PracticeBuilder />}
               <GoalsAndRemindersBoard
                 todayAnsweredCount={todayAnsweredCount}
                 weekMocksCount={weekMocksCount}
                 onNavigatePapers={onNavigatePapers}
               />
-              <StudyHoursWidget attempts={analyticsAttempts} />
               {onStartExam && (
                 <>
                   <WeeklyCaQuizWidget onStartExam={onStartExam} />
@@ -711,9 +725,7 @@ export function DashboardView({
             ) : (
               <ul className="divide-y divide-slate-100">
                 {activeCompleted.slice(0, 5).map((attempt) => {
-                  const matchedPaper = papers.find(
-                    (p) => p.id === attempt.paperId,
-                  );
+                  const matchedPaper = paperMap.get(attempt.paperId);
                   const cutoffStatus = getPaperCutoffStatus(
                     matchedPaper,
                     attempt,

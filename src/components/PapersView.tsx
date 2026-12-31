@@ -16,7 +16,6 @@ import {
   getPaperCutoffStatus,
 } from "../lib/defaults";
 import { attachToPaperOnServer } from "../lib/storage";
-import { exportQuestionPaperAsPDF } from "../lib/exportUtils";
 import { fetchCustomPaperByIdFromSupabase } from "../lib/supabase";
 import { getObjectiveQuestionFormat } from "../lib/attemptAnalytics";
 import { DetailedSolutionModal } from "./DetailedSolutionModal";
@@ -250,6 +249,8 @@ export function PapersView({
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [isRandomModalOpen, setIsRandomModalOpen] = useState(false);
+  const [openPdfMenuId, setOpenPdfMenuId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(24);
   const [selectedCategory, setSelectedCategory] = useState<
     "all" | "prelims" | "mains"
   >("all");
@@ -805,18 +806,26 @@ export function PapersView({
     setCustomStartDate("");
     setCustomEndDate("");
     setSelectedAttemptFilter("all");
+    setVisibleCount(24);
   };
 
-  const handleExportMarkdownPdf = async (paper: QuestionPaper) => {
+  const handleExportMarkdownPdf = async (
+    paper: QuestionPaper,
+    includeSolutions = false,
+  ) => {
+    setOpenPdfMenuId(null);
     if (paper.parsedQuestions?.length || paper.markdownContent) {
-      exportQuestionPaperAsPDF(paper);
+      const { exportQuestionPaperAsPDF } = await import("../lib/exportUtils");
+      exportQuestionPaperAsPDF(paper, undefined, { includeSolutions });
       return;
     }
 
     const pdfWindow = window.open("", "_blank");
     if (pdfWindow) {
       pdfWindow.opener = null;
-      pdfWindow.document.title = "Preparing question paper PDF";
+      pdfWindow.document.title = includeSolutions
+        ? "Preparing question paper + solutions PDF"
+        : "Preparing question paper PDF";
       pdfWindow.document.body.textContent = "Loading paper & preparing PDF…";
     }
 
@@ -837,7 +846,10 @@ export function PapersView({
       } catch {}
     }
 
-    exportQuestionPaperAsPDF(hydrated || paper, pdfWindow);
+    const { exportQuestionPaperAsPDF } = await import("../lib/exportUtils");
+    exportQuestionPaperAsPDF(hydrated || paper, pdfWindow, {
+      includeSolutions,
+    });
   };
 
   return (
@@ -1688,6 +1700,7 @@ export function PapersView({
           )}
         </div>
       ) : (
+        <>
         <div
           className={
             paperViewMode === "grid"
@@ -1695,7 +1708,7 @@ export function PapersView({
               : "flex flex-col gap-3"
           }
         >
-          {filteredPapers.map((paper) => {
+          {filteredPapers.slice(0, visibleCount).map((paper) => {
             const keyPresent = hasAnswerKey(paper);
             const solutionPresent = hasSolution(paper);
             const objFormat = formatByPaperId.get(paper.id) ?? null;
@@ -1998,15 +2011,57 @@ export function PapersView({
                   <div className="flex items-center justify-between text-xs pt-1">
                     <div className="flex items-center gap-2">
                       {paper.qpUrl?.startsWith("local://") ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleExportMarkdownPdf(paper)}
-                          className="cursor-pointer inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 transition-colors"
-                          title="Export Markdown question paper as PDF"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          <span>PDF</span>
-                        </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenPdfMenuId((prev) =>
+                                prev === paper.id ? null : paper.id,
+                              )
+                            }
+                            aria-expanded={openPdfMenuId === paper.id}
+                            className="cursor-pointer inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-indigo-700 transition-colors"
+                            title="Export PDF (Paper only or With Solutions)"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>PDF</span>
+                            <ChevronDown
+                              className={`h-2.5 w-2.5 transition-transform ${
+                                openPdfMenuId === paper.id ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+                          {openPdfMenuId === paper.id && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-30"
+                                onClick={() => setOpenPdfMenuId(null)}
+                              />
+                              <div className="absolute left-0 bottom-full mb-1.5 z-40 w-48 rounded-xl border border-slate-200 bg-white p-1 shadow-xl space-y-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleExportMarkdownPdf(paper, false)
+                                  }
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                                >
+                                  <FileText className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                  <span>Questions only (PDF)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleExportMarkdownPdf(paper, true)
+                                  }
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                                  <span>With answers &amp; solutions</span>
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
                       ) : (
                         <a
                           href={`/api/paper-download?url=${encodeURIComponent(paper.qpUrl)}&filename=${encodeURIComponent(getPaperDownloadFilename(paper))}`}
@@ -2064,6 +2119,18 @@ export function PapersView({
             );
           })}
         </div>
+        {filteredPapers.length > visibleCount && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 24)}
+              className="cursor-pointer rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors"
+            >
+              Show more ({filteredPapers.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
 
       {/* Attach Answer Key / Solution Modal */}

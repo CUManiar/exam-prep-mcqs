@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -47,8 +48,18 @@ import {
   recordDeletedMainsSessionId,
   getSessionWithFullImagesFromIDB,
 } from "@/lib/mainsEvaluation";
-import { MainsAttemptComparisonView } from "./MainsAttemptComparisonView";
-import { MainsAnalyticsDashboard } from "./MainsAnalyticsDashboard";
+const MainsAttemptComparisonView = dynamic(
+  () =>
+    import("./MainsAttemptComparisonView").then(
+      (m) => m.MainsAttemptComparisonView,
+    ),
+  { ssr: false },
+);
+const MainsAnalyticsDashboard = dynamic(
+  () =>
+    import("./MainsAnalyticsDashboard").then((m) => m.MainsAnalyticsDashboard),
+  { ssr: false },
+);
 import {
   saveUserMainsSessionsToSupabase,
   fetchUserMainsSessionsFromSupabase,
@@ -63,13 +74,33 @@ import {
   RevisionProviderConfig,
 } from "@/lib/revisionAi";
 import { RevisionMarkdownRenderer } from "../revision/RevisionMarkdownRenderer";
-import { RevisionSettingsModal } from "../revision/RevisionSettingsModal";
-import { MainsDiagramRenderer } from "./MainsDiagramRenderer";
-import { MainsDissectionsPanel } from "./MainsDissectionsPanel";
-import { MainsPyqGenerator, GeneratedMainsPyq } from "./MainsPyqGenerator";
-import { WritingPractice } from "./WritingPractice";
+import type { GeneratedMainsPyq } from "./MainsPyqGenerator";
 import { MainsBookletSidebar } from "./MainsBookletSidebar";
 import { SAMPLE_QUESTIONS } from "./mainsConstants";
+const RevisionSettingsModal = dynamic(
+  () =>
+    import("../revision/RevisionSettingsModal").then(
+      (m) => m.RevisionSettingsModal,
+    ),
+  { ssr: false },
+);
+const MainsDiagramRenderer = dynamic(
+  () => import("./MainsDiagramRenderer").then((m) => m.MainsDiagramRenderer),
+  { ssr: false },
+);
+const MainsDissectionsPanel = dynamic(
+  () =>
+    import("./MainsDissectionsPanel").then((m) => m.MainsDissectionsPanel),
+  { ssr: false },
+);
+const MainsPyqGenerator = dynamic(
+  () => import("./MainsPyqGenerator").then((m) => m.MainsPyqGenerator),
+  { ssr: false },
+);
+const WritingPractice = dynamic(
+  () => import("./WritingPractice").then((m) => m.WritingPractice),
+  { ssr: false },
+);
 
 export function MainsEvaluationView() {
   const {
@@ -1933,6 +1964,32 @@ EXAMINER RESPONSE REQUIREMENTS:
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {evaluation && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void import("@/lib/mainsExport").then(
+                              ({ exportMainsEvaluationAsPrintPDF }) =>
+                                exportMainsEvaluationAsPrintPDF({
+                                  question,
+                                  studentAnswer: answerText,
+                                  attachedImages: uploadedImages,
+                                  evaluation,
+                                  paperType,
+                                  optionalSubject,
+                                  maxMarks,
+                                  targetWords,
+                                  attemptNumber: activeAttemptIndex + 1,
+                                }),
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 hover:bg-indigo-600 hover:text-white text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer transition-colors"
+                          title="Export PDF with question, original answer, and complete examiner feedback"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>Export PDF</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
