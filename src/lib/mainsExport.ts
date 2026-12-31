@@ -190,13 +190,15 @@ export function exportMainsEvaluationAsPrintPDF(
     .score-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
     .score-val { font-size: 22px; font-weight: 800; color: #1d4ed8; font-family: monospace; line-height: 1.2; }
     .score-pct { font-size: 11px; font-weight: 600; color: #047857; }
-    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+    .card-question, .card-verdict { break-inside: avoid; page-break-inside: avoid; }
+    .card-answer, .card-model { break-inside: auto; page-break-inside: auto; }
     .card-question { background: #f8fafc; border-left: 4px solid #1d4ed8; }
     .card-answer { border-left: 4px solid #0f766e; }
     .card-verdict { background: #fffbeb; border-color: #fde68a; border-left: 4px solid #d97706; }
     .card-model { background: #f8fafc; border-left: 4px solid #6366f1; }
-    h2 { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #334155; margin-bottom: 7px; }
-    h3 { font-size: 12px; font-weight: 700; color: #0f172a; margin: 8px 0 3px; }
+    h2 { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #334155; margin-bottom: 7px; break-after: avoid; page-break-after: avoid; }
+    h3 { font-size: 12px; font-weight: 700; color: #0f172a; margin: 8px 0 3px; break-after: avoid; page-break-after: avoid; }
     .q-text { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.5; }
     .answer-raw { white-space: pre-wrap; font-size: 12.5px; line-height: 1.68; color: #1e293b; }
     .verdict { font-size: 13px; font-weight: 600; color: #78350f; margin-bottom: 5px; }
@@ -218,10 +220,11 @@ export function exportMainsEvaluationAsPrintPDF(
     .sub-title { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
     .muted { color: #64748b; font-size: 11px; margin-top: 2px; }
     .img-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
-    .img-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px; background: #fff; break-inside: avoid; }
-    .img-card figcaption { font-size: 10px; font-weight: 600; color: #475569; margin-bottom: 4px; }
-    .img-card img { width: 100%; height: auto; border-radius: 4px; display: block; }
-    @media print { body { padding: 6mm; } .card { break-inside: avoid; page-break-inside: avoid; } }
+    .img-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px; background: #fff; break-inside: avoid; page-break-inside: avoid; text-align: center; }
+    .img-card figcaption { font-size: 10px; font-weight: 600; color: #475569; margin-bottom: 4px; text-align: left; }
+    .img-card img { max-width: 100%; max-height: 195mm; width: auto; height: auto; object-fit: contain; border-radius: 4px; display: block; margin: 0 auto; }
+    .dim-card, .mark-item, .sub-box { break-inside: avoid; page-break-inside: avoid; }
+    @media print { body { padding: 6mm; } }
   </style>
 </head>
 <body>
