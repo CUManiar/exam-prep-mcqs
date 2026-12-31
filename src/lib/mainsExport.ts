@@ -190,9 +190,8 @@ export function exportMainsEvaluationAsPrintPDF(
     .score-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
     .score-val { font-size: 20px; font-weight: 800; color: #1d4ed8; font-family: monospace; line-height: 1.25; white-space: nowrap; }
     .score-pct { font-size: 11px; font-weight: 600; color: #047857; }
-    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
-    .card-question, .card-verdict { break-inside: avoid; page-break-inside: avoid; }
-    .card-answer, .card-model { break-inside: auto; page-break-inside: auto; }
+    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+    .card-answer { break-inside: auto; page-break-inside: auto; }
     .card-question { background: #f8fafc; border-left: 4px solid #1d4ed8; }
     .card-answer { border-left: 4px solid #0f766e; }
     .card-verdict { background: #fffbeb; border-color: #fde68a; border-left: 4px solid #d97706; }
@@ -224,7 +223,10 @@ export function exportMainsEvaluationAsPrintPDF(
     .img-card figcaption { font-size: 10px; font-weight: 600; color: #475569; margin-bottom: 4px; text-align: left; }
     .img-card img { max-width: 100%; max-height: 195mm; width: auto; height: auto; object-fit: contain; border-radius: 4px; display: block; margin: 0 auto; }
     .dim-card, .mark-item, .sub-box { break-inside: avoid; page-break-inside: avoid; }
-    @media print { body { padding: 6mm; } }
+    @page { size: A4; margin: 0; }
+    @media print {
+      body { padding: 10mm 12mm; margin: 0; }
+    }
   </style>
 </head>
 <body>
