@@ -38,6 +38,7 @@ import { RecentTestInsights } from "./dashboard/RecentTestInsights";
 import { StrategicDiagnosticsWidget } from "./dashboard/StrategicDiagnosticsWidget";
 import { SpacedRepetitionWidget } from "./dashboard/SpacedRepetitionWidget";
 import { StudyHoursWidget } from "./dashboard/StudyHoursWidget";
+import { DailyRevisionWordsWidget } from "./dashboard/DailyRevisionWordsWidget";
 import dynamic from "next/dynamic";
 const PracticeBuilder = dynamic(() =>
   import("./dashboard/PracticeBuilder").then((m) => m.PracticeBuilder),
@@ -590,6 +591,7 @@ export function DashboardView({
           {dashboardSection === "daily-prep" && (
             <>
               <StudyHoursWidget attempts={analyticsAttempts} />
+              <DailyRevisionWordsWidget />
               {onStartExam && <PracticeBuilder />}
               <GoalsAndRemindersBoard
                 todayAnsweredCount={todayAnsweredCount}

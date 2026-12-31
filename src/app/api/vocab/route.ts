@@ -676,6 +676,81 @@ Respond ONLY with a JSON object in this exact format:
       return NextResponse.json({ success: true, data: parsed });
     }
 
+    // Instant search-only meaning lookup (does NOT create a card).
+    // Uses free Dictionary API first for speed and zero-key reliability.
+    if (action === "quick_meaning") {
+      const targetWord = String(word || "").trim();
+      if (!targetWord) {
+        return NextResponse.json(
+          { error: "Please enter a word to look up." },
+          { status: 400 },
+        );
+      }
+
+      try {
+        const dictRes = await fetch(
+          `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(targetWord.toLowerCase())}`,
+          { signal: AbortSignal.timeout(5000) },
+        );
+        if (dictRes.ok) {
+          const dictJson = await dictRes.json();
+          const entry = Array.isArray(dictJson) ? dictJson[0] : null;
+          const firstMeaning = entry?.meanings?.[0];
+          const firstDef = firstMeaning?.definitions?.[0];
+          if (firstDef?.definition) {
+            const syns = Array.from(
+              new Set([
+                ...(firstMeaning?.synonyms || []),
+                ...(firstDef?.synonyms || []),
+              ]),
+            ).slice(0, 2);
+            const ants = Array.from(
+              new Set([
+                ...(firstMeaning?.antonyms || []),
+                ...(firstDef?.antonyms || []),
+              ]),
+            ).slice(0, 2);
+            return NextResponse.json({
+              success: true,
+              data: {
+                word: entry?.word || targetWord,
+                oneWord: syns[0] || firstMeaning?.partOfSpeech || "",
+                meaning: String(firstDef.definition),
+                partOfSpeech: firstMeaning?.partOfSpeech || "",
+                phonetic: entry?.phonetic || "",
+                example: firstDef?.example || "",
+                synonyms: syns,
+                antonyms: ants,
+              },
+            });
+          }
+        }
+      } catch {
+        // Fall through to AI fallback
+      }
+
+      const prompt = `Explain the word or phrase "${targetWord}" so someone understands it instantly.
+Respond ONLY with valid JSON:
+{
+  "word": "${targetWord}",
+  "oneWord": "single closest everyday synonym",
+  "meaning": "one short, plain everyday sentence",
+  "partOfSpeech": "noun/verb/adj/etc",
+  "example": "one short natural sentence",
+  "synonyms": ["synonym1", "synonym2"],
+  "antonyms": ["antonym1", "antonym2"]
+}`;
+      const raw = await executePrompt(prompt, providerConfig, 0.2);
+      const parsed = parseJsonFromText(raw);
+      if (!parsed?.meaning) {
+        return NextResponse.json(
+          { error: `Could not find a meaning for "${targetWord}".` },
+          { status: 404 },
+        );
+      }
+      return NextResponse.json({ success: true, data: parsed });
+    }
+
     return NextResponse.json({ error: "Invalid action." }, { status: 400 });
   } catch (err: any) {
     const status =

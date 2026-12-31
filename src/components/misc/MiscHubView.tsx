@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import { ReviewRating, VocabCard } from "../../lib/vocabTypes";
 import {
   getStoredVocabCards,
@@ -15,9 +16,10 @@ import {
   recordCardReview,
   updateVocabCardDetails,
 } from "../../lib/vocabStorage";
-import { speakVocabWord } from "../../lib/vocabSpeech";
+import { speakVocabWord, useSpeakingWord } from "../../lib/vocabSpeech";
 import { useApp } from "../../context/AppContext";
 import { VocabInputBar } from "../vocab/VocabInputBar";
+import { QuickMeaningLookup } from "../vocab/QuickMeaningLookup";
 import { VocabFlashcard } from "../vocab/VocabFlashcard";
 import { VocabReviewDeck } from "../vocab/VocabReviewDeck";
 import { WordPracticeView } from "../vocab/WordPracticeView";
@@ -44,9 +46,20 @@ import {
 
 export function MiscHubView() {
   const { currentUser } = useApp();
-  const [activeTab, setActiveTab] = useState<
-    "review" | "cards" | "practice" | "game"
-  >("cards");
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<"cards" | "studio">(() => {
+    const t = searchParams.get("tab");
+    return t === "studio" || t === "review" || t === "practice" || t === "game"
+      ? "studio"
+      : "cards";
+  });
+  const [studioMode, setStudioMode] = useState<"review" | "practice" | "game">(
+    () => {
+      const m = searchParams.get("mode") || searchParams.get("tab");
+      if (m === "practice" || m === "game" || m === "review") return m;
+      return "review";
+    },
+  );
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [cards, setCards] = useState<VocabCard[]>(() =>
     getStoredVocabCards(currentUser?.id),
@@ -58,8 +71,11 @@ export function MiscHubView() {
     "all" | "due" | "today" | "learning" | "mastered"
   >("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [practiceWord, setPracticeWord] = useState<string | null>(null);
+  const [practiceWord, setPracticeWord] = useState<string | null>(
+    () => searchParams.get("word")?.trim() || null,
+  );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const speakingWord = useSpeakingWord();
 
   useEffect(() => {
     if (currentUser?.id) {
@@ -129,7 +145,8 @@ export function MiscHubView() {
 
   const handlePracticeCard = (word: string) => {
     setPracticeWord(word);
-    setActiveTab("practice");
+    setStudioMode("practice");
+    setActiveTab("studio");
   };
 
   const todayStr = getTodayString();
@@ -241,46 +258,23 @@ export function MiscHubView() {
 
           <button
             type="button"
-            onClick={() => setActiveTab("review")}
-            className={`flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-medium transition-all touch-manipulation cursor-pointer ${
-              activeTab === "review"
+            onClick={() => setActiveTab("studio")}
+            className={`flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] py-1.5 px-4 rounded-lg text-xs font-medium transition-all touch-manipulation cursor-pointer ${
+              activeTab === "studio"
                 ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-2xs font-semibold"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
             }`}
           >
             <Brain className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="truncate">
-              Review{stats.due > 0 ? ` (${stats.due})` : ""}
+              Vocab Studio{stats.due > 0 ? ` (${stats.due} due)` : ""}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("practice")}
-            className={`flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-medium transition-all touch-manipulation cursor-pointer ${
-              activeTab === "practice"
-                ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-2xs font-semibold"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="truncate">Practice</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("game")}
-            className={`flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-medium transition-all touch-manipulation cursor-pointer ${
-              activeTab === "game"
-                ? "bg-amber-500 text-slate-950 font-semibold shadow-2xs"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="truncate">2-Min Blitz</span>
           </button>
         </nav>
       </div>
+
+      {/* Quick search-only meaning lookup (never saves to Wordbook) */}
+      <QuickMeaningLookup existingCards={cards} />
 
       {/* TAB 1: WORDBOOK & FLASHCARDS */}
       {activeTab === "cards" && (
@@ -342,7 +336,10 @@ export function MiscHubView() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("review")}
+                onClick={() => {
+                  setStudioMode("review");
+                  setActiveTab("studio");
+                }}
                 className="bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl p-3 sm:p-3.5 flex items-center justify-between text-left transition-all shadow-xs cursor-pointer touch-manipulation"
               >
                 <div>
@@ -561,7 +558,12 @@ export function MiscHubView() {
                           type="button"
                           onClick={() => speakVocabWord(card.word)}
                           aria-label={`Pronounce ${card.word}`}
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 cursor-pointer"
+                          aria-pressed={speakingWord === card.word.toLowerCase()}
+                          className={`min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg cursor-pointer transition-all ${
+                            speakingWord === card.word.toLowerCase()
+                              ? "bg-indigo-600 text-white shadow-xs animate-pulse ring-2 ring-indigo-300"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600"
+                          }`}
                         >
                           <Volume2 className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -616,28 +618,82 @@ export function MiscHubView() {
         </div>
       )}
 
-      {/* TAB 2: ACTIVE RECALL & SPACED REPETITION DECK */}
-      {activeTab === "review" && (
-        <VocabReviewDeck
-          cards={cards}
-          onRecordReview={handleRecordReview}
-          onPracticeWord={handlePracticeCard}
-          onExitToCards={() => setActiveTab("cards")}
-        />
-      )}
+      {/* TAB 2: CONSOLIDATED VOCAB STUDIO (Review + Practice + 2-Min Blitz) */}
+      {activeTab === "studio" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    id: "review" as const,
+                    label: stats.due > 0 ? `Review (${stats.due} due)` : "Review",
+                    icon: Brain,
+                    activeClass: "bg-indigo-600 text-white border-indigo-600",
+                  },
+                  {
+                    id: "practice" as const,
+                    label: "Practice",
+                    icon: BookOpen,
+                    activeClass: "bg-emerald-600 text-white border-emerald-600",
+                  },
+                  {
+                    id: "game" as const,
+                    label: "2-Min Blitz",
+                    icon: Zap,
+                    activeClass: "bg-amber-500 text-slate-950 border-amber-500",
+                  },
+                ]
+              ).map((mode) => {
+                const ModeIcon = mode.icon;
+                const isActive = studioMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setStudioMode(mode.id)}
+                    aria-pressed={isActive}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? mode.activeClass
+                        : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+                    }`}
+                  >
+                    <ModeIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {cards.length} words in shared queue
+            </span>
+          </div>
 
-      {/* TAB 3: TWO-WAY WORD PRACTICE */}
-      {activeTab === "practice" && (
-        <WordPracticeView
-          cards={cards}
-          initialWord={practiceWord}
-          onClearInitialWord={() => setPracticeWord(null)}
-        />
-      )}
+          {studioMode === "review" && (
+            <VocabReviewDeck
+              cards={cards}
+              onRecordReview={handleRecordReview}
+              onPracticeWord={handlePracticeCard}
+              onExitToCards={() => setActiveTab("cards")}
+            />
+          )}
 
-      {/* TAB 4: 2-MINUTE BLITZ GAME MODE */}
-      {activeTab === "game" && (
-        <VocabGameMode cards={cards} onExitGame={() => setActiveTab("cards")} />
+          {studioMode === "practice" && (
+            <WordPracticeView
+              cards={cards}
+              initialWord={practiceWord}
+              onClearInitialWord={() => setPracticeWord(null)}
+            />
+          )}
+
+          {studioMode === "game" && (
+            <VocabGameMode
+              cards={cards}
+              onExitGame={() => setStudioMode("review")}
+            />
+          )}
+        </div>
       )}
     </div>
   );
