@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 const audioUrlCache = new Map<string, string | null>();
 let activeAudio: HTMLAudioElement | null = null;
+let activePlaybackId = 0;
 let currentSpeakingWord: string | null = null;
 const speakingListeners = new Set<(word: string | null) => void>();
 
@@ -162,27 +163,30 @@ export function speakVocabWord(word: string): boolean {
   }
 
   const key = clean.toLowerCase();
+  const playbackId = ++activePlaybackId;
   setSpeakingWord(key);
 
   void fetchDictionaryAudioUrl(clean).then((audioUrl) => {
     // Ignore stale response if user clicked another word meanwhile
-    if (currentSpeakingWord !== key) return;
+    if (playbackId !== activePlaybackId) return;
     if (audioUrl) {
       const audio = new Audio(audioUrl);
       audio.volume = 1.0;
       activeAudio = audio;
+      let fellBack = false;
+      const fallbackOnce = () => {
+        if (fellBack || playbackId !== activePlaybackId) return;
+        fellBack = true;
+        activeAudio = null;
+        speakWithSynthesis(clean);
+      };
       audio.onended = () => {
+        if (playbackId !== activePlaybackId) return;
         activeAudio = null;
-        if (currentSpeakingWord === key) setSpeakingWord(null);
+        setSpeakingWord(null);
       };
-      audio.onerror = () => {
-        activeAudio = null;
-        if (currentSpeakingWord === key) speakWithSynthesis(clean);
-      };
-      audio.play().catch(() => {
-        activeAudio = null;
-        if (currentSpeakingWord === key) speakWithSynthesis(clean);
-      });
+      audio.onerror = fallbackOnce;
+      audio.play().catch(fallbackOnce);
       return;
     }
     speakWithSynthesis(clean);
