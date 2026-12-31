@@ -223,9 +223,9 @@ export function exportMainsEvaluationAsPrintPDF(
     .img-card figcaption { font-size: 10px; font-weight: 600; color: #475569; margin-bottom: 4px; text-align: left; }
     .img-card img { max-width: 100%; max-height: 195mm; width: auto; height: auto; object-fit: contain; border-radius: 4px; display: block; margin: 0 auto; }
     .dim-card, .mark-item, .sub-box { break-inside: avoid; page-break-inside: avoid; }
-    @page { size: A4; margin: 0; }
+    @page { size: A4; margin: 12mm; }
     @media print {
-      body { padding: 10mm 12mm; margin: 0; }
+      body { padding: 0; margin: 0; }
     }
   </style>
 </head>
