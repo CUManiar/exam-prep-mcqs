@@ -1964,6 +1964,32 @@ EXAMINER RESPONSE REQUIREMENTS:
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {evaluation && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void import("@/lib/mainsExport").then(
+                              ({ exportMainsEvaluationAsPrintPDF }) =>
+                                exportMainsEvaluationAsPrintPDF({
+                                  question,
+                                  studentAnswer: answerText,
+                                  attachedImages: uploadedImages,
+                                  evaluation,
+                                  paperType,
+                                  optionalSubject,
+                                  maxMarks,
+                                  targetWords,
+                                  attemptNumber: activeAttemptIndex + 1,
+                                }),
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 hover:bg-indigo-600 hover:text-white text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer transition-colors"
+                          title="Export PDF with question, original answer, and complete examiner feedback"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>Export PDF</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
