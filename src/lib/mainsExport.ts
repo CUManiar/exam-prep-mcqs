@@ -186,9 +186,9 @@ export function exportMainsEvaluationAsPrintPDF(
     .eyebrow { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #475569; }
     h1 { font-size: 18px; font-weight: 700; margin-top: 2px; }
     .meta { font-size: 11px; color: #475569; margin-top: 4px; }
-    .score-box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 8px 14px; text-align: center; background: #f8fafc; min-width: 110px; }
+    .score-box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 8px 14px; text-align: center; background: #f8fafc; min-width: 120px; flex-shrink: 0; }
     .score-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
-    .score-val { font-size: 22px; font-weight: 800; color: #1d4ed8; font-family: monospace; line-height: 1.2; }
+    .score-val { font-size: 20px; font-weight: 800; color: #1d4ed8; font-family: monospace; line-height: 1.25; white-space: nowrap; }
     .score-pct { font-size: 11px; font-weight: 600; color: #047857; }
     .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
     .card-question, .card-verdict { break-inside: avoid; page-break-inside: avoid; }
@@ -251,45 +251,29 @@ export function exportMainsEvaluationAsPrintPDF(
     <div class="q-text">${escapeHtml(question || evaluation.question).replace(/\r?\n/g, "<br/>")}</div>
   </section>
 
-  <section class="card card-answer">
-    <h2>Candidate&rsquo;s Answer (Original Format)</h2>
-    ${originalAnswerText ? `<div class="answer-raw">${escapeHtml(originalAnswerText)}</div>` : ""}
-    ${imageBlocksHtml}
-    ${
-      evaluation.transcribedAnswer && attachedImages.length > 0
-        ? `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;">
-            <h3>OCR Transcription (Reference)</h3>
-            <div class="answer-raw">${escapeHtml(evaluation.transcribedAnswer)}</div>
-          </div>`
-        : ""
-    }
-    ${!originalAnswerText && attachedImages.length === 0 ? `<p class="muted">No answer content recorded.</p>` : ""}
-  </section>
-
   <section class="card card-verdict">
-    <h2>Examiner Verdict &amp; Directive Analysis</h2>
+    <h2>Evaluation Summary</h2>
     ${evaluation.verdict ? `<p class="verdict">&ldquo;${escapeHtml(evaluation.verdict)}&rdquo;</p>` : ""}
     ${evaluation.directiveAnalysis ? `<p>${formatRichParagraphs(evaluation.directiveAnalysis)}</p>` : ""}
+    ${dimRows ? `<div class="dim-grid" style="margin-top:10px;">${dimRows}</div>` : ""}
   </section>
-
-  ${dimRows ? `<section class="card"><h2>Dimension-Wise Evaluation</h2><div class="dim-grid">${dimRows}</div></section>` : ""}
 
   ${
     evaluation.weaknesses?.length ||
     evaluation.missingDimensions?.length ||
-    evaluation.strengths?.length
+    evaluation.strengths?.length ||
+    evaluation.actionableRoadmap?.length
       ? `<section class="card">
-          <h2>Key Feedback</h2>
+          <h2>Feedback</h2>
           <div class="two-col">
             ${evaluation.weaknesses?.length ? `<div><h3>Weaknesses</h3>${listHtml(evaluation.weaknesses)}</div>` : ""}
             ${evaluation.missingDimensions?.length ? `<div><h3>Missing Dimensions</h3>${listHtml(evaluation.missingDimensions)}</div>` : ""}
           </div>
           ${evaluation.strengths?.length ? `<h3>Strengths</h3>${listHtml(evaluation.strengths)}` : ""}
+          ${evaluation.actionableRoadmap?.length ? `<h3>Actionable Improvement Roadmap</h3>${listHtml(evaluation.actionableRoadmap)}` : ""}
         </section>`
       : ""
   }
-
-  ${evaluation.actionableRoadmap?.length ? `<section class="card"><h2>Actionable Improvement Roadmap</h2>${listHtml(evaluation.actionableRoadmap)}</section>` : ""}
 
   ${markedCopyHtml}
   ${approachHtml}
@@ -299,6 +283,25 @@ export function exportMainsEvaluationAsPrintPDF(
       ? `<section class="card"><h2>Suggested Diagram / Visual</h2><p>${formatRichParagraphs(evaluation.diagramIdea)}</p></section>`
       : ""
   }
+
+  <section class="card card-answer">
+    <h2>Original Answer${attachedImages.length > 0 && evaluation.transcribedAnswer ? " &amp; OCR Reference" : ""}</h2>
+    ${attachedImages.length > 0 ? imageBlocksHtml : ""}
+    ${
+      attachedImages.length === 0 && originalAnswerText
+        ? `<div class="answer-raw">${escapeHtml(originalAnswerText)}</div>`
+        : ""
+    }
+    ${
+      attachedImages.length > 0 && evaluation.transcribedAnswer
+        ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
+            <h3>OCR Reference</h3>
+            <div class="answer-raw muted">${escapeHtml(evaluation.transcribedAnswer)}</div>
+          </div>`
+        : ""
+    }
+    ${!originalAnswerText && attachedImages.length === 0 ? `<p class="muted">No answer content recorded.</p>` : ""}
+  </section>
 
   ${
     evaluation.modelAnswer
