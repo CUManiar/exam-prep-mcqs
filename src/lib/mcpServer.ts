@@ -1085,10 +1085,25 @@ function isQuestionAnswered(
   if (isSubjective) {
     return isSubjectiveQuestionAttempted(ans, hasSubmissionFile);
   }
+  const hasExplicitGrade =
+    ans.subjectiveAssessment === "strong" ||
+    ans.subjectiveAssessment === "partial" ||
+    ans.subjectiveAssessment === "needs-work" ||
+    ans.isCorrect === true ||
+    ans.isCorrect === false;
   if (isAssessment) {
-    return Boolean(ans.selected?.trim() && ans.selected !== "no-attempt");
+    return (
+      Boolean(ans.selected?.trim() && ans.selected !== "no-attempt") ||
+      hasExplicitGrade
+    );
   }
-  return ans.selected !== null && ans.selected !== undefined;
+  return (
+    (ans.selected !== null &&
+      ans.selected !== undefined &&
+      ans.selected.trim() !== "" &&
+      ans.selected !== "no-attempt") ||
+    hasExplicitGrade
+  );
 }
 
 function getFullMarks(
@@ -1211,8 +1226,29 @@ function recalculateAttemptGrades(
 
   const sanitizedAnswers = { ...attempt.answers };
   for (const [key, ans] of Object.entries(sanitizedAnswers)) {
-    if (ans.subjectiveAssessment === "partial" && ans.isCorrect !== null) {
-      sanitizedAnswers[Number(key)] = { ...ans, isCorrect: null };
+    const qNo = Number(key);
+    const pq = paper?.parsedQuestions?.find((q) => q.questionNo === qNo);
+    const hasMcqOptions = Boolean(
+      (pq?.options && Object.keys(pq.options).length > 0) ||
+      (ans.options && Object.keys(ans.options).length > 0),
+    );
+    if (hasMcqOptions && ans.subjectiveAssessment === "partial") {
+      // MCQs with options must never stay "partial"; re-evaluate against key if available.
+      const keyAns = (paper?.answerKey?.[qNo] ?? pq?.answer ?? ans.correctAnswer ?? "")
+        .trim()
+        .toUpperCase();
+      const sel = ans.selected?.trim().toUpperCase();
+      const {
+        subjectiveAssessment: _sa,
+        subjectiveMarks: _sm,
+        ...rest
+      } = ans;
+      sanitizedAnswers[qNo] = {
+        ...rest,
+        isCorrect: sel && keyAns ? sel === keyAns : ans.isCorrect,
+      };
+    } else if (ans.subjectiveAssessment === "partial" && ans.isCorrect !== null) {
+      sanitizedAnswers[qNo] = { ...ans, isCorrect: null };
     }
   }
 
@@ -1224,6 +1260,15 @@ function recalculateAttemptGrades(
       isSubjective,
     ),
   );
+
+  // Guard: do not wipe an attempt's existing summary (e.g. from record_attempt without answers)
+  // to 0% accuracy / 100% skipped if the stored answer rows have no answered items.
+  if (attemptedAnswers.length === 0 && (attempt.answered || 0) > 0) {
+    return {
+      ...attempt,
+      answers: sanitizedAnswers,
+    };
+  }
 
   const score =
     Math.round(
@@ -1346,10 +1391,10 @@ function recalculateAttemptGrades(
     score: Number(score.toFixed(2)),
     maxScore: Number(maxScore.toFixed(2)),
     percentagePct:
-      maxScore > 0 ? Math.round((score / maxScore) * 100 * 10) / 10 : 0,
+      maxScore > 0 ? Number(((score / maxScore) * 100).toFixed(2)) : 0,
     accuracyPct:
       answered > 0
-        ? Math.round((subjectivePoints / answered) * 100 * 10) / 10
+        ? Number(((subjectivePoints / answered) * 100).toFixed(2))
         : 0,
   };
 }
@@ -2190,15 +2235,50 @@ export function createPortalMcpServer(
     {
       title: "Record assessment attempt",
       description:
-        "Save a completed paper attempt and include it in progress analytics.",
+        "Save a completed paper attempt (or update an existing attempt in place via attemptId) and include it in progress analytics. When `answers` are provided, answers are saved in the same shape as the UI and isCorrect, score, accuracy, answered, correct, incorrect, and skipped are computed from the paper's key and marking scheme.",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         paperId: z.string().min(1),
-        score: z.number(),
+        attemptId: z
+          .string()
+          .optional()
+          .describe(
+            "Optional existing attempt ID to update in place (prevents creating a duplicate). Clears old manual grades on those questions.",
+          ),
+        answers: z
+          .array(
+            z.object({
+              questionNo: z.number().int().min(1),
+              selectedAnswer: z
+                .enum(["A", "B", "C", "D"])
+                .nullable()
+                .describe("Selected option A/B/C/D, or null if skipped."),
+              timeSpentSeconds: z.number().min(0).optional(),
+            }),
+          )
+          .optional()
+          .describe(
+            "Optional per-question MCQ answers. When supplied, isCorrect, score, accuracy, answered, correct, incorrect, and skipped are computed from the paper's answer key and marking scheme.",
+          ),
+        score: z
+          .number()
+          .optional()
+          .describe(
+            "Total score (required if `answers` is omitted; computed automatically when `answers` is provided).",
+          ),
         maxScore: z.number().optional(),
         correct: z.number().int().min(0).optional(),
         incorrect: z.number().int().min(0).optional(),
         answered: z.number().int().min(0).optional(),
+        finishedAt: z
+          .string()
+          .optional()
+          .describe("Optional ISO timestamp when the attempt finished."),
+        durationSeconds: z
+          .number()
+          .min(0)
+          .optional()
+          .describe("Optional total attempt duration in seconds."),
         mode: z.enum(["practice", "mock"]).optional(),
         includeInSubjectiveDashboard: z
           .boolean()
@@ -2211,11 +2291,15 @@ export function createPortalMcpServer(
     },
     async ({
       paperId,
+      attemptId,
+      answers,
       score,
       maxScore,
       correct,
       incorrect,
       answered,
+      finishedAt,
+      durationSeconds,
       mode,
       includeInSubjectiveDashboard,
       notes,
@@ -2225,62 +2309,279 @@ export function createPortalMcpServer(
       const paper = await getUserPaper(userId, paperId);
       if (!paper)
         return errorResult("Paper not found in this student's library.");
-      const totalQuestions = paper.totalQuestions || 0;
-      const resolvedMaxScore = Number(maxScore || paper.totalMarks || 0);
-      const resolvedAnswered = Number(
-        answered ?? Number(correct || 0) + Number(incorrect || 0),
+
+      let existingAttempt: Attempt | undefined;
+      if (attemptId) {
+        const userAttempts = await getUserAttempts(userId);
+        existingAttempt = userAttempts.find((a) => a.id === attemptId);
+        if (!existingAttempt) {
+          return errorResult(`Attempt ${attemptId} not found.`);
+        }
+      }
+
+      if (finishedAt !== undefined && Number.isNaN(Date.parse(finishedAt))) {
+        return errorResult(
+          "Invalid finishedAt timestamp. Provide a valid ISO-8601 string.",
+        );
+      }
+
+      const hasAnswers = Array.isArray(answers);
+      if (!hasAnswers && score === undefined) {
+        return errorResult("Provide either `answers` or `score`.");
+      }
+
+      const resolvedFinishedAt =
+        finishedAt ?? existingAttempt?.finishedAt ?? new Date().toISOString();
+      const resolvedDurationSeconds =
+        durationSeconds !== undefined
+          ? Math.max(0, Math.round(durationSeconds))
+          : (existingAttempt?.durationSeconds ?? 0);
+      const resolvedStartedAt =
+        durationSeconds !== undefined
+          ? new Date(
+              Date.parse(resolvedFinishedAt) - resolvedDurationSeconds * 1000,
+            ).toISOString()
+          : (existingAttempt?.startedAt ?? resolvedFinishedAt);
+
+      const isSubjective = paper.examType === "subjective";
+      const effectiveCorrectMarks = isSubjective
+        ? 0
+        : Number(paper.correctMarks) > 0
+          ? Number(paper.correctMarks)
+          : paper.totalQuestions > 0 && Number(paper.totalMarks) > 0
+            ? Math.round(
+                (Number(paper.totalMarks) / paper.totalQuestions) * 1000,
+              ) / 1000
+            : isCsatPaper(paper)
+              ? 2.5
+              : 2.0;
+      const effectiveIncorrectMarks = isSubjective
+        ? 0
+        : paper.incorrectMarks !== undefined &&
+            Number(paper.incorrectMarks) >= 0
+          ? Number(paper.incorrectMarks)
+          : isCsatPaper(paper)
+            ? 0.833
+            : 0.667;
+
+      const maxAnswerQNo = hasAnswers
+        ? answers.reduce((m, a) => Math.max(m, a.questionNo), 0)
+        : 0;
+      const totalQuestions = Math.max(
+        paper.totalQuestions || 0,
+        paper.parsedQuestions?.length || 0,
+        maxAnswerQNo,
       );
-      const resolvedCorrect = Number(correct || 0);
-      const resolvedIncorrect = Number(incorrect || 0);
+      const resolvedMaxScore = Number(
+        maxScore ||
+          paper.totalMarks ||
+          (isSubjective ? 0 : totalQuestions * effectiveCorrectMarks),
+      );
+
+      let finalAnswers: Record<number, QuestionAnswer> =
+        existingAttempt?.answers ? { ...existingAttempt.answers } : {};
+      let resolvedAnswered = 0;
+      let resolvedCorrect = 0;
+      let resolvedIncorrect = 0;
+      let resolvedScore = Number(score ?? 0);
+      let resolvedSkipped = 0;
+      let timeCorrectSum = 0;
+      let timeIncorrectSum = 0;
+
+      if (hasAnswers) {
+        const parsedKeyFallback =
+          (!paper.answerKey || Object.keys(paper.answerKey).length === 0) &&
+          paper.answerKeyText?.trim()
+            ? parseAnswerKeyDetailed(paper.answerKeyText)
+            : null;
+        const answersByNo = new Map<
+          number,
+          { selectedAnswer?: "A" | "B" | "C" | "D" | null; timeSpentSeconds?: number }
+        >();
+        for (const entry of answers) {
+          answersByNo.set(entry.questionNo, entry);
+        }
+
+        const isEphemeralPaper =
+          paper.id.startsWith("retest-") ||
+          Boolean(paper.qpUrl?.startsWith("local://"));
+        const builtAnswers: Record<number, QuestionAnswer> = {};
+
+        for (let i = 1; i <= totalQuestions; i++) {
+          const prev = existingAttempt?.answers?.[i];
+          const incoming = answersByNo.get(i);
+          const qMeta = paper.parsedQuestions?.find(
+            (pq) => pq.questionNo === i,
+          );
+          const rawCorrect =
+            paper.answerKey?.[i] ??
+            parsedKeyFallback?.answers?.[i] ??
+            qMeta?.answer;
+          const correctAns = rawCorrect
+            ? String(rawCorrect).toUpperCase().trim()
+            : undefined;
+          const explanation =
+            paper.explanations?.[i] ??
+            parsedKeyFallback?.explanations?.[i] ??
+            qMeta?.explanation;
+
+          const selected = incoming
+            ? (incoming.selectedAnswer ?? null)
+            : prev?.selected && ["A", "B", "C", "D"].includes(prev.selected.trim().toUpperCase())
+              ? prev.selected.trim().toUpperCase()
+              : null;
+          const spentSecs =
+            incoming?.timeSpentSeconds !== undefined
+              ? Math.max(0, Math.round(incoming.timeSpentSeconds))
+              : (prev?.timeSpentSeconds ?? 0);
+
+          let isCorrect: boolean | null = null;
+          if (selected) {
+            resolvedAnswered += 1;
+            if (correctAns) {
+              if (selected === correctAns) {
+                resolvedCorrect += 1;
+                isCorrect = true;
+                timeCorrectSum += spentSecs;
+              } else {
+                resolvedIncorrect += 1;
+                isCorrect = false;
+                timeIncorrectSum += spentSecs;
+              }
+            }
+          }
+
+          // Build clean UI-shaped QuestionAnswer and clear old manual grades
+          // (subjectiveAssessment, subjectiveMarks, maxMarks).
+          const {
+            subjectiveAssessment: _clearedAssessment,
+            subjectiveMarks: _clearedMarks,
+            maxMarks: _clearedMaxMarks,
+            ...preservedMeta
+          } = prev || ({ questionNo: i, selected: null } as QuestionAnswer);
+
+          builtAnswers[i] = {
+            ...preservedMeta,
+            questionNo: i,
+            selected,
+            confidence: selected ? preservedMeta.confidence : undefined,
+            correctAnswer: correctAns,
+            explanation: explanation || undefined,
+            ...((isEphemeralPaper || isCorrect === false) && qMeta
+              ? {
+                  questionText: preservedMeta.questionText || qMeta.text,
+                  options: preservedMeta.options || qMeta.options,
+                }
+              : {}),
+            isCorrect,
+            timeSpentSeconds: spentSecs,
+            citation: qMeta?.citation ?? preservedMeta.citation,
+            subject: preservedMeta.subject || qMeta?.subject || undefined,
+            chapter: preservedMeta.chapter || qMeta?.chapter,
+            topic: preservedMeta.topic || qMeta?.topic || undefined,
+            previousYears:
+              preservedMeta.previousYears || qMeta?.previousYears || undefined,
+          };
+        }
+
+        finalAnswers = builtAnswers;
+        resolvedSkipped = Math.max(0, totalQuestions - resolvedAnswered);
+        resolvedScore = Number(
+          (
+            resolvedCorrect * effectiveCorrectMarks -
+            resolvedIncorrect * effectiveIncorrectMarks
+          ).toFixed(2),
+        );
+      } else {
+        resolvedAnswered = Number(
+          answered ?? Number(correct || 0) + Number(incorrect || 0),
+        );
+        resolvedCorrect = Number(correct || 0);
+        resolvedIncorrect = Number(incorrect || 0);
+        resolvedSkipped = Math.max(0, totalQuestions - resolvedAnswered);
+        resolvedScore = Number(score);
+      }
+
+      const accuracyPct = resolvedAnswered
+        ? Number(((resolvedCorrect / resolvedAnswered) * 100).toFixed(2))
+        : 0;
+      const percentagePct = resolvedMaxScore
+        ? Number(((resolvedScore / resolvedMaxScore) * 100).toFixed(2))
+        : 0;
+
+      const avgTimePerQuestion =
+        resolvedAnswered > 0 && resolvedDurationSeconds > 0
+          ? Math.round(resolvedDurationSeconds / resolvedAnswered)
+          : existingAttempt?.avgTimePerQuestion;
+      const avgTimeCorrect =
+        resolvedCorrect > 0 && timeCorrectSum > 0
+          ? Math.round(timeCorrectSum / resolvedCorrect)
+          : existingAttempt?.avgTimeCorrect;
+      const avgTimeIncorrect =
+        resolvedIncorrect > 0 && timeIncorrectSum > 0
+          ? Math.round(timeIncorrectSum / resolvedIncorrect)
+          : existingAttempt?.avgTimeIncorrect;
+
       const attempt: Attempt = {
-        id: randomUUID(),
+        ...(existingAttempt || {}),
+        id: existingAttempt?.id ?? randomUUID(),
         userId,
         paperId,
         paperLabel: paper.label,
         category: paper.category,
         examType: paper.examType,
-        mode: mode || "mock",
-        startedAt: new Date().toISOString(),
-        finishedAt: new Date().toISOString(),
+        mode: mode ?? existingAttempt?.mode ?? "mock",
+        startedAt: resolvedStartedAt,
+        finishedAt: resolvedFinishedAt,
         totalQuestions,
         totalMarks: resolvedMaxScore,
-        correctMarks: paper.correctMarks,
-        incorrectMarks: paper.incorrectMarks,
+        correctMarks: effectiveCorrectMarks,
+        incorrectMarks: effectiveIncorrectMarks,
         timeMinutes: paper.timeMinutes,
-        durationSeconds: 0,
+        durationSeconds: resolvedDurationSeconds,
         answered: resolvedAnswered,
         correct: resolvedCorrect,
+        partial: 0,
         incorrect: resolvedIncorrect,
-        unattempted: Math.max(0, totalQuestions - resolvedAnswered),
-        score,
+        unattempted: resolvedSkipped,
+        score: resolvedScore,
         maxScore: resolvedMaxScore,
-        percentagePct: resolvedMaxScore
-          ? Number(((score / resolvedMaxScore) * 100).toFixed(2))
-          : 0,
-        accuracyPct: resolvedAnswered
-          ? Number(((resolvedCorrect / resolvedAnswered) * 100).toFixed(2))
-          : 0,
-        answers: {},
-        generalNotes: notes,
+        percentagePct,
+        accuracyPct,
+        ...(avgTimePerQuestion !== undefined ? { avgTimePerQuestion } : {}),
+        ...(avgTimeCorrect !== undefined ? { avgTimeCorrect } : {}),
+        ...(avgTimeIncorrect !== undefined ? { avgTimeIncorrect } : {}),
+        answers: finalAnswers,
+        generalNotes: notes !== undefined ? notes : existingAttempt?.generalNotes,
         ...(paper.examType === "subjective"
           ? {
               includeInSubjectiveDashboard:
                 typeof includeInSubjectiveDashboard === "boolean"
                   ? includeInSubjectiveDashboard
-                  : paper.includeInSubjectiveDashboard !== false,
+                  : (existingAttempt?.includeInSubjectiveDashboard ??
+                    paper.includeInSubjectiveDashboard !== false),
             }
           : {}),
       };
       await saveMcpAttempt(userId, attempt);
       return textResult({
         saved: true,
+        updated: Boolean(existingAttempt),
         attempt: {
           id: attempt.id,
           paperId,
           paperLabel: paper.label,
-          score,
+          score: attempt.score,
           maxScore: resolvedMaxScore,
           percentagePct: attempt.percentagePct,
+          accuracyPct: attempt.accuracyPct,
+          answered: attempt.answered,
+          correct: attempt.correct,
+          incorrect: attempt.incorrect,
+          skipped: attempt.unattempted,
+          partial: attempt.partial ?? 0,
+          finishedAt: attempt.finishedAt,
+          durationSeconds: attempt.durationSeconds,
         },
       });
     },

@@ -129,12 +129,20 @@ export function QuestionInspector({
       ? Boolean(question.selected?.trim() && question.selected !== "attempted")
       : question.selected !== null && question.selected !== undefined;
 
+  const hasMcqOptions = Boolean(
+    !isSubjective &&
+    !isCloze &&
+    ((parsedQuestion?.options &&
+      Object.keys(parsedQuestion.options).length > 0) ||
+      (question.options && Object.keys(question.options).length > 0)),
+  );
   const isPartial =
-    subjectiveAssessment === "partial" ||
-    (!isEvaluable &&
-      question.isCorrect === null &&
-      question.subjectiveMarks !== undefined &&
-      question.subjectiveMarks > 0);
+    !hasMcqOptions &&
+    (subjectiveAssessment === "partial" ||
+      (!isEvaluable &&
+        question.isCorrect === null &&
+        question.subjectiveMarks !== undefined &&
+        question.subjectiveMarks > 0));
   const isCorrect = isEvaluable
     ? subjectiveAssessment === "strong"
     : Boolean(
