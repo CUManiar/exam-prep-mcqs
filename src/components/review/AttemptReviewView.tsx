@@ -52,34 +52,37 @@ interface AttemptReviewViewProps {
 const MISTAKE_CAUSES = [
   {
     key: "1",
-    label: "Concept / Not read",
-    hint: "Concept gap + Not read — Learn the topic (new study)",
+    label: "Concept gap",
+    hint: "Read, but clarity is missing — Re-study fundamentals & nuances",
   },
   {
     key: "2",
+    label: "Not read",
+    hint: "Never covered this topic yet — Add to study list (skip instead of guessing)",
+  },
+  {
+    key: "3",
     label: "Recall",
     hint: "Forgot something you studied — Revise / spaced repetition",
   },
   {
-    key: "3",
+    key: "4",
     label: "Silly slip",
     hint: "Misread + Wrong mark + Time pressure — Slow down & check option/qualifiers",
   },
   {
-    key: "4",
+    key: "5",
     label: "Elimination",
     hint: "Narrowed wrong — Sharpen 50:50 & trap logic",
   },
   {
-    key: "5",
+    key: "6",
     label: "Wild guess",
     hint: "Pure guess — Skip below breakeven",
   },
 ] as const;
 
 const LEGACY_MISTAKE_CAUSE_MAP: Record<string, string> = {
-  "Concept gap": "Concept / Not read",
-  "Not read": "Concept / Not read",
   Misread: "Silly slip",
   "Wrong mark": "Silly slip",
   "Time pressure": "Silly slip",
