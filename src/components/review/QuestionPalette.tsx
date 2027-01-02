@@ -134,8 +134,24 @@ export function QuestionPalette({
         : expandedQuestion?.selected !== null &&
           expandedQuestion?.selected !== undefined;
 
+  const expandedHasMcqOptions = Boolean(
+    !isSubjective &&
+    !isCloze &&
+    expandedQuestion &&
+    ((markdownQuestions.find((mq) => mq.questionNo === expandedQuestion.questionNo)
+      ?.options &&
+      Object.keys(
+        markdownQuestions.find(
+          (mq) => mq.questionNo === expandedQuestion.questionNo,
+        )?.options || {},
+      ).length > 0) ||
+      (expandedQuestion.options &&
+        Object.keys(expandedQuestion.options).length > 0)),
+  );
+
   const expandedIsPartial = Boolean(
     expandedQuestion &&
+    !expandedHasMcqOptions &&
     (expandedQuestion.subjectiveAssessment === "partial" ||
       (!isEvaluable &&
         expandedQuestion.isCorrect === null &&
@@ -215,6 +231,27 @@ export function QuestionPalette({
       ? getFullMarks(expandedQuestion.questionNo)
       : 2.0;
 
+  const showPartialLegend =
+    isSubjective ||
+    questions.some((q) => {
+      const qIsEval = isAssessmentQuestion(q.questionNo);
+      if (qIsEval) return true;
+      const qCloze = isClozeQuestion ? isClozeQuestion(q.questionNo) : false;
+      const mq = markdownQuestions.find((m) => m.questionNo === q.questionNo);
+      const qHasOpts = Boolean(
+        !qCloze &&
+        ((mq?.options && Object.keys(mq.options).length > 0) ||
+          (q.options && Object.keys(q.options).length > 0)),
+      );
+      return (
+        !qHasOpts &&
+        (q.subjectiveAssessment === "partial" ||
+          (q.isCorrect === null &&
+            q.subjectiveMarks !== undefined &&
+            q.subjectiveMarks > 0))
+      );
+    });
+
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-2xs space-y-2.5">
       {/* Header: Title + Status Dots Legend */}
@@ -239,10 +276,12 @@ export function QuestionPalette({
             <span className="h-2 w-2 rounded-full bg-rose-500" />
             {isSubjective ? "Revisit" : "Incorrect"}
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-amber-500" />
-            Partial
-          </span>
+          {showPartialLegend && (
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              Partial
+            </span>
+          )}
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-indigo-500" />
             Pending
@@ -276,6 +315,15 @@ export function QuestionPalette({
           const qIsCloze = isClozeQuestion
             ? isClozeQuestion(q.questionNo)
             : false;
+          const qParsed = markdownQuestions.find(
+            (m) => m.questionNo === q.questionNo,
+          );
+          const qHasMcqOptions = Boolean(
+            !isSubjective &&
+            !qIsCloze &&
+            ((qParsed?.options && Object.keys(qParsed.options).length > 0) ||
+              (q.options && Object.keys(q.options).length > 0)),
+          );
           const qIsAnswered = isSubjective
             ? isSubjectiveQuestionAttempted(q, hasSubmissionFile)
             : qIsCloze
@@ -285,11 +333,12 @@ export function QuestionPalette({
                 : q.selected !== null && q.selected !== undefined;
 
           const isPartial =
-            q.subjectiveAssessment === "partial" ||
-            (!qIsEvaluable &&
-              q.isCorrect === null &&
-              q.subjectiveMarks !== undefined &&
-              q.subjectiveMarks > 0);
+            !qHasMcqOptions &&
+            (q.subjectiveAssessment === "partial" ||
+              (!qIsEvaluable &&
+                q.isCorrect === null &&
+                q.subjectiveMarks !== undefined &&
+                q.subjectiveMarks > 0));
           const isCorrect = qIsEvaluable
             ? q.subjectiveAssessment === "strong"
             : Boolean(

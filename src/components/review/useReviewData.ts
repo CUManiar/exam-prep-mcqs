@@ -366,6 +366,12 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
           const hasExplicitOverride =
             ans?.subjectiveAssessment !== undefined ||
             ans?.subjectiveMarks !== undefined;
+          const hasMcqOptions = Boolean(
+            !isSubjectiveAttempt &&
+            !isCloze &&
+            ((pq?.options && Object.keys(pq.options).length > 0) ||
+              (ans?.options && Object.keys(ans.options).length > 0)),
+          );
           const isCorrect = isSubjectiveAttempt
             ? null
             : ans?.selected !== null && ans?.selected !== undefined
@@ -382,16 +388,23 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
                     ? true
                     : ans.subjectiveAssessment === "needs-work"
                       ? false
-                      : ans.subjectiveAssessment === "partial" ||
-                          ans.subjectiveAssessment === "no-attempt"
-                        ? null
-                        : ans.isCorrect !== undefined
-                          ? ans.isCorrect
-                          : (ans.subjectiveMarks ?? 0) >= correctMarksPerQ
-                            ? true
-                            : (ans.subjectiveMarks ?? 0) > 0
-                              ? null
-                              : false
+                      : ans.subjectiveAssessment === "partial" && hasMcqOptions
+                        ? effectiveCorrect
+                          ? ans.selected.trim().toUpperCase() ===
+                            effectiveCorrect.trim().toUpperCase()
+                          : ans.isCorrect !== undefined
+                            ? ans.isCorrect
+                            : null
+                        : ans.subjectiveAssessment === "partial" ||
+                            ans.subjectiveAssessment === "no-attempt"
+                          ? null
+                          : ans.isCorrect !== undefined
+                            ? ans.isCorrect
+                            : (ans.subjectiveMarks ?? 0) >= correctMarksPerQ
+                              ? true
+                              : (ans.subjectiveMarks ?? 0) > 0
+                                ? null
+                                : false
                   : ans.isCorrect !== undefined && ans.isCorrect !== null
                     ? ans.isCorrect
                     : effectiveCorrect
@@ -494,11 +507,20 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
     normalizedAttempt.incorrect,
     incorrectMarksPerQ,
   );
-  const subjectivePartialCount =
-    normalizedAttempt.partial ??
-    Object.values(normalizedAttempt.answers || {}).filter(
-      (a) => a.subjectiveAssessment === "partial",
-    ).length;
+  const subjectivePartialCount = isSubjectiveAttempt
+    ? (normalizedAttempt.partial ??
+      Object.values(normalizedAttempt.answers || {}).filter(
+        (a) => a.subjectiveAssessment === "partial",
+      ).length)
+    : Object.values(normalizedAttempt.answers || {}).filter((a) => {
+        if (a.subjectiveAssessment !== "partial") return false;
+        const pq = markdownQuestions.find((m) => m.questionNo === a.questionNo);
+        const hasOpts = Boolean(
+          (pq?.options && Object.keys(pq.options).length > 0) ||
+          (a.options && Object.keys(a.options).length > 0),
+        );
+        return !hasOpts;
+      }).length;
 
   const activeSolvingSeconds = Math.max(
     0,
@@ -1222,9 +1244,7 @@ export function useReviewData(attempt: Attempt, papers: QuestionPaper[]) {
               : Boolean(q.selected && q.isCorrect === false);
           }
           if (outcome === "partial") {
-            return evaluable
-              ? q.subjectiveAssessment === "partial"
-              : Boolean(q.selected && q.subjectiveAssessment === "partial");
+            return evaluable && q.subjectiveAssessment === "partial";
           }
           if (outcome === "skipped") {
             return !isQuestionAnswered(q);
